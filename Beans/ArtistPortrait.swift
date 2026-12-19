@@ -1,4 +1,7 @@
 import SwiftUI
+import ImageIO
+import Vision
+import UIKit
 
 /// 播放页背景：专辑封面（原来的模糊封面渐变）或歌手写真（整屏人像）
 enum PlayerBackdropMode: String, CaseIterable, Identifiable {
@@ -42,13 +45,14 @@ enum PlayerBackdropSettings {
     }
 }
 
-/// 按歌手名找写真：依次问网易云 / QQ / 酷狗三家，挑名字对得上的那张，
-/// 把链接改写成大尺寸（网易云 param、QQ R800x800），同一歌手能拿到多张就轮流用，
-/// 免得每首歌都是同一张脸。解析结果写进 UserDefaults，换歌回来不用重搜。
+/// 按歌手名找写真：先走必应图搜抓一批 900px 以上的真人图（本地人脸检测筛掉合影、
+/// 海报和没人的图），凑不够再退回网易云 / QQ / 酷狗的官方歌手图。
+/// 同一歌手能拿到多张就轮流用，每次进播放页重新摇一张；解析结果写进 UserDefaults，
+/// 换歌回来不用重搜。
 final class ArtistPortraitStore {
     static let shared = ArtistPortraitStore()
 
-    private let mapKey = "beans.artistPortraitList.v1"
+    private let mapKey = "beans.artistPortraitList.v2"
     private let legacyKey = "beans.artistPortraitMap.v1"
     private var map: [String: [String]]
     private var inFlight: [String: Task<[URL], Never>] = [:]
@@ -174,13 +178,20 @@ final class ArtistPortraitStore {
     }
 
     private static func search(name: String, source: SongSource) async -> [URL] {
+        // 先找真人写真（必应图搜，1000px 以上、本地人脸筛过），不够再退回官方歌手图
+        var found: [URL] = []
+        var seen = Set<String>()
+        let web = await Self.bingPortraits(name: name)
+        for url in web where seen.insert(url.absoluteString).inserted {
+            found.append(url)
+        }
+        if found.count >= 3 { return found }
+
         var order: [SongSource] = [source]
         if !order.contains(.netease) { order.append(.netease) }
         if !order.contains(.qq) { order.append(.qq) }
         if !order.contains(.kugou) { order.append(.kugou) }
 
-        var found: [URL] = []
-        var seen = Set<String>()
         for candidate in order {
             var url: URL?
             switch candidate {
@@ -202,7 +213,130 @@ final class ArtistPortraitStore {
             guard let url, seen.insert(url.absoluteString).inserted else { continue }
             found.append(url)
         }
-        return found
+        return Array(found.prefix(8))
+    }
+
+    // MARK: - 真人高清写真（必应图搜 + 本地人脸筛选）
+
+    private struct PortraitScore {
+        var faces: Int
+        var bytes: Int
+
+        var rank: Int { faces == 1 ? 0 : (faces >= 2 ? 2 : 1) }
+    }
+
+    /// 拿一批高清真人写真：只要 900px 以上、画面里正好一张脸的图。
+    private static func bingPortraits(name: String) async -> [URL] {
+        guard let candidates = await bingCandidates(name: name), !candidates.isEmpty else { return [] }
+
+        var scored: [(URL, PortraitScore)] = []
+        var index = 0
+        while index < candidates.count && scored.count < 12 {
+            let chunk = Array(candidates[index..<min(index + 4, candidates.count)])
+            index += 4
+            let results = await withTaskGroup(of: (URL, PortraitScore, Data)?.self) { group -> [(URL, PortraitScore, Data)] in
+                for url in chunk {
+                    group.addTask { await score(url) }
+                }
+                var out: [(URL, PortraitScore, Data)] = []
+                for await result in group {
+                    if let result { out.append(result) }
+                }
+                return out
+            }
+            scored.append(contentsOf: results.map { ($0.0, $0.1) })
+            // 顺手把下过的字节存进封面缓存，背景显示时不用再下一遍
+            for (url, _, data) in results {
+                BeansCoverImageStore.persist(data: data, for: url)
+            }
+        }
+
+        let picked = scored
+            .sorted { lhs, rhs in
+                if lhs.1.rank != rhs.1.rank { return lhs.1.rank < rhs.1.rank }
+                return lhs.1.bytes > rhs.1.bytes
+            }
+            .prefix(6)
+            .map(\.0)
+        return Array(picked)
+    }
+
+    /// 向必应图搜要"歌手名 + 写真"的大图链接
+    private static func bingCandidates(name: String) async -> [URL]? {
+        let query = "\(name) 写真"
+        var comps = URLComponents(string: "https://cn.bing.com/images/async")
+        comps?.queryItems = [
+            URLQueryItem(name: "q", value: query),
+            URLQueryItem(name: "first", value: "0"),
+            URLQueryItem(name: "count", value: "35"),
+            URLQueryItem(name: "mmasync", value: "1"),
+            URLQueryItem(name: "qft", value: "+filterui:imagesize-large")
+        ]
+        guard let url = comps?.url else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 18)
+        request.setValue(
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15",
+            forHTTPHeaderField: "User-Agent"
+        )
+        if let encoded = query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            request.setValue("https://cn.bing.com/images/search?q=\(encoded)", forHTTPHeaderField: "Referer")
+        }
+        guard let (data, response) = try? await BeansCoverImageStore.session.data(for: request),
+              let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode,
+              let html = String(data: data, encoding: .utf8),
+              let regex = try? NSRegularExpression(pattern: "murl&quot;:&quot;(.*?)&quot;") else { return nil }
+
+        var urls: [URL] = []
+        var seen = Set<String>()
+        for match in regex.matches(in: html, range: NSRange(html.startIndex..., in: html)) {
+            guard let range = Range(match.range(at: 1), in: html) else { continue }
+            let raw = String(html[range])
+                .replacingOccurrences(of: "&amp;", with: "&")
+                .replacingOccurrences(of: "&#39;", with: "'")
+            guard raw.hasPrefix("http"), let url = URL(string: raw), seen.insert(raw).inserted else { continue }
+            urls.append(url)
+        }
+        return urls
+    }
+
+    /// 下下来看一眼：够大、够清楚、里面正好一张脸才留
+    private static func score(_ url: URL) async -> (URL, PortraitScore, Data)? {
+        var request = URLRequest(url: url, timeoutInterval: 12)
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue("https://cn.bing.com/", forHTTPHeaderField: "Referer")
+        guard let (data, response) = try? await BeansCoverImageStore.session.data(for: request),
+              let http = response as? HTTPURLResponse, 200..<300 ~= http.statusCode,
+              data.count >= 100_000,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = props[kCGImagePropertyPixelWidth] as? Double,
+              let height = props[kCGImagePropertyPixelHeight] as? Double else { return nil }
+
+        let ratio = width / max(height, 1)
+        guard min(width, height) >= 900, ratio > 0.5, ratio < 2.2 else { return nil }
+        guard let thumb = downsample(data, maxPixel: 720) else { return nil }
+        let faces = faceCount(in: thumb)
+        return (url, PortraitScore(faces: faces, bytes: data.count), data)
+    }
+
+    private static func downsample(_ data: Data, maxPixel: CGFloat) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixel
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    private static func faceCount(in image: CGImage) -> Int {
+        let request = VNDetectFaceRectanglesRequest()
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        try? handler.perform([request])
+        return request.results?.count ?? 0
     }
 
     /// 手动指定写真（自定义封面那种场景以后可复用）
@@ -282,6 +416,7 @@ struct ArtistPortraitBackdropView: View {
     @EnvironmentObject private var player: PlayerManager
     @AppStorage(PlayerBackdropSettings.key) private var modeRaw = PlayerBackdropMode.cover.rawValue
     @State private var url: URL?
+    @State private var seed = Int.random(in: 0..<100_000)
 
     private var mode: PlayerBackdropMode { PlayerBackdropMode(rawValue: modeRaw) ?? .cover }
     private var artistName: String? {
@@ -299,7 +434,7 @@ struct ArtistPortraitBackdropView: View {
                     return
                 }
                 let source = player.currentSong?.source ?? .netease
-                let seed = player.currentSong?.id ?? 0
+                seed = Int.random(in: 0..<100_000)
                 if let cached = ArtistPortraitStore.shared.portraitCached(name: name, source: source, seed: seed) {
                     url = cached
                     return

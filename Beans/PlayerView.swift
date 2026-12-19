@@ -80,6 +80,8 @@ struct PlayerView: View {
 
     @AppStorage(PlayerBackdropSettings.key) private var backdropModeRaw = PlayerBackdropMode.cover.rawValue
     @State private var artistPortraitURL: URL?
+    /// 每次进播放页重新摇一次，同一首歌这次和下次看到的是不同的写真
+    @State private var portraitSeed = Int.random(in: 0..<100_000)
 
     private var backdropMode: PlayerBackdropMode {
         PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover
@@ -104,11 +106,12 @@ struct PlayerView: View {
             artistPortraitURL = nil
             return
         }
-        if let known = ArtistPortraitStore.shared.portraitCached(name: name, source: song.source, seed: song.id) {
+        portraitSeed = Int.random(in: 0..<100_000)
+        if let known = ArtistPortraitStore.shared.portraitCached(name: name, source: song.source, seed: portraitSeed) {
             artistPortraitURL = known
             return
         }
-        artistPortraitURL = await ArtistPortraitStore.shared.portrait(name: name, source: song.source, seed: song.id)
+        artistPortraitURL = await ArtistPortraitStore.shared.portrait(name: name, source: song.source, seed: portraitSeed)
     }
     @AppStorage("beans.djVisual") private var djVisualEnabled = false
     @AppStorage("beans.djVisualIntensity") private var djVisualIntensity = 0.8
