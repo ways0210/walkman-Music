@@ -25,7 +25,7 @@ final class DownloadCenter: ObservableObject {
         }
     }
 
-    struct Task: Identifiable {
+    struct Item: Identifiable {
         let id = UUID()
         let songKey: String
         let title: String
@@ -37,7 +37,7 @@ final class DownloadCenter: ObservableObject {
         let startedAt = Date()
     }
 
-    @Published private(set) var tasks: [Task] = []
+    @Published private(set) var tasks: [Item] = []
 
     private init() {}
 
@@ -56,7 +56,7 @@ final class DownloadCenter: ObservableObject {
             return
         }
         UserDefaults.standard.set(quality.rawValue, forKey: ThirdPartyAudioQuality.downloadStorageKey)
-        let item = Task(
+        let item = Item(
             songKey: song.identityKey,
             title: song.name,
             artist: song.artists,
@@ -69,12 +69,12 @@ final class DownloadCenter: ObservableObject {
         ToastCenter.shared.show("已加入下载队列：\(song.name)")
 
         let id = item.id
-        Swift.Task { [weak self] in
+        Task { [weak self] in
             guard let self else { return }
             self.update(id) { $0.status = .downloading }
-            let poll = Swift.Task { [weak self] in
-                while !Swift.Task.isCancelled {
-                    try? await Swift.Task.sleep(nanoseconds: 400_000_000)
+            let poll = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 400_000_000)
                     let fraction = DownloadManager.shared.songProgress[song.identityKey]?.fractionCompleted
                     self?.update(id) { $0.progress = fraction }
                 }
@@ -108,7 +108,7 @@ final class DownloadCenter: ObservableObject {
         }
     }
 
-    private func update(_ id: UUID, _ change: (inout Task) -> Void) {
+    private func update(_ id: UUID, _ change: (inout Item) -> Void) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         change(&tasks[index])
     }
@@ -117,7 +117,7 @@ final class DownloadCenter: ObservableObject {
         tasks.removeAll { $0.status == .finished || $0.status == .failed }
     }
 
-    func remove(_ item: Task) {
+    func remove(_ item: Item) {
         tasks.removeAll { $0.id == item.id }
     }
 }

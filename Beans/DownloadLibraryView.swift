@@ -172,7 +172,7 @@ struct DownloadLibraryView: View {
         }
     }
 
-    private func progressText(_ task: DownloadCenter.Task) -> String {
+    private func progressText(_ task: DownloadCenter.Item) -> String {
         guard let progress = task.progress else { return "准备中" }
         return "\(Int((progress * 100).rounded()))%"
     }
