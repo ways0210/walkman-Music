@@ -783,7 +783,12 @@ final class PlayerManager: NSObject, ObservableObject {
 
     var sleepTimerFormatted: String? {
         guard sleepTimerRemaining > 0 else { return nil }
-        return String(format: "%d:%02d", sleepTimerRemaining / 60, sleepTimerRemaining % 60)
+        let total = sleepTimerRemaining
+        // 超过一小时就带上小时，别显示成 742:03 这种数不清的分钟
+        if total >= 3600 {
+            return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+        }
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 
     // MARK: - 淡入淡出
