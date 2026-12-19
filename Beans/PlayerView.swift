@@ -1550,8 +1550,8 @@ struct PlayerView: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .overlay(alignment: .bottom) {
-            ToastView(center: ToastCenter.shared)
+        .overlay(alignment: .top) {
+            ToastView(center: ToastCenter.shared, placement: .top)
         }
         // The record player uses a dark presentation surface by design, but its
         // child sheets must continue to follow the app's selected appearance.

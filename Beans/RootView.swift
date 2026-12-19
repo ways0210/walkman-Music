@@ -377,8 +377,8 @@ struct RootView: View {
             rootLayoutSettled ? .easeInOut(duration: 0.22) : nil,
             value: selection
         )
-        .overlay(alignment: .bottom) {
-            ToastView(center: ToastCenter.shared)
+        .overlay(alignment: .top) {
+            ToastView(center: ToastCenter.shared, placement: .top)
         }
         .onAppear {
             // 启动已完成：标记本次启动正常（供下次启动检测闪退）

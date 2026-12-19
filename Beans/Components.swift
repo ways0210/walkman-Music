@@ -1840,7 +1840,10 @@ final class ToastCenter: ObservableObject {
 }
 
 struct ToastView: View {
+    enum Placement { case top, bottom }
+
     @ObservedObject var center: ToastCenter
+    var placement: Placement = .top
     @EnvironmentObject private var theme: ThemeStore
 
     var body: some View {
@@ -1862,9 +1865,9 @@ struct ToastView: View {
             .clipShape(Capsule())
             .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
             .padding(.horizontal, 30)
-            .padding(.bottom, 92)
+            .padding(placement == .top ? .top : .bottom, placement == .top ? 6 : 92)
             .opacity(center.message == nil ? 0 : 1)
-            .offset(y: center.message == nil ? 16 : 0)
+            .offset(y: center.message == nil ? (placement == .top ? -14 : 16) : 0)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: center.message)
             .allowsHitTesting(false)
     }
