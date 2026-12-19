@@ -383,8 +383,6 @@ struct PlayerView: View {
         }
     }
 
-    /// 胶囊风格的完整歌词页内容
-    @ViewBuilder
     /// 写真模式全屏歌词顶部的歌名与四项胶囊，位置跟着歌词一起排。
     private var artistLyricsHeader: some View {
         VStack(spacing: 6) {
@@ -401,6 +399,8 @@ struct PlayerView: View {
         .padding(.bottom, 6)
     }
 
+    /// 胶囊风格的完整歌词页内容
+    @ViewBuilder
     private var capsuleFullLyrics: some View {
         if lyrics.isEmpty {
             Text("暂无歌词")
