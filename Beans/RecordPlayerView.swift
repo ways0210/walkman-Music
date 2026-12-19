@@ -6,6 +6,7 @@ struct RecordPlayerView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var clock: PlaybackClock
+    @AppStorage(PlayerBackdropSettings.key) private var backdropModeRaw = PlayerBackdropMode.cover.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var customCovers = CustomSongCoverStore.shared
 
@@ -149,7 +150,12 @@ struct RecordPlayerView: View {
     private var backdrop: some View {
         ZStack {
             Group {
-                CoverBlurBackground(url: displayCoverURL, scheme: colorScheme, animationsEnabled: visualsActive)
+                if PlayerBackdropMode(rawValue: backdropModeRaw) == .artist {
+                    ArtistPortraitBackdropView()
+                        .ignoresSafeArea()
+                } else {
+                    CoverBlurBackground(url: displayCoverURL, scheme: colorScheme, animationsEnabled: visualsActive)
+                }
                 RadialGradient(
                     colors: [.white.opacity(0.12), .clear],
                     center: .topLeading,

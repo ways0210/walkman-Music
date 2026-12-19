@@ -17,6 +17,7 @@ private struct ReferencePlaybackPresentationMetrics {
 struct ReferencePlaybackView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
+    @AppStorage(PlayerBackdropSettings.key) private var backdropModeRaw = PlayerBackdropMode.cover.rawValue
     @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
     @AppStorage("beans.lyricGradientOn") private var lyricGradOn = true
@@ -188,7 +189,10 @@ struct ReferencePlaybackView: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
 
-            if syncWallpaper, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
+            if PlayerBackdropMode(rawValue: backdropModeRaw) == .artist {
+                ArtistPortraitBackdropView()
+                    .ignoresSafeArea()
+            } else if syncWallpaper, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
                 WallpaperImage(image: image)
                     .blur(radius: CGFloat(wallpaperBlur))
                     .scaleEffect(wallpaperBlur > 0 ? 1.08 : 1)
@@ -310,6 +314,17 @@ struct ReferencePlaybackView: View {
                 customCoverActions
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
+                }
+                Divider()
+                Button {
+                    PlayerBackdropSettings.set(.cover)
+                } label: {
+                    Label("背景：专辑封面", systemImage: "square.stack.fill")
+                }
+                Button {
+                    PlayerBackdropSettings.set(.artist)
+                } label: {
+                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                 }
                 Button("播放器设置", action: onPlayerSettings)
                 Button("软件音量") {
@@ -454,7 +469,18 @@ struct ReferencePlaybackView: View {
                     if downloadFeatureUnlocked {
                         Button("下载歌曲", action: onDownload)
                     }
-                    Button("播放器设置", action: onPlayerSettings)
+                    Divider()
+                Button {
+                    PlayerBackdropSettings.set(.cover)
+                } label: {
+                    Label("背景：专辑封面", systemImage: "square.stack.fill")
+                }
+                Button {
+                    PlayerBackdropSettings.set(.artist)
+                } label: {
+                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                }
+                Button("播放器设置", action: onPlayerSettings)
                     Button("软件音量") {
                         showSoftwareVolume = true
                     }
@@ -554,6 +580,17 @@ struct ReferencePlaybackView: View {
                 customCoverActions
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
+                }
+                Divider()
+                Button {
+                    PlayerBackdropSettings.set(.cover)
+                } label: {
+                    Label("背景：专辑封面", systemImage: "square.stack.fill")
+                }
+                Button {
+                    PlayerBackdropSettings.set(.artist)
+                } label: {
+                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                 }
                 Button("播放器设置", action: onPlayerSettings)
                 Button("软件音量") {

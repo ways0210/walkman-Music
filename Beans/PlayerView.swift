@@ -68,6 +68,41 @@ struct PlayerView: View {
     private var displayCoverURL: URL? {
         customCovers.url(for: song) ?? song?.coverURL
     }
+
+    // MARK: - 播放页背景（专辑封面 / 歌手写真）
+
+    @AppStorage(PlayerBackdropSettings.key) private var backdropModeRaw = PlayerBackdropMode.cover.rawValue
+    @State private var artistPortraitURL: URL?
+
+    private var backdropMode: PlayerBackdropMode {
+        PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover
+    }
+
+    /// 歌手写真模式：整屏人像替换原来的模糊封面背景
+    private var artistBackdropActive: Bool {
+        backdropMode == .artist
+    }
+
+    private var artistBackdropName: String? {
+        beansFirstArtistName(song?.artists) ?? song?.artists
+    }
+
+    private var artistPortraitTaskKey: String {
+        guard artistBackdropActive, let name = artistBackdropName, song != nil else { return "off" }
+        return "\(name)|\(song?.source.rawValue ?? "netease")"
+    }
+
+    private func loadArtistPortrait() async {
+        guard artistBackdropActive, let name = artistBackdropName, let song else {
+            artistPortraitURL = nil
+            return
+        }
+        if let known = ArtistPortraitStore.shared.cachedURL(name: name, source: song.source) {
+            artistPortraitURL = known
+            return
+        }
+        artistPortraitURL = await ArtistPortraitStore.shared.resolve(name: name, source: song.source)
+    }
     @AppStorage("beans.djVisual") private var djVisualEnabled = false
     @AppStorage("beans.djVisualIntensity") private var djVisualIntensity = 0.8
     @State private var dominantColor: RGBColor?
@@ -213,6 +248,18 @@ struct PlayerView: View {
     }
 
     private var palette: CoverPalette {
+        // 歌手写真背景是整屏照片，文字统一走深色底的高对比配色
+        if artistBackdropActive {
+            return CoverPalette(
+                backgroundTop: .black,
+                backgroundBottom: .black.opacity(0.86),
+                accent: Color.beansHighlight,
+                accentSoft: Color.beansHighlight.opacity(0.28),
+                text: .white,
+                secondary: .white.opacity(0.72),
+                glassTint: Color.beansHighlight
+            )
+        }
         if let dominantColor {
             return CoverPalette.make(dominant: dominantColor, colorScheme: colorScheme)
         }
@@ -379,15 +426,17 @@ struct PlayerView: View {
 
     private func capsuleStage(coverSide: CGFloat, lyricsHeight: CGFloat) -> some View {
         VStack(spacing: 10) {
-            CoverImage(
-                url: displayCoverURL,
-                song: song,
-                size: coverSide,
-                cornerRadius: 26,
-                playsCoverVideoAudio: true
-            )
-            .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
-            .modifier(Layoutable(part: .cover, enabled: layoutMode, data: $capsuleLayoutData))
+            if !artistBackdropActive {
+                CoverImage(
+                    url: displayCoverURL,
+                    song: song,
+                    size: coverSide,
+                    cornerRadius: 26,
+                    playsCoverVideoAudio: true
+                )
+                .shadow(color: .black.opacity(0.22), radius: 22, y: 12)
+                .modifier(Layoutable(part: .cover, enabled: layoutMode, data: $capsuleLayoutData))
+            }
 
             VStack(spacing: 6) {
                 Text(song?.name ?? "未在播放")
@@ -1434,7 +1483,16 @@ struct PlayerView: View {
                     colors: [palette.backgroundTop, palette.backgroundBottom],
                     startPoint: .top, endPoint: .bottom
                 )
-                if !lyricBackgroundImagePath.isEmpty && (layoutRenderingShowLyrics || lyricBackgroundSyncCover) {
+                if artistBackdropActive {
+                    if let artistPortraitURL {
+                        ArtistPortraitBackground(url: artistPortraitURL)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        // 写真还在路上时先沿用封面模糊背景，避免闪黑
+                        CoverBlurBackground(url: displayCoverURL, scheme: colorScheme)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else if !lyricBackgroundImagePath.isEmpty && (layoutRenderingShowLyrics || lyricBackgroundSyncCover) {
                     lyricPlayerBackgroundLayer
                 } else if theme.backgroundSyncAll, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
                     WallpaperImage(image: image)
@@ -1479,6 +1537,9 @@ struct PlayerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
         .allowsHitTesting(false)
+        .task(id: artistPortraitTaskKey) {
+            await loadArtistPortrait()
+        }
     }
 
     // MARK: - iPad 横屏歌词
@@ -1739,6 +1800,21 @@ struct PlayerView: View {
                         Button("下载歌曲") { showDownloadPicker = true }
                     }
                     Button("播放器设置") { openPlayerSettings() }
+                    Divider()
+                    Button {
+                        PlayerBackdropSettings.set(.cover)
+                        BeansHaptics.select()
+                        Task { await loadArtistPortrait() }
+                    } label: {
+                        Label("背景：专辑封面", systemImage: "square.stack.fill")
+                    }
+                    Button {
+                        PlayerBackdropSettings.set(.artist)
+                        BeansHaptics.select()
+                        Task { await loadArtistPortrait() }
+                    } label: {
+                        Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -2288,6 +2364,15 @@ struct PlayerView: View {
             moreActionRow("播放器设置", systemName: "slider.horizontal.3") {
                 showMoreActions = false
                 openPlayerSettings()
+            }
+            moreActionRow(
+                artistBackdropActive ? "背景：专辑封面" : "背景：歌手写真",
+                systemName: artistBackdropActive ? "square.stack.fill" : "person.crop.rectangle.fill"
+            ) {
+                showMoreActions = false
+                PlayerBackdropSettings.set(artistBackdropActive ? .cover : .artist)
+                BeansHaptics.select()
+                Task { await loadArtistPortrait() }
             }
             moreActionRow("软件音量", systemName: "speaker.wave.2.fill") {
                 showMoreActions = false
@@ -2887,6 +2972,7 @@ struct PlayerView: View {
         return VStack(spacing: 12) {
             Spacer(minLength: 0)
 
+            if !artistBackdropActive {
             Button {
                 toggleLyrics()
             } label: {
@@ -2973,6 +3059,7 @@ struct PlayerView: View {
             }
             .buttonStyle(GlassPressButtonStyle(scale: 0.96))
             .modifier(Layoutable(part: .cover, enabled: layoutMode, data: $layoutData))
+            }
 
             VStack(spacing: 6) {
                 HStack(spacing: 8) {
@@ -6080,6 +6167,54 @@ private struct WaveBar: View {
     }
 }
 
+/// 歌词行模糊：半径为 0 时完全不挂载模糊层
+private struct BeansLyricBlur: ViewModifier {
+    let radius: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if radius > 0.05 {
+            content.blur(radius: radius)
+        } else {
+            content
+        }
+    }
+}
+
+/// 歌词行光晕：只有当前行（或光晕强度 > 0）才加两层阴影
+private struct BeansLyricGlow: ViewModifier {
+    let color: Color
+    let radius: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if radius > 0.05 {
+            content
+                .shadow(color: color.opacity(0.9), radius: radius * 0.45)
+                .shadow(color: color.opacity(0.55), radius: radius)
+        } else {
+            content
+        }
+    }
+}
+
+/// 歌词整体 3D 倾斜：角度为 0 时两个旋转层都不创建
+private struct BeansLyricTilt: ViewModifier {
+    let tilt: CGFloat
+    let tiltY: CGFloat
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if abs(tilt) < 0.01 && abs(tiltY) < 0.01 {
+            content
+        } else {
+            content
+                .rotation3DEffect(.degrees(Double(tilt)), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.5)
+                .rotation3DEffect(.degrees(Double(tiltY)), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.5)
+        }
+    }
+}
+
 private struct LyricCenterPreferenceKey: PreferenceKey {
     static var defaultValue: [Int: CGFloat] = [:]
 
@@ -6161,11 +6296,14 @@ struct LyricsSection: View {
                     ForEach(Array(lyrics.enumerated()), id: \.element.id) { index, line in
                         lyricRow(index: index, line: line, proxy: proxy)
                             .background {
-                                GeometryReader { rowGeometry in
-                                    Color.clear.preference(
-                                        key: LyricCenterPreferenceKey.self,
-                                        value: [index: rowGeometry.frame(in: .named("beansLyricsViewport")).midY]
-                                    )
+                                // 只有当前行附近的几行需要上报位置，避免滚动时几十行一起做几何计算
+                                if shouldTrackLyricCenter(index) {
+                                    GeometryReader { rowGeometry in
+                                        Color.clear.preference(
+                                            key: LyricCenterPreferenceKey.self,
+                                            value: [index: rowGeometry.frame(in: .named("beansLyricsViewport")).midY]
+                                        )
+                                    }
                                 }
                             }
                             .contentShape(Rectangle())
@@ -6220,8 +6358,7 @@ struct LyricsSection: View {
             .offset(x: offsetX)
             .coordinateSpace(name: "beansLyricsViewport")
             .beansScrollIndicatorsHidden()
-            .rotation3DEffect(.degrees(Double(tilt)), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.5)
-            .rotation3DEffect(.degrees(Double(tiltY)), axis: (x: 0, y: 1, z: 0), anchor: .center, perspective: 0.5)
+            .modifier(BeansLyricTilt(tilt: tilt, tiltY: tiltY))
             // 上下渐隐遮罩：歌词接近顶部或底部时自然淡出。
             .mask(
                 LinearGradient(
@@ -6328,6 +6465,12 @@ struct LyricsSection: View {
     }
 
     /// Apple Music 风格渐隐：当前行最大最亮，已播放行与未播放行按距离逐层变暗变淡
+    /// 只让当前行前后这段距离内的行上报位置，滚动时省掉大量几何计算。
+    private func shouldTrackLyricCenter(_ index: Int) -> Bool {
+        guard let currentIndex else { return index < 12 }
+        return abs(index - currentIndex) <= 14
+    }
+
     private func lyricRow(index: Int, line: LyricLine, proxy: ScrollViewProxy) -> some View {
         let playbackIndex = currentIndex ?? 0
         // 手动滚动时，以视口中心行为清晰度焦点；颜色和渐变仍只跟随实际播放行。
@@ -6363,16 +6506,9 @@ struct LyricsSection: View {
                 .font(lineFont)
                 .foregroundStyle(lineStyle)
                 .opacity(max(opacity, 0.15))
-                // 双层光晕：内层亮、外层宽，发光更明显
-                .shadow(
-                    color: isCurrent ? glowColor.opacity(glowRadius > 0 ? 0.9 : 0) : .clear,
-                    radius: isCurrent ? glowRadius * 0.45 : 0
-                )
-                .shadow(
-                    color: isCurrent ? glowColor.opacity(glowRadius > 0 ? 0.55 : 0) : .clear,
-                    radius: isCurrent ? glowRadius : 0
-                )
-                .blur(radius: blurRadius)
+                // 双层光晕只在当前行挂载，否则每行都带两个阴影层
+                .modifier(BeansLyricGlow(color: glowColor, radius: isCurrent ? glowRadius : 0))
+                .modifier(BeansLyricBlur(radius: blurRadius))
                 .scaleEffect(isFocused ? 1.05 : 1, anchor: .leading)
                 .multilineTextAlignment(alignment == .leading ? .leading : .center)
                 .lineLimit(nil)
@@ -6384,7 +6520,7 @@ struct LyricsSection: View {
                     .multilineTextAlignment(alignment == .leading ? .leading : .center)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
-                    .blur(radius: blurRadius * 0.5)
+                    .modifier(BeansLyricBlur(radius: blurRadius * 0.5))
                     .opacity(max(opacity, 0.2))
             }
         }
@@ -6919,6 +7055,8 @@ struct PlayerSettingsSheet: View {
             .background {
                 GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil)
             }
+            // 设置页里卡片多，实时玻璃材质层叠滚动会掉帧；这里用不透明表面
+            .environment(\.beansSettingsPerformanceMode, true)
             .navigationTitle("播放器设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
