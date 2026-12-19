@@ -9,6 +9,7 @@ struct PlayerView: View {
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var favorites: FavoritesStore
     @ObservedObject private var localLibrary = LocalLibraryStore.shared
+    @ObservedObject private var localMeta = LocalSongMetaStore.shared
     @ObservedObject private var customCovers = CustomSongCoverStore.shared
     @Environment(\.colorScheme) private var colorScheme
     @Binding var isPresented: Bool
@@ -68,7 +69,11 @@ struct PlayerView: View {
     }
 
     private var displayCoverURL: URL? {
-        customCovers.url(for: song) ?? song?.coverURL
+        if let url = customCovers.url(for: song) { return url }
+        if let url = song?.coverURL { return url }
+        // 本地歌曲：用之前解析好并缓存下来的封面，断网也能显示
+        if let path = song?.localFilePath { return localMeta.cachedCover(forPath: path) }
+        return nil
     }
 
     // MARK: - 播放页背景（专辑封面 / 歌手写真）
@@ -181,8 +186,8 @@ struct PlayerView: View {
     /// 侧边滑动切歌（抖音式刷视频交互，默认开启）
     @AppStorage("beans.swipeSwitchSong") private var swipeSwitchSong = true
     /// 歌词模糊控制：起始距离（距当前行几行开始模糊）+ 模糊强度（0 = 关闭）
-    @AppStorage("beans.lyricBlurStart") private var lyricBlurStart = 1
-    @AppStorage("beans.lyricBlurAmount") private var lyricBlurAmount = 1.1
+    @AppStorage("beans.lyricBlurStart") private var lyricBlurStart = 2
+    @AppStorage("beans.lyricBlurAmount") private var lyricBlurAmount = 0.8
     /// 歌词 3D 倾斜角度（0 = 关闭；顶部向后倒，立体透视感）
     @AppStorage("beans.lyricTilt") private var lyricTilt = 0
     /// 歌词左右倾斜角度（0 = 关闭；负值向左、正值向右，立体透视感）
@@ -467,6 +472,8 @@ struct PlayerView: View {
                 lineSpacing: 26,
                 glowRadius: 10,
                 showTranslation: lyricTranslation,
+                blurStart: CGFloat(lyricBlurStart),
+                blurAmount: CGFloat(lyricBlurAmount),
                 lyricOffset: CGFloat(lyricOffset)
             ) { line in
                 BeansHaptics.tap()
@@ -552,6 +559,8 @@ struct PlayerView: View {
                 lineSpacing: 20,
                 glowRadius: 8,
                 showTranslation: lyricTranslation,
+                blurStart: CGFloat(lyricBlurStart),
+                blurAmount: CGFloat(lyricBlurAmount),
                 lyricOffset: CGFloat(lyricOffset)
             ) { line in
                 BeansHaptics.tap()
@@ -5884,6 +5893,18 @@ struct PlayerView: View {
             self.lyrics = parsed
         }
 
+        if song.localFilePath != nil {
+            // 本地歌曲：先用缓存过的歌词，没有就按歌名歌手去网易云补一份（断网就没歌词）
+            if let cached = LocalSongMetaStore.shared.cachedLyric(forPath: song.localFilePath ?? "") {
+                apply(cached)
+                return
+            }
+            if let resolved = await LocalSongMetaStore.shared.resolve(song: song) {
+                apply(resolved)
+            }
+            return
+        }
+
         if song.source == .webdav {
             let key = "webdav:" + identity
             if let cached = LyricsCache.shared.value(for: key) { apply(LyricParser.parse(cached.lyric)); return }
@@ -6621,7 +6642,7 @@ struct LyricsSection: View {
         let size = isFocused ? baseFontSize + 4 : baseFontSize - CGFloat(min(distance, 2)) * 1.5
         // 歌词行模糊：当前行与邻近行保持清晰，距离越远才越柔和（避免只剩一行清晰显得突兀）
         // 模糊起始距离与强度由用户控制（0 强度 = 完全关闭模糊）
-        let blurRadius: CGFloat = isFocused ? 0 : min(CGFloat(max(distance - Int(blurStart), 0)) * blurAmount, 7.0)
+        let blurRadius: CGFloat = isFocused ? 0 : min(CGFloat(max(distance - Int(blurStart), 0)) * blurAmount, 4.5)
 
         // 当前行用渐变（封面色或自定义），光晕跟随渐变起始色
         let lineStyle: AnyShapeStyle
@@ -6864,8 +6885,8 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.djVisualIntensity") private var djVisualIntensity = 0.8
     @AppStorage("beans.lyricGlowColorRaw") private var glowColorRaw = ""
     @AppStorage("beans.swipeSwitchSong") private var swipeSwitchSong = true
-    @AppStorage("beans.lyricBlurStart") private var lyricBlurStart = 1
-    @AppStorage("beans.lyricBlurAmount") private var lyricBlurAmount = 1.1
+    @AppStorage("beans.lyricBlurStart") private var lyricBlurStart = 2
+    @AppStorage("beans.lyricBlurAmount") private var lyricBlurAmount = 0.8
     @AppStorage("beans.lyricTilt") private var lyricTilt = 0
     @AppStorage("beans.lyricTiltY") private var lyricTiltY = 0
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
@@ -7491,12 +7512,19 @@ struct PlayerSettingsSheet: View {
                 lyricOffsetQuickButton("+0.5 秒", delta: 0.5)
             }
             Divider().opacity(0.5)
+            settingToggle("歌词模糊", isOn: Binding(
+                get: { lyricBlurAmount > 0.05 },
+                set: { on in
+                    lyricBlurAmount = on ? 0.8 : 0
+                    BeansHaptics.tap()
+                }
+            ), caption: "关掉以后所有歌词行都是清楚的字")
             settingSlider("模糊起始距离", valueText: "\(lyricBlurStart) 行") {
                 Slider(value: Binding(get: { Double(lyricBlurStart) }, set: { lyricBlurStart = Int($0) }), in: 0...4, step: 1)
                     .tint(Color.beansAmber)
             }
             settingSlider("模糊强度", valueText: lyricBlurAmount < 0.05 ? "关闭" : String(format: "%.1f", lyricBlurAmount)) {
-                Slider(value: $lyricBlurAmount, in: 0...6, step: 0.1)
+                Slider(value: $lyricBlurAmount, in: 0...3, step: 0.1)
                     .tint(Color.beansAmber)
             }
             Divider().opacity(0.5)

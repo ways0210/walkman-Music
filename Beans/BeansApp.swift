@@ -52,6 +52,7 @@ struct BeansApp: App {
         // fallback background and then switch to the restored wallpaper,
         // which was visible as a brief flash on every launch.
         ThemeStore.shared.restoreWallpapersIfNeeded()
+        Self.migrateLyricBlurDefaultsIfNeeded()
     }
 
     var body: some Scene {
@@ -105,5 +106,22 @@ struct BeansApp: App {
             }
         }
     }
+
+    /// 旧版本歌词模糊默认太重（起始 1 行、强度 1.1），升级后一次性换成轻一点的默认；
+    /// 只改还是旧默认值的用户，自己调过的不动。
+    private static func migrateLyricBlurDefaultsIfNeeded() {
+        let flagKey = "beans.lyricBlurMigrated.v1"
+        guard !UserDefaults.standard.bool(forKey: flagKey) else { return }
+        let start = UserDefaults.standard.object(forKey: "beans.lyricBlurStart") as? Int
+        let amount = UserDefaults.standard.object(forKey: "beans.lyricBlurAmount") as? Double
+        if start == nil || start == 1 {
+            UserDefaults.standard.set(2, forKey: "beans.lyricBlurStart")
+        }
+        if amount == nil || abs(amount! - 1.1) < 0.001 {
+            UserDefaults.standard.set(0.8, forKey: "beans.lyricBlurAmount")
+        }
+        UserDefaults.standard.set(true, forKey: flagKey)
+    }
+
 }
 

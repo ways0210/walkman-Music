@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
 
 // MARK: - 本地歌曲整页
@@ -9,10 +10,14 @@ import UniformTypeIdentifiers
 struct LocalSongsView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var player: PlayerManager
+    @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var auth: AuthStore
+    @EnvironmentObject private var favorites: FavoritesStore
     @ObservedObject private var store = LocalSongStore.shared
 
     @AppStorage(LocalSongSort.storageKey) private var sortRaw = LocalSongSort.importedAt.rawValue
-    @State private var showFileImporter = false
+    @State private var showDocPicker = false
+    @State private var showPlayer = false
     @State private var showDownloadPicker = false
     @State private var isSelecting = false
     @State private var selected: Set<UUID> = []
@@ -58,7 +63,7 @@ struct LocalSongsView: View {
                     }
                     Menu {
                         Button {
-                            showFileImporter = true
+                            showDocPicker = true
                         } label: {
                             Label("从文件导入", systemImage: "doc.badge.plus")
                         }
@@ -101,12 +106,18 @@ struct LocalSongsView: View {
                     selectionBar
                 }
             }
-            .fileImporter(
-                isPresented: $showFileImporter,
-                allowedContentTypes: Self.allowedTypes,
-                allowsMultipleSelection: true
-            ) { result in
-                handleFileImport(result)
+            .sheet(isPresented: $showDocPicker) {
+                LocalSongDocumentPicker { urls in
+                    Task { await importExternal(urls) }
+                }
+            }
+            .fullScreenCover(isPresented: $showPlayer) {
+                PlayerView(isPresented: $showPlayer)
+                    .environmentObject(favorites)
+                    .environmentObject(player)
+                    .environmentObject(player.clock)
+                    .environmentObject(auth)
+                    .environmentObject(theme)
             }
             .sheet(isPresented: $showDownloadPicker) {
                 DownloadedSongsPicker { urls in
@@ -165,7 +176,7 @@ struct LocalSongsView: View {
                     .multilineTextAlignment(.center)
                 HStack(spacing: 10) {
                     Button {
-                        showFileImporter = true
+                        showDocPicker = true
                     } label: {
                         Label("从文件导入", systemImage: "doc.badge.plus")
                             .font(BeansFont.appFont(13, .semibold))
@@ -333,23 +344,19 @@ struct LocalSongsView: View {
         let list = songs
         guard list.indices.contains(index) else { return }
         player.play(songs: list.map { store.song(for: $0) }, startAt: index)
+        // 直接进正常播放页，返回时回到本地歌曲目录
+        showPlayer = true
     }
 
-    private func handleFileImport(_ result: Result<[URL], Error>) {
-        switch result {
-        case .success(let urls):
-            guard !urls.isEmpty else { return }
-            Task {
-                let outcome = await store.importExternal(urls: urls)
-                if outcome.added > 0 {
-                    ToastCenter.shared.show("已导入 \(outcome.added) 首")
-                }
-                if outcome.failed > 0 {
-                    ToastCenter.shared.show("有 \(outcome.failed) 个文件导入失败")
-                }
-            }
-        case .failure:
-            ToastCenter.shared.show("选择文件失败")
+    private func importExternal(_ urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        ToastCenter.shared.show("正在导入…")
+        let outcome = await store.importExternal(urls: urls)
+        if outcome.added > 0 {
+            ToastCenter.shared.show("已导入 \(outcome.added) 首")
+        }
+        if outcome.failed > 0 {
+            ToastCenter.shared.show("有 \(outcome.failed) 个文件导入失败")
         }
     }
 
@@ -369,14 +376,35 @@ struct LocalSongsView: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    private static var allowedTypes: [UTType] {
-        var types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .aiff]
-        for ext in ["flac", "m4a", "aac", "ogg", "opus", "ape", "wv", "alac"] {
-            if let type = UTType(filenameExtension: ext), !types.contains(type) {
-                types.append(type)
-            }
+}
+
+// MARK: - 文件选择器（系统 asCopy：选完文件已经在沙盒里，省掉权限问题）
+
+struct LocalSongDocumentPicker: UIViewControllerRepresentable {
+    let onPick: ([URL]) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let types: [UTType] = [.audio, .mp3, .mpeg4Audio, .wav, .aiff, .item]
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.delegate = context.coordinator
+        picker.allowsMultipleSelection = true
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let parent: LocalSongDocumentPicker
+        init(_ parent: LocalSongDocumentPicker) { self.parent = parent }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            guard !urls.isEmpty else { return }
+            parent.onPick(urls)
         }
-        return types
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {}
     }
 }
 

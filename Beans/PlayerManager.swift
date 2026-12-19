@@ -1016,6 +1016,14 @@ final class PlayerManager: NSObject, ObservableObject {
             }
             return
         }
+        // 之前听过并且缓存还在：直接播本地缓存文件，不用再找音源
+        let audioCacheKey = AudioPlaybackCache.key(song: song, variant: AudioPlaybackCache.variantTag())
+        if let cachedAudio = AudioPlaybackCache.cachedFile(key: audioCacheKey) {
+            setupPlayer(url: cachedAudio, resumeAt: initialProgress, autoplay: autoplay)
+            prefetchNextThirdPartyIfNeeded(currentWasThirdParty: false, song: song)
+            return
+        }
+
         Task {
             var urlString: String?
             var resolvedThirdParty: UnblockService.Resolved?
@@ -1111,6 +1119,10 @@ final class PlayerManager: NSObject, ObservableObject {
                     )
                     self.prefetchNextThirdPartyIfNeeded(currentWasThirdParty: true)
                 }
+                // 边听边把音频存一份到缓存，下次切回来直接播本地文件
+                Task.detached(priority: .utility) {
+                    await AudioPlaybackCache.store(remote: resolved.url, key: audioCacheKey)
+                }
                 return
             }
             guard let urlString, let url = URL(string: urlString) else {
@@ -1141,6 +1153,9 @@ final class PlayerManager: NSObject, ObservableObject {
                     attemptedQQOfficialBRs: attemptedQQOfficialBRs
                 )
                 self.prefetchNextThirdPartyIfNeeded(currentWasThirdParty: false, song: song)
+            }
+            Task.detached(priority: .utility) {
+                await AudioPlaybackCache.store(remote: url, key: audioCacheKey)
             }
         }
     }
@@ -1830,6 +1845,10 @@ final class PlayerManager: NSObject, ObservableObject {
     ) {
         isResolvingSource = false
         PlaybackDiag.shared.log("播放失败：\(song?.name ?? "?") 原因=\(reason)")
+        // 缓存文件坏了就删掉，下一次重新找音源，别一直卡在同一个坏文件上
+        if let song, song.localFilePath == nil {
+            AudioPlaybackCache.remove(key: AudioPlaybackCache.key(song: song, variant: AudioPlaybackCache.variantTag()))
+        }
         guard let failedSong = song,
               currentSong?.identityKey == failedSong.identityKey,
               finalizedFailureSongKey != failedSong.identityKey else {

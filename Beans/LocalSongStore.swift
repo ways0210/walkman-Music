@@ -173,7 +173,13 @@ final class LocalSongStore: ObservableObject {
         if FileManager.default.fileExists(atPath: target.path) {
             try FileManager.default.removeItem(at: target)
         }
-        try FileManager.default.copyItem(at: source, to: target)
+        do {
+            try FileManager.default.copyItem(at: source, to: target)
+        } catch {
+            // 跨沙盒复制偶发失败时，退回到直接读写数据
+            let data = try Data(contentsOf: source)
+            try data.write(to: target, options: .atomic)
+        }
 
         let meta = await Self.readMetadata(at: target)
         let fallback = Self.parseName(originalName)
