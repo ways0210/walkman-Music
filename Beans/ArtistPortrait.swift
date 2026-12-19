@@ -54,7 +54,10 @@ final class ArtistPortraitStore {
 
     private let mapKey = "beans.artistPortraitList.v2"
     private let legacyKey = "beans.artistPortraitMap.v1"
+    private let pinKey = "beans.artistPortraitPins.v1"
     private var map: [String: [String]]
+    /// 手动搜索并选定的写真：key 同 map，值是固定那张，轮换时优先用它
+    private var pins: [String: String]
     private var inFlight: [String: Task<[URL], Never>] = [:]
 
     private init() {
@@ -65,6 +68,34 @@ final class ArtistPortraitStore {
         } else {
             map = [:]
         }
+        pins = (UserDefaults.standard.dictionary(forKey: pinKey) as? [String: String]) ?? [:]
+    }
+
+    /// 手动搜索写真：走和自动流程同一套筛选（900px 以上、一张脸），最多返回 12 张
+    func searchPortraits(keyword: String) async -> [URL] {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return await Self.bingPortraits(keyword: trimmed, limit: 12, probes: 20)
+    }
+
+    /// 这个歌手是不是已经手动固定过写真
+    func isPinned(name: String, source: SongSource) -> Bool {
+        pins[cacheKey(name, source)] != nil
+    }
+
+    /// 取消固定，回到自动轮换
+    func unpin(name: String, source: SongSource) {
+        guard pins.removeValue(forKey: cacheKey(name, source)) != nil else { return }
+        UserDefaults.standard.set(pins, forKey: pinKey)
+    }
+
+    /// 把用户挑中的写真固定下来
+    func pin(url: URL, name: String, source: SongSource) {
+        let key = cacheKey(name, source)
+        pins[key] = url.absoluteString
+        UserDefaults.standard.set(pins, forKey: pinKey)
+        map[key] = [url.absoluteString]
+        UserDefaults.standard.set(map, forKey: mapKey)
     }
 
     private func cacheKey(_ name: String, _ source: SongSource) -> String {
@@ -116,6 +147,9 @@ final class ArtistPortraitStore {
 
     /// 只在本地缓存里找（不发请求），拿到的是这个歌手已经解析过的全部写真。
     func cachedURLs(name: String, source: SongSource) -> [URL] {
+        if let pinned = pins[cacheKey(name, source)], let url = URL(string: pinned) {
+            return [url]
+        }
         if let raws = map[cacheKey(name, source)] {
             let urls = raws.compactMap { URL(string: $0) }
             if !urls.isEmpty { return urls }
@@ -181,7 +215,7 @@ final class ArtistPortraitStore {
         // 先找真人写真（必应图搜，1000px 以上、本地人脸筛过），不够再退回官方歌手图
         var found: [URL] = []
         var seen = Set<String>()
-        let web = await Self.bingPortraits(name: name)
+        let web = await Self.bingPortraits(keyword: name)
         for url in web where seen.insert(url.absoluteString).inserted {
             found.append(url)
         }
@@ -226,12 +260,12 @@ final class ArtistPortraitStore {
     }
 
     /// 拿一批高清真人写真：只要 900px 以上、画面里正好一张脸的图。
-    private static func bingPortraits(name: String) async -> [URL] {
-        guard let candidates = await bingCandidates(name: name), !candidates.isEmpty else { return [] }
+    private static func bingPortraits(keyword: String, limit: Int = 6, probes: Int = 12) async -> [URL] {
+        guard let candidates = await bingCandidates(name: keyword), !candidates.isEmpty else { return [] }
 
         var scored: [(URL, PortraitScore)] = []
         var index = 0
-        while index < candidates.count && scored.count < 12 {
+        while index < candidates.count && scored.count < probes {
             let chunk = Array(candidates[index..<min(index + 4, candidates.count)])
             index += 4
             let results = await withTaskGroup(of: (URL, PortraitScore, Data)?.self) { group -> [(URL, PortraitScore, Data)] in
@@ -256,7 +290,7 @@ final class ArtistPortraitStore {
                 if lhs.1.rank != rhs.1.rank { return lhs.1.rank < rhs.1.rank }
                 return lhs.1.bytes > rhs.1.bytes
             }
-            .prefix(6)
+            .prefix(limit)
             .map(\.0)
         return Array(picked)
     }

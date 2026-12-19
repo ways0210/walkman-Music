@@ -82,6 +82,7 @@ struct PlayerView: View {
     @State private var artistPortraitURL: URL?
     /// 每次进播放页重新摇一次，同一首歌这次和下次看到的是不同的写真
     @State private var portraitSeed = Int.random(in: 0..<100_000)
+    @State private var showPortraitSearch = false
 
     private var backdropMode: PlayerBackdropMode {
         PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover
@@ -350,17 +351,35 @@ struct PlayerView: View {
                             headerBar(hideFavorite: true)
                             HStack {
                                 Spacer()
-                                Button {
-                                    BeansHaptics.select()
-                                    withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = true }
-                                } label: {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(palette.text.opacity(0.75))
-                                        .padding(8)
-                                        .background(.ultraThinMaterial, in: Circle())
+                                VStack(spacing: 8) {
+                                    Button {
+                                        BeansHaptics.select()
+                                        withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = true }
+                                    } label: {
+                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                            .font(.system(size: 13, weight: .semibold))
+                                            .foregroundStyle(palette.text.opacity(0.75))
+                                            .padding(8)
+                                            .background(.ultraThinMaterial, in: Circle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    // 只有写真模式才给这个入口，专辑封面背景看不到
+                                    if artistBackdropActive {
+                                        Button {
+                                            BeansHaptics.tap()
+                                            showPortraitSearch = true
+                                        } label: {
+                                            Image(systemName: "magnifyingglass")
+                                                .font(.system(size: 13, weight: .semibold))
+                                                .foregroundStyle(palette.text.opacity(0.75))
+                                                .padding(8)
+                                                .background(.ultraThinMaterial, in: Circle())
+                                        }
+                                        .buttonStyle(.plain)
+                                        .accessibilityLabel("搜索写真")
+                                    }
                                 }
-                                .buttonStyle(.plain)
                             }
                             .padding(.horizontal, 20)
                             .padding(.bottom, 2)
@@ -1531,6 +1550,27 @@ struct PlayerView: View {
                 DownloadQualitySheet(song: song)
                     .environmentObject(theme)
             }
+        }
+        .sheet(isPresented: $showPortraitSearch) {
+            ArtistPortraitSearchSheet(
+                artistName: artistBackdropName ?? "",
+                source: song?.source ?? .netease,
+                isPinned: {
+                    guard let name = artistBackdropName, let song, !name.isEmpty else { return false }
+                    return ArtistPortraitStore.shared.isPinned(name: name, source: song.source)
+                }(),
+                onSelect: { url in
+                    guard let name = artistBackdropName, let song, !name.isEmpty else { return }
+                    ArtistPortraitStore.shared.pin(url: url, name: name, source: song.source)
+                    artistPortraitURL = url
+                },
+                onClearPin: {
+                    guard let name = artistBackdropName, let song, !name.isEmpty else { return }
+                    ArtistPortraitStore.shared.unpin(name: name, source: song.source)
+                    Task { await loadArtistPortrait() }
+                }
+            )
+            .environmentObject(theme)
         }
         .confirmationDialog("更多操作", isPresented: $showNativeMoreActions, titleVisibility: .visible) {
             Button("定时关闭") {
