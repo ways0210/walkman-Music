@@ -13,6 +13,7 @@ struct DownloadLibraryView: View {
     @State private var showSongsExpanded = true
     @State private var showDeleteAllConfirm = false
     @StateObject private var downloadPolicy = DownloadPolicyStore.shared
+    @ObservedObject private var center = DownloadCenter.shared
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
 
     private var directory: URL {
@@ -36,6 +37,9 @@ struct DownloadLibraryView: View {
     var body: some View {
         BeansNavigationStack {
             List {
+                if !center.tasks.isEmpty {
+                    tasksSection
+                }
                 settingsSection
                 songsSection
             }
@@ -77,6 +81,100 @@ struct DownloadLibraryView: View {
             Button("取消", role: .cancel) {}
         }
         .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
+    }
+
+    // MARK: - 下载任务（前台不再挂浮窗，进度统一看这里）
+
+    private var tasksSection: some View {
+        Section {
+            ForEach(center.tasks) { task in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        Image(systemName: iconName(for: task.status))
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(color(for: task.status))
+                        Text(task.title)
+                            .font(BeansFont.appFont(14, .medium))
+                            .foregroundStyle(Color.beansLabel)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(task.status == .downloading ? progressText(task) : task.status.text)
+                            .font(BeansFont.appFont(11, .semibold, .monospaced))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    HStack(spacing: 6) {
+                        Text(task.artist.isEmpty ? "未知歌手" : task.artist)
+                            .lineLimit(1)
+                        Text("·")
+                        Text(task.qualityLabel)
+                        if let detail = task.detail, !detail.isEmpty {
+                            Text("·")
+                            Text(detail).lineLimit(1)
+                        }
+                    }
+                    .font(BeansFont.appFont(11))
+                    .foregroundStyle(Color.beansComment)
+                    if task.status == .downloading {
+                        ProgressView(value: task.progress ?? 0)
+                            .tint(Color.beansAmber)
+                    }
+                }
+                .padding(.vertical, 4)
+                .contextMenu {
+                    if task.status == .finished || task.status == .failed {
+                        Button(role: .destructive) {
+                            center.remove(task)
+                        } label: {
+                            Label("从列表移除", systemImage: "trash")
+                        }
+                    }
+                }
+            }
+            if center.hasFinished {
+                Button {
+                    BeansHaptics.tap()
+                    center.clearFinished()
+                } label: {
+                    Label("清除已完成 / 失败的任务", systemImage: "checkmark.circle")
+                        .font(BeansFont.appFont(13))
+                }
+            }
+        } header: {
+            HStack {
+                Text("下载任务")
+                Spacer()
+                if center.activeCount > 0 {
+                    Text("进行中 \(center.activeCount)")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+            }
+        } footer: {
+            Text("点下载只会加入队列，前台不再挂进度浮窗，下载完成的提示会单独弹一次。")
+        }
+    }
+
+    private func iconName(for status: DownloadCenter.Status) -> String {
+        switch status {
+        case .queued: return "clock"
+        case .downloading: return "arrow.down.circle.fill"
+        case .finished: return "checkmark.circle.fill"
+        case .failed: return "exclamationmark.triangle.fill"
+        }
+    }
+
+    private func color(for status: DownloadCenter.Status) -> Color {
+        switch status {
+        case .queued: return Color.beansComment
+        case .downloading: return Color.beansAmber
+        case .finished: return .green
+        case .failed: return .red
+        }
+    }
+
+    private func progressText(_ task: DownloadCenter.Task) -> String {
+        guard let progress = task.progress else { return "准备中" }
+        return "\(Int((progress * 100).rounded()))%"
     }
 
     // MARK: - 下载设置（折叠）

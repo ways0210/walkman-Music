@@ -134,7 +134,7 @@ struct LocalSongsView: View {
                 presenting: deleteTarget
             ) { item in
                 Button("删除", role: .destructive) {
-                    store.delete(item)
+                    deleteItems([item])
                     ToastCenter.shared.show("已删除「\(item.title)」")
                     deleteTarget = nil
                 }
@@ -148,10 +148,7 @@ struct LocalSongsView: View {
                 titleVisibility: .visible
             ) {
                 Button("全部删除", role: .destructive) {
-                    store.deleteAll()
-                    selected.removeAll()
-                    isSelecting = false
-                    ToastCenter.shared.show("本地歌曲已清空")
+                    deleteAllItems()
                 }
                 Button("取消", role: .cancel) {}
             } message: {
@@ -334,10 +331,44 @@ struct LocalSongsView: View {
 
     private func deleteSelected() {
         let targets = store.items.filter { selected.contains($0.id) }
-        for item in targets { store.delete(item) }
+        deleteItems(targets)
         ToastCenter.shared.show("已删除 \(targets.count) 首")
         selected.removeAll()
         isSelecting = false
+    }
+
+    /// 删掉的正好是正在播的本地歌曲：从剩下的本地歌曲里随机挑一首接着放，
+    /// 别让已经删掉的文件还在响。
+    private func deleteItems(_ removed: [LocalSongItem]) {
+        guard !removed.isEmpty else { return }
+        let removedPaths = Set(removed.map { store.fileURL(for: $0).path })
+        let playingPath = player.currentSong?.localFilePath
+        let wasPlayingDeleted = playingPath.map { removedPaths.contains($0) } ?? false
+        for item in removed { store.delete(item) }
+        if wasPlayingDeleted {
+            playRandomLocalSong()
+        }
+    }
+
+    private func deleteAllItems() {
+        let hadLocalPlaying = player.currentSong?.localFilePath != nil
+        store.deleteAll()
+        selected.removeAll()
+        isSelecting = false
+        if hadLocalPlaying, player.isPlaying { player.togglePlayPause() }
+        ToastCenter.shared.show("本地歌曲已清空")
+    }
+
+    private func playRandomLocalSong() {
+        let remaining = songs
+        guard !remaining.isEmpty else {
+            if player.isPlaying { player.togglePlayPause() }
+            ToastCenter.shared.show("本地歌曲已删空，播放已停止")
+            return
+        }
+        let index = Int.random(in: 0..<remaining.count)
+        player.play(songs: remaining.map { store.song(for: $0) }, startAt: index)
+        ToastCenter.shared.show("原歌曲已删除，随机播放《\(remaining[index].title)》")
     }
 
     private func play(from index: Int) {

@@ -1523,13 +1523,11 @@ struct PlayerView: View {
             }
             Button("取消", role: .cancel) {}
         }
-        .confirmationDialog("下载《\(song?.name ?? "当前歌曲")》", isPresented: $showDownloadPicker, titleVisibility: .visible) {
-            ForEach(downloadQualityOptions) { quality in
-                Button(quality.label) {
-                    Task { await downloadCurrent(quality) }
-                }
+        .sheet(isPresented: $showDownloadPicker) {
+            if let song {
+                DownloadQualitySheet(song: song)
+                    .environmentObject(theme)
             }
-            Button("取消", role: .cancel) {}
         }
         .confirmationDialog("更多操作", isPresented: $showNativeMoreActions, titleVisibility: .visible) {
             Button("定时关闭") {
@@ -5693,34 +5691,13 @@ struct PlayerView: View {
 
     // MARK: - 下载
 
-    private func downloadCurrent(_ quality: DownloadQuality) async {
+    /// 下载只往队列里放，进度去「下载管理 → 下载任务」看
+    private func downloadCurrent(_ quality: DownloadQuality) {
         guard let song else { return }
-        UserDefaults.standard.set(quality.rawValue, forKey: ThirdPartyAudioQuality.downloadStorageKey)
-        BeansHaptics.medium()
-        ToastCenter.shared.show("开始下载：\(song.name)（\(quality.displayName)）")
         let downloadsDirectory = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BeansDownloads", isDirectory: true)
         try? FileManager.default.createDirectory(at: downloadsDirectory, withIntermediateDirectories: true)
-        let result = await DownloadManager.shared.download(
-            song: song,
-            quality: quality,
-            destinationDirectory: downloadsDirectory
-        )
-        switch result {
-        case .success(let downloadResult):
-            if downloadResult.downgraded {
-                ToastCenter.shared.show("目标音质不可用，已降级为 \(downloadResult.actualQuality.displayName)", duration: 3)
-            } else {
-                ToastCenter.shared.show("下载完成：\(downloadResult.actualQuality.displayName)", duration: 2)
-            }
-            BeansLogger.shared.log(
-                "下载完成：\(song.name)（请求=\(downloadResult.requestedQuality.rawValue) 实际=\(downloadResult.actualQuality.rawValue)\(downloadResult.downgraded ? "，已自动降级" : "")）",
-                level: .info
-            )
-        case .failure(let error):
-            BeansLogger.shared.log("下载失败：\(song.name) - \(error.localizedDescription)", level: .error)
-            ToastCenter.shared.show("下载失败：\(error.localizedDescription)", duration: 3)
-        }
+        DownloadCenter.shared.enqueue(song: song, quality: quality, destinationDirectory: downloadsDirectory)
     }
 
     // MARK: - 动作

@@ -127,7 +127,7 @@ struct SongCell: View {
             }
             if downloadFeatureUnlocked {
                 Button {
-                    Task { await downloadSong() }
+                    downloadSong()
                 } label: {
                     Label("下载歌曲", systemImage: "arrow.down.circle")
                 }
@@ -154,7 +154,7 @@ struct SongCell: View {
     }
 
     @MainActor
-    private func downloadSong() async {
+    private func downloadSong() {
         let quality: DownloadQuality
         if UserDefaults.standard.object(forKey: ThirdPartyAudioQuality.downloadStorageKey) == nil {
             quality = ThirdPartyAudioQuality.current
@@ -162,23 +162,11 @@ struct SongCell: View {
             quality = DownloadQuality(sourceValue: downloadQualityRaw) ?? ThirdPartyAudioQuality.current
         }
         BeansHaptics.medium()
-        ToastCenter.shared.show("开始下载：\(song.name)（\(quality.displayName)）")
-        let result = await DownloadManager.shared.download(
+        DownloadCenter.shared.enqueue(
             song: song,
             quality: quality,
             destinationDirectory: DownloadNameOrder.downloadDirectory
         )
-        switch result {
-        case .success(let downloaded):
-            if downloaded.downgraded {
-                ToastCenter.shared.show("下载完成（已降级为 \(downloaded.actualQuality.displayName)）：\(song.name)", duration: 3)
-            } else {
-                ToastCenter.shared.show("下载完成：\(song.name)（\(downloaded.actualQuality.displayName)）", duration: 2)
-            }
-            BeansLogger.shared.log("列表下载完成：\(song.name)（\(downloaded.actualQuality.rawValue)）", level: .info)
-        case .failure(let error):
-            ToastCenter.shared.show("下载失败：\(error.localizedDescription)", duration: 3)
-        }
     }
 
     var body: some View {

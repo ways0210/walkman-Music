@@ -95,10 +95,18 @@ final class LocalSongStore: ObservableObject {
             return
         }
         // 文件被系统清掉或用户手动删了，就把失效记录一起清掉
-        items = decoded.filter { FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
+        items = decoded
+            .filter { FileManager.default.fileExists(atPath: fileURL(for: $0).path) }
+            .map { item in
+                var fixed = item
+                fixed.title = Self.repairedEncoding(item.title)
+                fixed.artist = Self.repairedEncoding(item.artist)
+                fixed.album = Self.repairedEncoding(item.album)
+                return fixed
+            }
+        save()
     }
 
-    @MainActor
     private func save() {
         if let data = try? JSONEncoder().encode(items) {
             UserDefaults.standard.set(data, forKey: storageKey)
@@ -125,7 +133,6 @@ final class LocalSongStore: ObservableObject {
     // MARK: - 导入
 
     /// 从「文件」App 之类的外部位置导入，支持一次多选。
-    @MainActor
     @discardableResult
     func importExternal(urls: [URL]) async -> (added: Int, failed: Int) {
         isImporting = true
@@ -147,7 +154,6 @@ final class LocalSongStore: ObservableObject {
     }
 
     /// 从「下载管理」里已经下好的文件导入（同样复制一份，删下载文件不影响本地歌曲）。
-    @MainActor
     @discardableResult
     func importDownloaded(urls: [URL]) async -> (added: Int, failed: Int) {
         isImporting = true
@@ -166,7 +172,6 @@ final class LocalSongStore: ObservableObject {
         return (added, failed)
     }
 
-    @MainActor
     private func importFile(at source: URL, originalName: String) async throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = uniqueURL(for: originalName)
@@ -184,9 +189,9 @@ final class LocalSongStore: ObservableObject {
         let meta = await Self.readMetadata(at: target)
         let fallback = Self.parseName(originalName)
         let item = LocalSongItem(
-            title: meta.title ?? fallback.title,
-            artist: meta.artist ?? fallback.artist,
-            album: meta.album ?? "",
+            title: Self.repairedEncoding(meta.title ?? fallback.title),
+            artist: Self.repairedEncoding(meta.artist ?? fallback.artist),
+            album: Self.repairedEncoding(meta.album ?? ""),
             fileName: target.lastPathComponent,
             importedAt: Date(),
             duration: meta.duration
@@ -210,14 +215,12 @@ final class LocalSongStore: ObservableObject {
 
     // MARK: - 删除
 
-    @MainActor
     func delete(_ item: LocalSongItem) {
         try? FileManager.default.removeItem(at: fileURL(for: item))
         items.removeAll { $0.id == item.id }
         save()
     }
 
-    @MainActor
     func deleteAll() {
         for item in items {
             try? FileManager.default.removeItem(at: fileURL(for: item))
@@ -246,6 +249,31 @@ final class LocalSongStore: ObservableObject {
         let hex = uuid.uuidString.replacingOccurrences(of: "-", with: "")
         let prefix = String(hex.prefix(8))
         return Int(prefix, radix: 16) ?? 1
+    }
+
+    // MARK: - 乱码修复
+
+    /// 老文件里的中文标签常是 GBK 被当成 Latin-1 读出来的乱码（Ò»Ç§…），
+    /// 这里把字节倒回去按 GB18030 重解一次，能救回来就救。
+    static func repairedEncoding(_ text: String) -> String {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return text }
+        let suspicious = value.contains { character in
+            guard let scalar = character.unicodeScalars.first else { return false }
+            return scalar.value >= 0x80 && !(0x4E00...0x9FFF).contains(scalar.value)
+        }
+        guard suspicious else { return text }
+        guard let data = value.data(using: .isoLatin1) ?? value.data(using: .windowsCP1252) else { return text }
+        let gbk = String.Encoding(
+            rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
+        )
+        if let decoded = String(data: data, encoding: gbk), containsCJK(decoded) { return decoded }
+        if let decoded = String(data: data, encoding: .utf8), containsCJK(decoded) { return decoded }
+        return text
+    }
+
+    private static func containsCJK(_ text: String) -> Bool {
+        text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
     }
 
     // MARK: - 文件名 / 元数据
