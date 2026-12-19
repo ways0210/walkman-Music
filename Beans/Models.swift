@@ -258,6 +258,8 @@ struct Song: Identifiable, Hashable, Codable {
     let webDAVTrack: WebDAVTrack?
     /// 付费/VIP 标记（网易云：0 免费、1 VIP、4 付费单曲；QQ：0 免费、非 0 付费）
     let fee: Int
+    /// 「本地歌曲」里的音频文件绝对路径；不为空时播放器直接播这个文件，不走网络。
+    let localFilePath: String?
 
     var formattedDuration: String {
         let total = max(0, Int(duration))
@@ -325,7 +327,7 @@ struct Song: Identifiable, Hashable, Codable {
         }
     }
 
-    init(id: Int, name: String, artists: String, album: String, coverURL: URL?, duration: TimeInterval, source: SongSource = .netease, qqMid: String? = nil, qqMediaMid: String? = nil, kugouHash: String? = nil, kugouAlbumAudioId: String? = nil, kugouAlbumId: String? = nil, kugouQualityHashes: [String: String]? = nil, miguCopyrightId: String? = nil, miguLyricURL: URL? = nil, qishuiID: String? = nil, bilibiliID: String? = nil, webDAVTrack: WebDAVTrack? = nil, fee: Int = 0) {
+    init(id: Int, name: String, artists: String, album: String, coverURL: URL?, duration: TimeInterval, source: SongSource = .netease, qqMid: String? = nil, qqMediaMid: String? = nil, kugouHash: String? = nil, kugouAlbumAudioId: String? = nil, kugouAlbumId: String? = nil, kugouQualityHashes: [String: String]? = nil, miguCopyrightId: String? = nil, miguLyricURL: URL? = nil, qishuiID: String? = nil, bilibiliID: String? = nil, webDAVTrack: WebDAVTrack? = nil, fee: Int = 0, localFilePath: String? = nil) {
         self.id = id
         self.name = name
         self.artists = artists
@@ -345,6 +347,7 @@ struct Song: Identifiable, Hashable, Codable {
         self.bilibiliID = bilibiliID
         self.webDAVTrack = webDAVTrack
         self.fee = fee
+        self.localFilePath = localFilePath
     }
 
     init?(json: [String: Any]) {
@@ -379,6 +382,7 @@ struct Song: Identifiable, Hashable, Codable {
         qishuiID = nil
         bilibiliID = nil
         webDAVTrack = nil
+        localFilePath = nil
         fee = json["fee"] as? Int ?? 0
     }
 
@@ -405,6 +409,7 @@ struct Song: Identifiable, Hashable, Codable {
         bilibiliID = try c.decodeIfPresent(String.self, forKey: .bilibiliID)
         webDAVTrack = try c.decodeIfPresent(WebDAVTrack.self, forKey: .webDAVTrack)
         fee = try c.decodeIfPresent(Int.self, forKey: .fee) ?? 0
+        localFilePath = try c.decodeIfPresent(String.self, forKey: .localFilePath)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -428,6 +433,7 @@ struct Song: Identifiable, Hashable, Codable {
         try c.encodeIfPresent(bilibiliID, forKey: .bilibiliID)
         try c.encodeIfPresent(webDAVTrack, forKey: .webDAVTrack)
         try c.encode(fee, forKey: .fee)
+        try c.encodeIfPresent(localFilePath, forKey: .localFilePath)
     }
 }
 

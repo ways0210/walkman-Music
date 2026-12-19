@@ -981,6 +981,19 @@ final class PlayerManager: NSObject, ObservableObject {
         loadFailed = false
         pushHistory(song)
         savePersistedPlaybackState()
+        if let localPath = song.localFilePath {
+            // 「本地歌曲」：直接播磁盘上的文件，不找音源、不走缓存。
+            let localURL = URL(fileURLWithPath: localPath)
+            guard FileManager.default.fileExists(atPath: localPath) else {
+                isBuffering = false
+                loadFailed = true
+                finishUnrecoverablePlaybackFailure(song: song, reason: "本地文件不存在，可能已被删除")
+                return
+            }
+            activeSourceName = "本地文件"
+            setupPlayer(url: localURL, resumeAt: initialProgress, autoplay: autoplay)
+            return
+        }
         if song.source == .webdav {
             webDAVLoadTask = Task { @MainActor [weak self] in
                 guard let self else { return }

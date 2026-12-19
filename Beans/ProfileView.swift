@@ -138,6 +138,7 @@ struct ProfileView: View {
     @State private var showFollowedArtists = false
     @StateObject private var followedStore = FollowedArtistStore.shared
     @State private var showDownloadManager = false
+    @State private var showLocalSongs = false
     @State private var showProfileSourceManager = false
 
     /// 统一账号登录面板（网易云 + QQ 音乐整合）
@@ -453,6 +454,38 @@ struct ProfileView: View {
         .buttonStyle(.plain)
     }
 
+    private var localSongsCard: some View {
+        Button {
+            BeansHaptics.tap()
+            showLocalSongs = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "internaldrive.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.beansSage)
+                    .frame(width: 34, height: 34)
+                    .background(Color.beansSage.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("本地歌曲")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("离线曲库 · 从文件或已下载导入")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private var downloadManagerCard: some View {
         Button {
             BeansHaptics.tap()
@@ -505,6 +538,7 @@ struct ProfileView: View {
                         header
                     }
                     customAvatarCard
+                    localSongsCard
                     downloadManagerCard
                     sourceManagerCard
                     profileVersionFooter
@@ -565,6 +599,10 @@ struct ProfileView: View {
         }
         .sheet(isPresented: $showDownloadManager) {
             DownloadLibraryView()
+        }
+        .fullScreenCover(isPresented: $showLocalSongs) {
+            LocalSongsView()
+                .environmentObject(theme)
         }
         .sheet(isPresented: $showFollowedArtists) {
             FollowedArtistsSheet()

@@ -17,6 +17,8 @@ struct PlayerView: View {
 
     @State private var lyrics: [LyricLine] = []
     @State private var showLyrics = false
+    /// 沉浸式全屏播放：只留歌词/画面，顶栏、进度、控制、四键全部收起来
+    @State private var immersiveLyrics = false
     @AppStorage("beans.player.lastLyricsPage") private var lastLyricsPage = false
     @State private var showQueue = false
     @State private var showAppleMusicQueue = false
@@ -88,8 +90,8 @@ struct PlayerView: View {
     }
 
     private var artistPortraitTaskKey: String {
-        guard artistBackdropActive, let name = artistBackdropName, song != nil else { return "off" }
-        return "\(name)|\(song?.source.rawValue ?? "netease")"
+        guard artistBackdropActive, let name = artistBackdropName, let song else { return "off" }
+        return "\(name)|\(song.source.rawValue)|\(song.id)"
     }
 
     private func loadArtistPortrait() async {
@@ -97,11 +99,11 @@ struct PlayerView: View {
             artistPortraitURL = nil
             return
         }
-        if let known = ArtistPortraitStore.shared.cachedURL(name: name, source: song.source) {
+        if let known = ArtistPortraitStore.shared.portraitCached(name: name, source: song.source, seed: song.id) {
             artistPortraitURL = known
             return
         }
-        artistPortraitURL = await ArtistPortraitStore.shared.resolve(name: name, source: song.source)
+        artistPortraitURL = await ArtistPortraitStore.shared.portrait(name: name, source: song.source, seed: song.id)
     }
     @AppStorage("beans.djVisual") private var djVisualEnabled = false
     @AppStorage("beans.djVisualIntensity") private var djVisualIntensity = 0.8
@@ -334,29 +336,55 @@ struct PlayerView: View {
                     .ignoresSafeArea()
 
                 if showLyrics {
-                    // 左滑进来的完整歌词页
+                    // 左滑进来的完整歌词页（沉浸模式下只留歌词）
                     VStack(spacing: 0) {
-                        headerBar(hideFavorite: true)
-                        if artistBackdropActive {
-                            artistLyricsHeader
+                        if !immersiveLyrics {
+                            headerBar(hideFavorite: true)
+                            HStack {
+                                Spacer()
+                                Button {
+                                    BeansHaptics.select()
+                                    withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = true }
+                                } label: {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(palette.text.opacity(0.75))
+                                        .padding(8)
+                                        .background(.ultraThinMaterial, in: Circle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.bottom, 2)
+                            if artistBackdropActive {
+                                artistLyricsHeader
+                            }
                         }
                         capsuleFullLyrics
                             .padding(.horizontal, 24)
-                            .padding(.top, 4)
+                            .padding(.top, immersiveLyrics ? 60 : 4)
                         Spacer(minLength: 0)
                     }
-                    .padding(.bottom, deckReserve)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .padding(.bottom, immersiveLyrics ? 0 : deckReserve)
+                    .frame(maxHeight: .infinity, alignment: immersiveLyrics ? .center : .top)
                     .foregroundStyle(palette.text)
                     .zIndex(10)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
                     VStack(spacing: 0) {
                         headerBar(hideFavorite: true)
-                        capsuleStage(coverSide: coverSide, lyricsHeight: 92)
-                            .padding(.horizontal, 22)
-                            .padding(.top, 6)
-                        Spacer(minLength: 0)
+                        if artistBackdropActive {
+                            // 写真模式半屏歌词：歌名/胶囊贴着进度条站，别顶在最上面
+                            Spacer(minLength: 0)
+                            capsuleStage(coverSide: coverSide, lyricsHeight: 92)
+                                .padding(.horizontal, 22)
+                                .padding(.bottom, 6)
+                        } else {
+                            capsuleStage(coverSide: coverSide, lyricsHeight: 92)
+                                .padding(.horizontal, 22)
+                                .padding(.top, 6)
+                            Spacer(minLength: 0)
+                        }
                     }
                     .padding(.bottom, deckReserve)
                     .frame(maxHeight: .infinity, alignment: .top)
@@ -364,17 +392,38 @@ struct PlayerView: View {
                     .zIndex(10)
                 }
 
-                controlDeck(bottomInset: geo.safeAreaInsets.bottom + 68, deckData: $capsuleLayoutData)
-                    .frame(maxWidth: .infinity)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .zIndex(9)
+                if !immersiveLyrics {
+                    controlDeck(bottomInset: geo.safeAreaInsets.bottom + 68, deckData: $capsuleLayoutData)
+                        .frame(maxWidth: .infinity)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                        .zIndex(9)
 
-                if !showLyrics {
                     capsuleActionRow
                         .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, max(8, geo.safeAreaInsets.bottom + 4))
                         .zIndex(20)
+                }
+
+                if showLyrics && immersiveLyrics {
+                    // 沉浸态：右上角留一个很淡的还原按钮，点它回到带控件的歌词页
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Button {
+                                BeansHaptics.tap()
+                                withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = false }
+                            } label: {
+                                Image(systemName: "arrow.down.right.and.arrow.up.left")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white.opacity(0.28))
+                                    .padding(14)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Spacer()
+                    }
+                    .zIndex(31)
                 }
             }
             .contentShape(Rectangle())
@@ -438,7 +487,10 @@ struct PlayerView: View {
                     withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
                 } else if dx > 56, showLyrics {
                     BeansHaptics.tap()
-                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = false }
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showLyrics = false
+                        immersiveLyrics = false
+                    }
                 }
             }
     }

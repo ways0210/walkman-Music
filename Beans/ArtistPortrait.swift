@@ -42,17 +42,25 @@ enum PlayerBackdropSettings {
     }
 }
 
-/// 按歌手名找一张人像：优先用歌手主页已经缓存好的头像，其次按音源搜索，最后用网易云兜底。
-/// 解析出来的链接会写进 UserDefaults，换歌再回来不用重新搜。
+/// 按歌手名找写真：依次问网易云 / QQ / 酷狗三家，挑名字对得上的那张，
+/// 把链接改写成大尺寸（网易云 param、QQ R800x800），同一歌手能拿到多张就轮流用，
+/// 免得每首歌都是同一张脸。解析结果写进 UserDefaults，换歌回来不用重搜。
 final class ArtistPortraitStore {
     static let shared = ArtistPortraitStore()
 
-    private let mapKey = "beans.artistPortraitMap.v1"
-    private var map: [String: String]
-    private var inFlight: [String: Task<URL?, Never>] = [:]
+    private let mapKey = "beans.artistPortraitList.v1"
+    private let legacyKey = "beans.artistPortraitMap.v1"
+    private var map: [String: [String]]
+    private var inFlight: [String: Task<[URL], Never>] = [:]
 
     private init() {
-        map = (UserDefaults.standard.dictionary(forKey: mapKey) as? [String: String]) ?? [:]
+        if let stored = UserDefaults.standard.dictionary(forKey: mapKey) as? [String: [String]] {
+            map = stored
+        } else if let legacy = UserDefaults.standard.dictionary(forKey: legacyKey) as? [String: String] {
+            map = legacy.mapValues { [$0] }
+        } else {
+            map = [:]
+        }
     }
 
     private func cacheKey(_ name: String, _ source: SongSource) -> String {
@@ -67,78 +75,140 @@ final class ArtistPortraitStore {
             .lowercased()
     }
 
-    /// 同步可用的链接（只查本地缓存，不发请求），用于首帧立即出图。
-    func cachedURL(name: String, source: SongSource) -> URL? {
-        if let raw = map[cacheKey(name, source)], let url = URL(string: raw) {
-            return url
+    // MARK: - 清晰度改写
+
+    /// 把各家的小图地址改写成大图：网易云走 param 参数，QQ 走文件名里的尺寸段，
+    /// 酷狗 / 咪咕把常见的缩略尺寸段换掉。改不动就原样返回。
+    static func hd(_ url: URL?) -> URL? {
+        guard let url else { return nil }
+        let raw = url.absoluteString
+        if raw.contains("126.net") {
+            var comps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            comps?.query = "param=1080y1080"
+            return comps?.url ?? url
+        }
+        if raw.contains("gtimg.cn") || raw.contains("qq.com") {
+            var text = raw
+            for small in ["R300x300", "R500x500", "R150x150", "R800x800"] where small != "R800x800" {
+                text = text.replacingOccurrences(of: small, with: "R800x800")
+            }
+            text = text.replacingOccurrences(of: "/300x300/", with: "/800x800/")
+            text = text.replacingOccurrences(of: "/500x500/", with: "/800x800/")
+            return URL(string: text) ?? url
+        }
+        if raw.contains("kugou.com") || raw.contains("kgimg") {
+            let text = raw
+                .replacingOccurrences(of: "_120.", with: "_1200.")
+                .replacingOccurrences(of: "_240.", with: "_1200.")
+                .replacingOccurrences(of: "_480.", with: "_1200.")
+                .replacingOccurrences(of: "/120/", with: "/1200/")
+                .replacingOccurrences(of: "/240/", with: "/1200/")
+            return URL(string: text) ?? url
+        }
+        return url
+    }
+
+    // MARK: - 缓存读取
+
+    /// 只在本地缓存里找（不发请求），拿到的是这个歌手已经解析过的全部写真。
+    func cachedURLs(name: String, source: SongSource) -> [URL] {
+        if let raws = map[cacheKey(name, source)] {
+            let urls = raws.compactMap { URL(string: $0) }
+            if !urls.isEmpty { return urls }
         }
         let identity = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let entry = ArtistHomeCache.shared.cached(for: "\(source.rawValue):\(identity)"),
-           let cover = entry.artist?.coverURL {
-            return cover
+           let cover = Self.hd(entry.artist?.coverURL) {
+            return [cover]
         }
-        return nil
+        return []
     }
 
-    func resolve(name: String, source: SongSource) async -> URL? {
-        if let cached = cachedURL(name: name, source: source) {
-            return cached
-        }
+    /// 兼容旧调用：只取第一张。
+    func cachedURL(name: String, source: SongSource) -> URL? {
+        cachedURLs(name: name, source: source).first
+    }
+
+    /// 按 seed 在已解析的写真里挑一张，同一首歌每次挑到的都一样，不同歌会换脸。
+    func portraitCached(name: String, source: SongSource, seed: Int) -> URL? {
+        let urls = cachedURLs(name: name, source: source)
+        guard !urls.isEmpty else { return nil }
+        return urls[abs(seed) % urls.count]
+    }
+
+    // MARK: - 联网解析
+
+    func candidates(name: String, source: SongSource) async -> [URL] {
+        let cached = cachedURLs(name: name, source: source)
+        if !cached.isEmpty { return cached }
         let key = cacheKey(name, source)
         if let existing = inFlight[key] {
             return await existing.value
         }
-        let task = Task<URL?, Never> { await ArtistPortraitStore.search(name: name, source: source) }
+        let task = Task<[URL], Never> { await ArtistPortraitStore.search(name: name, source: source) }
         inFlight[key] = task
-        let url = await task.value
+        let urls = await task.value
         inFlight[key] = nil
-        if let url {
-            map[key] = url.absoluteString
+        if !urls.isEmpty {
+            map[key] = urls.map(\.absoluteString)
             UserDefaults.standard.set(map, forKey: mapKey)
         }
-        return url
+        return urls
+    }
+
+    func resolve(name: String, source: SongSource) async -> URL? {
+        await candidates(name: name, source: source).first
+    }
+
+    func portrait(name: String, source: SongSource, seed: Int) async -> URL? {
+        if let known = portraitCached(name: name, source: source, seed: seed) { return known }
+        let urls = await candidates(name: name, source: source)
+        guard !urls.isEmpty else { return nil }
+        return urls[abs(seed) % urls.count]
     }
 
     private static func pick(_ artists: [Artist], name: String) -> URL? {
         let target = normalized(name)
         let matched = artists.first { normalized($0.name) == target }
-        return (matched ?? artists.first)?.coverURL
+        return Self.hd((matched ?? artists.first)?.coverURL)
     }
 
-    private static func search(name: String, source: SongSource) async -> URL? {
+    private static func search(name: String, source: SongSource) async -> [URL] {
         var order: [SongSource] = [source]
         if !order.contains(.netease) { order.append(.netease) }
         if !order.contains(.qq) { order.append(.qq) }
         if !order.contains(.kugou) { order.append(.kugou) }
 
+        var found: [URL] = []
+        var seen = Set<String>()
         for candidate in order {
+            var url: URL?
             switch candidate {
             case .netease:
-                if let artists = try? await NetEaseAPI.shared.searchArtists(keyword: name, limit: 6),
-                   let url = pick(artists, name: name) {
-                    return url
+                if let artists = try? await NetEaseAPI.shared.searchArtists(keyword: name, limit: 6) {
+                    url = pick(artists, name: name)
                 }
             case .qq:
-                if let artists = try? await QQMusicAPI.shared.searchArtists(keyword: name, limit: 6),
-                   let url = pick(artists, name: name) {
-                    return url
+                if let artists = try? await QQMusicAPI.shared.searchArtists(keyword: name, limit: 6) {
+                    url = pick(artists, name: name)
                 }
             case .kugou:
-                if let artists = try? await KugouMusicAPI.shared.searchArtists(keyword: name, limit: 6),
-                   let url = pick(artists, name: name) {
-                    return url
+                if let artists = try? await KugouMusicAPI.shared.searchArtists(keyword: name, limit: 6) {
+                    url = pick(artists, name: name)
                 }
             default:
                 continue
             }
+            guard let url, seen.insert(url.absoluteString).inserted else { continue }
+            found.append(url)
         }
-        return nil
+        return found
     }
 
     /// 手动指定写真（自定义封面那种场景以后可复用）
     func store(url: URL?, name: String, source: SongSource) {
         guard let url else { return }
-        map[cacheKey(name, source)] = url.absoluteString
+        map[cacheKey(name, source)] = [url.absoluteString]
         UserDefaults.standard.set(map, forKey: mapKey)
     }
 }
@@ -229,11 +299,12 @@ struct ArtistPortraitBackdropView: View {
                     return
                 }
                 let source = player.currentSong?.source ?? .netease
-                if let cached = ArtistPortraitStore.shared.cachedURL(name: name, source: source) {
+                let seed = player.currentSong?.id ?? 0
+                if let cached = ArtistPortraitStore.shared.portraitCached(name: name, source: source, seed: seed) {
                     url = cached
                     return
                 }
-                url = await ArtistPortraitStore.shared.resolve(name: name, source: source)
+                url = await ArtistPortraitStore.shared.portrait(name: name, source: source, seed: seed)
             }
     }
 }
