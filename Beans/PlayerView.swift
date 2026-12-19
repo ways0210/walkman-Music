@@ -337,6 +337,9 @@ struct PlayerView: View {
                     // 左滑进来的完整歌词页
                     VStack(spacing: 0) {
                         headerBar(hideFavorite: true)
+                        if artistBackdropActive {
+                            artistLyricsHeader
+                        }
                         capsuleFullLyrics
                             .padding(.horizontal, 24)
                             .padding(.top, 4)
@@ -382,6 +385,22 @@ struct PlayerView: View {
 
     /// 胶囊风格的完整歌词页内容
     @ViewBuilder
+    /// 写真模式全屏歌词顶部的歌名与四项胶囊，位置跟着歌词一起排。
+    private var artistLyricsHeader: some View {
+        VStack(spacing: 6) {
+            Text(song?.name ?? "未在播放")
+                .font(BeansFont.appFont(19, .bold))
+                .foregroundStyle(palette.text)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            PlayerInfoChips(textColor: palette.text, accentColor: controlAccent)
+        }
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+    }
+
     private var capsuleFullLyrics: some View {
         if lyrics.isEmpty {
             Text("暂无歌词")
@@ -489,6 +508,15 @@ struct PlayerView: View {
             .frame(height: height)
             .clipped()
             .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $capsuleLayoutData))
+            .contentShape(Rectangle())
+            // 点一下预览歌词直接进全屏歌词（和左滑一致），点具体某行仍然会跳到那句
+            .simultaneousGesture(
+                TapGesture().onEnded {
+                    guard !layoutMode else { return }
+                    BeansHaptics.tap()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                }
+            )
         }
     }
 
@@ -1483,15 +1511,10 @@ struct PlayerView: View {
                     colors: [palette.backgroundTop, palette.backgroundBottom],
                     startPoint: .top, endPoint: .bottom
                 )
-                if artistBackdropActive {
-                    if let artistPortraitURL {
-                        ArtistPortraitBackground(url: artistPortraitURL)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        // 写真还在路上时先沿用封面模糊背景，避免闪黑
-                        CoverBlurBackground(url: displayCoverURL, scheme: colorScheme)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
+                if artistBackdropActive, let artistPortraitURL {
+                    // 有歌手写真时优先显示写真；没有写真时走下面的默认/壁纸背景
+                    ArtistPortraitBackground(url: artistPortraitURL)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !lyricBackgroundImagePath.isEmpty && (layoutRenderingShowLyrics || lyricBackgroundSyncCover) {
                     lyricPlayerBackgroundLayer
                 } else if theme.backgroundSyncAll, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
