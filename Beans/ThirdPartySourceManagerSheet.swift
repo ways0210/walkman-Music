@@ -909,11 +909,9 @@ private struct SourceEditorSheet: View {
                         .font(BeansFont.appFont(13, .semibold))
                         .foregroundStyle(Color.beansLabel)
                     ZStack(alignment: .topLeading) {
-                        TextEditor(text: $draft.scriptText)
+                        ScriptTextEditor(text: $draft.scriptText)
                             .frame(minHeight: 180)
                             .padding(8)
-                            .background(Color.clear)
-                            .modifier(ScrollContentBackgroundHidden())
                         if draft.scriptText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             Text(beansLocalized("粘贴 LX / Baka 风格 JS 音源脚本", "Paste LX / Baka style JS source script"))
                                 .font(BeansFont.appFont(12))
@@ -970,6 +968,87 @@ private struct SourceEditorSheet: View {
             BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .beansCardShadow(radius: 8, y: 3)
+    }
+}
+
+/// 脚本编辑框（UIKit 包装版）
+///
+/// SwiftUI 的 TextEditor 遇到 LX 那种被压成一行、动辄几十万字符的脚本，
+/// 打开时要按可用宽度给整行做断行排版，TextKit 这一步会卡住主线程，
+/// 表现就是"点编辑直接卡死"。这里改用 UITextView：
+/// 关掉自动换行（超长行改为横向滚动）、关键大文本延后一拍再塞进去，
+/// 先把编辑页显示出来，避免一进来就假死。
+struct ScriptTextEditor: UIViewRepresentable {
+    @Binding var text: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let tv = UITextView()
+        tv.delegate = context.coordinator
+        tv.font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        tv.backgroundColor = .clear
+        tv.autocorrectionType = .no
+        tv.autocapitalizationType = .none
+        tv.smartQuotesType = .no
+        tv.smartDashesType = .no
+        tv.smartInsertDeleteType = .no
+        tv.spellCheckingType = .no
+        tv.keyboardDismissMode = .interactive
+        tv.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+        tv.textContainer.lineFragmentPadding = 0
+        tv.textContainer.widthTracksTextView = false
+        tv.textContainer.size = CGSize(width: CGFloat.greatestFiniteMagnitude,
+                                       height: CGFloat.greatestFiniteMagnitude)
+        tv.alwaysBounceHorizontal = true
+        context.coordinator.load(text, into: tv)
+        return tv
+    }
+
+    func updateUIView(_ tv: UITextView, context: Context) {
+        guard !context.coordinator.hasPendingLoad else { return }
+        if tv.text != text && !context.coordinator.isEditingNow {
+            context.coordinator.load(text, into: tv)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        private let text: Binding<String>
+        private(set) var hasPendingLoad = false
+        var isEditingNow = false
+
+        init(text: Binding<String>) {
+            self.text = text
+        }
+
+        /// 小文本直接放；大文本先留空，等界面出来下一拍再灌，避免打开即卡
+        func load(_ value: String, into tv: UITextView) {
+            if value.utf16.count < 20_000 {
+                tv.text = value
+                return
+            }
+            tv.text = ""
+            hasPendingLoad = true
+            DispatchQueue.main.async { [weak self, weak tv] in
+                guard let self, let tv else { return }
+                if tv.text.isEmpty {
+                    tv.text = value
+                }
+                self.hasPendingLoad = false
+            }
+        }
+
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            isEditingNow = true
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            isEditingNow = false
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            text.wrappedValue = textView.text
+        }
     }
 }
 
