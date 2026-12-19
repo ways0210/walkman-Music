@@ -1938,6 +1938,21 @@ struct PlayerView: View {
                         Button("下载歌曲") { showDownloadPicker = true }
                     }
                     Button("播放器设置") { openPlayerSettings() }
+                    Divider()
+                    Button {
+                        PlayerBackdropSettings.set(.cover)
+                        BeansHaptics.select()
+                        Task { await loadArtistPortrait() }
+                    } label: {
+                        Label("背景：专辑封面", systemImage: "square.stack.fill")
+                    }
+                    Button {
+                        PlayerBackdropSettings.set(.artist)
+                        BeansHaptics.select()
+                        Task { await loadArtistPortrait() }
+                    } label: {
+                        Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -2309,6 +2324,21 @@ struct PlayerView: View {
                         Button("下载歌曲") { showDownloadPicker = true }
                     }
                     Button("播放器设置") { openPlayerSettings() }
+                    Divider()
+                    Button {
+                        PlayerBackdropSettings.set(.cover)
+                        BeansHaptics.select()
+                        Task { await loadArtistPortrait() }
+                    } label: {
+                        Label("背景：专辑封面", systemImage: "square.stack.fill")
+                    }
+                    Button {
+                        PlayerBackdropSettings.set(.artist)
+                        BeansHaptics.select()
+                        Task { await loadArtistPortrait() }
+                    } label: {
+                        Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -2605,6 +2635,21 @@ struct PlayerView: View {
                     Button("下载歌曲") { showDownloadPicker = true }
                 }
                 Button("播放器设置") { openPlayerSettings() }
+                Divider()
+                Button {
+                    PlayerBackdropSettings.set(.cover)
+                    BeansHaptics.select()
+                    Task { await loadArtistPortrait() }
+                } label: {
+                    Label("背景：专辑封面", systemImage: "square.stack.fill")
+                }
+                Button {
+                    PlayerBackdropSettings.set(.artist)
+                    BeansHaptics.select()
+                    Task { await loadArtistPortrait() }
+                } label: {
+                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
@@ -2780,6 +2825,21 @@ struct PlayerView: View {
                     Button("下载歌曲") { showDownloadPicker = true }
                 }
                 Button("播放器设置") { openPlayerSettings() }
+                Divider()
+                Button {
+                    PlayerBackdropSettings.set(.cover)
+                    BeansHaptics.select()
+                    Task { await loadArtistPortrait() }
+                } label: {
+                    Label("背景：专辑封面", systemImage: "square.stack.fill")
+                }
+                Button {
+                    PlayerBackdropSettings.set(.artist)
+                    BeansHaptics.select()
+                    Task { await loadArtistPortrait() }
+                } label: {
+                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))

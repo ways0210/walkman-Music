@@ -620,6 +620,17 @@ struct RecordPlayerView: View {
                 if canDownload {
                     Button("下载歌曲", action: onDownload)
                 }
+                Divider()
+                Button {
+                    PlayerBackdropSettings.set(.cover)
+                } label: {
+                    Label("背景：专辑封面", systemImage: "square.stack.fill")
+                }
+                Button {
+                    PlayerBackdropSettings.set(.artist)
+                } label: {
+                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                }
                 Button("播放器设置", action: onSettings)
                 Button("软件音量") {
                     showSoftwareVolume = true
