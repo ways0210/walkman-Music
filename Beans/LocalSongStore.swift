@@ -134,45 +134,66 @@ final class LocalSongStore: ObservableObject {
 
     /// 从「文件」App 之类的外部位置导入，支持一次多选。
     @discardableResult
-    func importExternal(urls: [URL]) async -> (added: Int, failed: Int) {
+    func importExternal(urls: [URL]) async -> (added: Int, skipped: Int, failed: Int) {
         isImporting = true
         defer { isImporting = false }
         var added = 0
+        var skipped = 0
         var failed = 0
         for url in urls {
             let accessed = url.startAccessingSecurityScopedResource()
             defer { if accessed { url.stopAccessingSecurityScopedResource() } }
             do {
-                try await importFile(at: url, originalName: url.lastPathComponent)
-                added += 1
+                if try await importFile(at: url, originalName: url.lastPathComponent) {
+                    added += 1
+                } else {
+                    skipped += 1
+                }
             } catch {
                 failed += 1
             }
         }
         save()
-        return (added, failed)
+        return (added, skipped, failed)
     }
 
     /// 从「下载管理」里已经下好的文件导入（同样复制一份，删下载文件不影响本地歌曲）。
     @discardableResult
-    func importDownloaded(urls: [URL]) async -> (added: Int, failed: Int) {
+    func importDownloaded(urls: [URL]) async -> (added: Int, skipped: Int, failed: Int) {
         isImporting = true
         defer { isImporting = false }
         var added = 0
+        var skipped = 0
         var failed = 0
         for url in urls {
             do {
-                try await importFile(at: url, originalName: url.lastPathComponent)
-                added += 1
+                if try await importFile(at: url, originalName: url.lastPathComponent) {
+                    added += 1
+                } else {
+                    skipped += 1
+                }
             } catch {
                 failed += 1
             }
         }
         save()
-        return (added, failed)
+        return (added, skipped, failed)
     }
 
-    private func importFile(at source: URL, originalName: String) async throws {
+    /// 返回 true 表示真的导进来了，false 表示同名同歌手已存在、被跳过。
+    private func importFile(at source: URL, originalName: String) async throws -> Bool {
+        let meta = await Self.readMetadata(at: source)
+        let fallback = Self.parseName(originalName)
+        let title = Self.repairedEncoding(meta.title ?? fallback.title)
+        let artist = Self.repairedEncoding(meta.artist ?? fallback.artist)
+        let album = Self.repairedEncoding(meta.album ?? "")
+
+        // 同名同歌手：不管文件名、编码是不是完全一样，都算同一首
+        let key = Self.dedupeKey(title: title, artist: artist)
+        if items.contains(where: { Self.dedupeKey(title: $0.title, artist: $0.artist) == key }) {
+            return false
+        }
+
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = uniqueURL(for: originalName)
         if FileManager.default.fileExists(atPath: target.path) {
@@ -186,17 +207,68 @@ final class LocalSongStore: ObservableObject {
             try data.write(to: target, options: .atomic)
         }
 
-        let meta = await Self.readMetadata(at: target)
-        let fallback = Self.parseName(originalName)
         let item = LocalSongItem(
-            title: Self.repairedEncoding(meta.title ?? fallback.title),
-            artist: Self.repairedEncoding(meta.artist ?? fallback.artist),
-            album: Self.repairedEncoding(meta.album ?? ""),
+            title: title,
+            artist: artist,
+            album: album,
             fileName: target.lastPathComponent,
             importedAt: Date(),
             duration: meta.duration
         )
         items.append(item)
+        return true
+    }
+
+    /// 判断重复用的键：歌名 + 歌手，忽略大小写、空格、常见符号差异。
+    static func dedupeKey(title: String, artist: String) -> String {
+        func clean(_ text: String) -> String {
+            let lowered = text
+                .replacingOccurrences(of: "\u{3000}", with: " ")
+                .replacingOccurrences(of: "（", with: "(")
+                .replacingOccurrences(of: "）", with: ")")
+                .replacingOccurrences(of: "　", with: "")
+                .lowercased()
+            let filtered = lowered.unicodeScalars.filter { scalar in
+                !CharacterSet.whitespacesAndNewlines.contains(scalar)
+                    && !CharacterSet.punctuationCharacters.contains(scalar)
+                    && !CharacterSet.symbols.contains(scalar)
+            }
+            return String(String.UnicodeScalarView(filtered))
+        }
+        return clean(title) + "|" + clean(artist)
+    }
+
+    /// 曲库里已经有重复了，一键清掉：同名同歌手只留导入最早的那一首。
+    @discardableResult
+    func removeDuplicates() -> Int {
+        var seen: Set<String> = []
+        var kept: [LocalSongItem] = []
+        var removed = 0
+        for item in items.sorted(by: { $0.importedAt < $1.importedAt }) {
+            let key = Self.dedupeKey(title: item.title, artist: item.artist)
+            if seen.contains(key) {
+                try? FileManager.default.removeItem(at: fileURL(for: item))
+                removed += 1
+            } else {
+                seen.insert(key)
+                kept.append(item)
+            }
+        }
+        if removed > 0 {
+            items = kept
+            save()
+        }
+        return removed
+    }
+
+    var duplicateCount: Int {
+        var seen: Set<String> = []
+        var count = 0
+        for item in items {
+            let key = Self.dedupeKey(title: item.title, artist: item.artist)
+            if seen.contains(key) { count += 1 } else { seen.insert(key) }
+        }
+        return count
     }
 
     private func uniqueURL(for originalName: String) -> URL {

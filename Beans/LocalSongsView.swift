@@ -90,6 +90,15 @@ struct LocalSongsView: View {
                         }
                         if !songs.isEmpty {
                             Divider()
+                            Button {
+                                cleanDuplicates()
+                            } label: {
+                                let dup = store.duplicateCount
+                                Label(
+                                    dup > 0 ? "清理重复歌曲（\(dup) 首）" : "清理重复歌曲",
+                                    systemImage: "square.on.square.dashed"
+                                )
+                            }
                             Button(role: .destructive) {
                                 showDeleteAllConfirm = true
                             } label: {
@@ -383,22 +392,33 @@ struct LocalSongsView: View {
         guard !urls.isEmpty else { return }
         ToastCenter.shared.show("正在导入…")
         let outcome = await store.importExternal(urls: urls)
-        if outcome.added > 0 {
-            ToastCenter.shared.show("已导入 \(outcome.added) 首")
-        }
-        if outcome.failed > 0 {
-            ToastCenter.shared.show("有 \(outcome.failed) 个文件导入失败")
-        }
+        reportImport(outcome)
     }
 
     private func importFromDownloads(_ urls: [URL]) async {
         guard !urls.isEmpty else { return }
         let outcome = await store.importDownloaded(urls: urls)
-        if outcome.added > 0 {
-            ToastCenter.shared.show("已导入 \(outcome.added) 首")
+        reportImport(outcome)
+    }
+
+    private func reportImport(_ outcome: (added: Int, skipped: Int, failed: Int)) {
+        var parts: [String] = []
+        if outcome.added > 0 { parts.append("已导入 \(outcome.added) 首") }
+        if outcome.skipped > 0 { parts.append("跳过 \(outcome.skipped) 首重复") }
+        if outcome.failed > 0 { parts.append("\(outcome.failed) 首失败") }
+        if parts.isEmpty {
+            ToastCenter.shared.show("没有可导入的歌曲")
+        } else {
+            ToastCenter.shared.show(parts.joined(separator: "，"))
         }
-        if outcome.failed > 0 {
-            ToastCenter.shared.show("有 \(outcome.failed) 首导入失败")
+    }
+
+    private func cleanDuplicates() {
+        let removed = store.removeDuplicates()
+        if removed > 0 {
+            ToastCenter.shared.show("已清理 \(removed) 首重复歌曲")
+        } else {
+            ToastCenter.shared.show("没有重复歌曲")
         }
     }
 
