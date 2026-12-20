@@ -420,6 +420,15 @@ struct PlayerView: View {
                     .zIndex(10)
                 }
 
+                if !showLyrics && !immersiveLyrics {
+                    // MV 入口固定在进度条上方，和写真模式高度一致
+                    MVEntryButton()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .padding(.trailing, 26)
+                        .padding(.bottom, deckReserve + 6)
+                        .zIndex(21)
+                }
+
                 if !immersiveLyrics {
                     controlDeck(bottomInset: geo.safeAreaInsets.bottom + 68, deckData: $capsuleLayoutData)
                         .frame(maxWidth: .infinity)
@@ -560,11 +569,6 @@ struct PlayerView: View {
             .modifier(Layoutable(part: .title, enabled: layoutMode, data: $capsuleLayoutData))
 
             capsuleLyricBlock(height: lyricsHeight)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            MVEntryButton()
-                .padding(.trailing, 4)
-                .padding(.bottom, 2)
         }
     }
 

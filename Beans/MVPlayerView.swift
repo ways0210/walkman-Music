@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import MediaPlayer
 import UIKit
 
 /// 播放页上的 MV 小入口：只有匹配到高相关的视频才出现。
@@ -50,6 +51,15 @@ struct MVPlayerScreen: View {
     @State private var wasMusicPlaying = false
     @State private var isLandscape = false
     @State private var forcedLandscape = false
+    @State private var screenSize: CGSize = .zero
+    @State private var dragMode: MVDragMode = .none
+    @State private var dragStartProgress: Double = 0
+    @State private var dragSeekTarget: Double = 0
+    @State private var dragStartBrightness: Double = 0
+    @State private var dragStartVolume: Double = 0
+    @State private var hud: MVHUD?
+    @State private var hudTask: Task<Void, Never>?
+    @StateObject private var volumeBridge = MVVolumeBridge()
 
     var body: some View {
         ZStack {
@@ -87,6 +97,16 @@ struct MVPlayerScreen: View {
                 controls
                     .transition(.opacity)
             }
+
+            if let hud {
+                hudOverlay(hud)
+                    .allowsHitTesting(false)
+            }
+
+            MVVolumeHost(bridge: volumeBridge)
+                .frame(width: 1, height: 1)
+                .opacity(0.01)
+                .allowsHitTesting(false)
         }
         .statusBarHidden(true)
         .contentShape(Rectangle())
@@ -96,6 +116,16 @@ struct MVPlayerScreen: View {
             }
             if model.showControls { model.scheduleHide() }
         }
+        .simultaneousGesture(playerDragGesture)
+        .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 18, pressing: { pressing in
+            guard isLandscape else { return }
+            model.setTurbo(pressing)
+            if pressing {
+                hud = .speed
+            } else if hud == .speed {
+                hud = nil
+            }
+        }, perform: {})
         .task {
             if player.isPlaying {
                 wasMusicPlaying = true
@@ -107,8 +137,12 @@ struct MVPlayerScreen: View {
         .background {
             GeometryReader { geometry in
                 Color.clear
-                    .onAppear { isLandscape = geometry.size.width > geometry.size.height }
+                    .onAppear {
+                        screenSize = geometry.size
+                        isLandscape = geometry.size.width > geometry.size.height
+                    }
                     .onChange(of: geometry.size) { size in
+                        screenSize = size
                         isLandscape = size.width > size.height
                     }
             }
@@ -198,6 +232,102 @@ struct MVPlayerScreen: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 26)
         }
+    }
+
+    private var playerDragGesture: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                guard isLandscape, !model.failed else { return }
+
+                if dragMode == .none {
+                    hudTask?.cancel()
+                    if abs(value.translation.width) > abs(value.translation.height) {
+                        dragMode = .seek
+                        dragStartProgress = model.progress
+                        dragSeekTarget = model.progress
+                    } else if value.startLocation.x < screenSize.width / 2 {
+                        dragMode = .brightness
+                        dragStartBrightness = Double(UIScreen.main.brightness)
+                    } else {
+                        dragMode = .volume
+                        dragStartVolume = Double(AVAudioSession.sharedInstance().outputVolume)
+                    }
+                }
+
+                switch dragMode {
+                case .seek:
+                    let span = max(model.duration, 1) * 0.5
+                    let delta = (value.translation.width / max(screenSize.width, 1)) * span
+                    let target = min(max(dragStartProgress + delta, 0), max(model.duration, 1))
+                    dragSeekTarget = target
+                    hud = .seek(target: target, duration: model.duration)
+                case .brightness:
+                    let delta = (-value.translation.height / max(screenSize.height, 1)) * 1.4
+                    let level = min(max(dragStartBrightness + delta, 0), 1)
+                    UIScreen.main.brightness = CGFloat(level)
+                    hud = .brightness(level)
+                case .volume:
+                    let delta = (-value.translation.height / max(screenSize.height, 1)) * 1.4
+                    let level = min(max(dragStartVolume + delta, 0), 1)
+                    volumeBridge.set(level: Float(level))
+                    hud = .volume(level)
+                case .none:
+                    break
+                }
+            }
+            .onEnded { _ in
+                if dragMode == .seek {
+                    model.seek(to: dragSeekTarget)
+                    model.scheduleHide()
+                }
+                dragMode = .none
+                hideHUDAfterDelay()
+            }
+    }
+
+    private func hideHUDAfterDelay() {
+        hudTask?.cancel()
+        hudTask = Task {
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeOut(duration: 0.2)) { hud = nil }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func hudOverlay(_ value: MVHUD) -> some View {
+        VStack(spacing: 8) {
+            switch value {
+            case .brightness(let level):
+                Image(systemName: "sun.max.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                MVHUDBar(value: level)
+                Text("\(Int(level * 100))%")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+            case .volume(let level):
+                Image(systemName: "speaker.wave.3.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                MVHUDBar(value: level)
+                Text("\(Int(level * 100))%")
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+            case .seek(let target, let total):
+                Image(systemName: "arrow.left.and.right")
+                    .font(.system(size: 18, weight: .semibold))
+                Text("\(Self.timeText(target)) / \(Self.timeText(total))")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+            case .speed:
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                Text("2× 倍速")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+        }
+        .foregroundStyle(.white.opacity(0.95))
+        .frame(width: 108)
+        .padding(.vertical, 14)
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     private func toggleOrientation() {
@@ -312,6 +442,7 @@ final class MVPlaybackModel: ObservableObject {
     @Published var isLoading = true
     @Published var failed = false
     @Published var showControls = true
+    @Published var isTurbo = false
 
     var onFinished: (() -> Void)?
 
@@ -368,6 +499,20 @@ final class MVPlaybackModel: ObservableObject {
         isLoading = false
         failed = true
         showControls = true
+    }
+
+    /// 长按加速：按住 2×，松开回 1×。
+    func setTurbo(_ on: Bool) {
+        guard !failed, !isLoading else { return }
+        if on {
+            if avPlayer.timeControlStatus == .playing { avPlayer.rate = 2.0 }
+            isTurbo = true
+        } else {
+            isTurbo = false
+            if avPlayer.timeControlStatus != .paused, avPlayer.currentItem != nil {
+                avPlayer.rate = 1.0
+            }
+        }
     }
 
     func togglePlay() {
@@ -430,4 +575,62 @@ enum MVScreenOrientation {
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
         UIViewController.attemptRotationToDeviceOrientation()
     }
+}
+
+
+enum MVDragMode {
+    case none, seek, brightness, volume
+}
+
+enum MVHUD: Equatable {
+    case brightness(Double)
+    case volume(Double)
+    case seek(target: Double, duration: Double)
+    case speed
+}
+
+private struct MVHUDBar: View {
+    let value: Double
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule().fill(.white.opacity(0.22)).frame(width: 64, height: 3)
+            Capsule().fill(.white.opacity(0.9)).frame(width: 64 * min(max(value, 0), 1), height: 3)
+        }
+    }
+}
+
+final class MVVolumeBridge: ObservableObject {
+    private weak var slider: UISlider?
+
+    func attach(_ slider: UISlider) {
+        self.slider = slider
+    }
+
+    func set(level: Float) {
+        slider?.value = min(max(level, 0), 1)
+    }
+}
+
+/// 藏一个系统音量条，接管右侧上下滑动的音量。
+private struct MVVolumeHost: UIViewRepresentable {
+    let bridge: MVVolumeBridge
+
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: CGRect(x: 0, y: 0, width: 2, height: 2))
+        view.showsRouteButton = false
+        view.alpha = 0.01
+
+        func bind() {
+            if let slider = view.subviews.compactMap({ $0 as? UISlider }).first {
+                bridge.attach(slider)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { bind() }
+            }
+        }
+        DispatchQueue.main.async { bind() }
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
 }
