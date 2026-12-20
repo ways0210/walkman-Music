@@ -124,6 +124,9 @@ enum BiliMVMatcher {
         "教学", "教程", "reaction", "舞蹈", "合唱", "抄袭", "模仿"
     ]
 
+    /// 现场、综艺、饭拍这类降权，官方 MV 才是第一优先。
+    private static let weakWords = ["现场", "live", "演唱会", "综艺", "节目", "彩排", "饭拍", "采访"]
+
     private static let officialWords = ["官方", "official", "高清mv", "mv版", "官摄"]
 
     static func primaryArtist(_ raw: String) -> String {
@@ -212,6 +215,7 @@ enum BiliMVMatcher {
             }
         }
 
+        if weakWords.contains(where: { lowerTitle.contains($0) }) { score -= 20 }
         if officialWords.contains(where: { lowerTitle.contains($0) }) { score += 20 }
         if normalize(typeName) == "mv" { score += 10 }
         if normalize(author).contains(artistKey) { score += 12 }
