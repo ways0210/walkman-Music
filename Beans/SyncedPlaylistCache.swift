@@ -34,6 +34,16 @@ final class SyncedPlaylistCache {
             .flatMap { try? JSONDecoder().decode([String: SongEntry].self, from: $0) } ?? [:]
     }
 
+    /// 从备份恢复后重新读取歌单与歌曲缓存
+    func reloadFromDefaults() {
+        lock.lock()
+        defer { lock.unlock() }
+        playlistEntries = defaults.data(forKey: playlistsKey)
+            .flatMap { try? JSONDecoder().decode([String: PlaylistEntry].self, from: $0) } ?? [:]
+        songEntries = defaults.data(forKey: songsKey)
+            .flatMap { try? JSONDecoder().decode([String: SongEntry].self, from: $0) } ?? [:]
+    }
+
     func cachedPlaylists(source: SongSource, accountID: String) -> PlaylistEntry? {
         lock.lock()
         defer { lock.unlock() }

@@ -20,6 +20,23 @@ final class AuthStore: ObservableObject {
         }
     }
 
+    /// 从备份恢复后重新读一遍登录信息和对应歌单
+    func reloadFromDefaults() {
+        if let data = defaults.data(forKey: userKey),
+           let saved = try? JSONDecoder().decode(NetEaseUser.self, from: data) {
+            user = saved
+            isLoggedIn = true
+            playlists = SyncedPlaylistCache.shared
+                .cachedPlaylists(source: .netease, accountID: "\(saved.uid)")?
+                .playlists
+                .filter { $0.name != "我喜欢的音乐" } ?? []
+        } else {
+            user = nil
+            isLoggedIn = false
+            playlists = []
+        }
+    }
+
     @MainActor
     func finishLogin() async throws {
         var account: NetEaseUser?

@@ -1456,7 +1456,7 @@ struct PlayerView: View {
             .presentationDetents([.medium, .large])
         }
         .sheet(isPresented: $showQueue) {
-            QueueView()
+            QueueView(player: player)
                 .environmentObject(player)
                 .environmentObject(theme)
         }

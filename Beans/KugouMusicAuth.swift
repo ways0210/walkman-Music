@@ -21,6 +21,21 @@ final class KugouMusicAuth: ObservableObject {
         }
     }
 
+    /// 从备份恢复后重新读登录信息
+    func reloadFromDefaults() {
+        if let saved = defaults.dictionary(forKey: key) as? [String: String] {
+            auth = saved
+            apply(saved)
+        } else {
+            auth = [:]
+            isLoggedIn = false
+            userId = ""
+            nickname = ""
+            avatarURL = nil
+            vipBadge = nil
+        }
+    }
+
     var token: String { auth["token"] ?? "" }
     var mid: String { auth["KUGOU_API_MID"] ?? auth["mid"] ?? Self.defaultMid }
     var dfid: String { auth["dfid"] ?? auth["DFID"] ?? "-" }

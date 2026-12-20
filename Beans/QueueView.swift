@@ -1,21 +1,63 @@
 import SwiftUI
+import Combine
+
+/// 播放队列的轻量快照：
+/// 直接观察 PlayerManager 会让整个队列每隔 0.1 秒跟着播放进度重绘一次，
+/// 列表一长就卡；这里只跟着「队列 / 当前曲目 / 是否在播」变化，播放进度不参与。
+final class QueueSnapshotModel: ObservableObject {
+    @Published var songs: [Song] = []
+    @Published var currentIndex = 0
+    @Published var isPlaying = false
+
+    private var bag = Set<AnyCancellable>()
+    private weak var player: PlayerManager?
+
+    func attach(_ player: PlayerManager) {
+        guard bag.isEmpty else { return }
+        self.player = player
+        player.$queue
+            .sink { [weak self] in self?.songs = $0 }
+            .store(in: &bag)
+        player.$currentIndex
+            .sink { [weak self] in self?.currentIndex = $0 }
+            .store(in: &bag)
+        player.$isPlaying
+            .sink { [weak self] in self?.isPlaying = $0 }
+            .store(in: &bag)
+    }
+
+    func play(index: Int) {
+        guard let player, player.queue.indices.contains(index) else { return }
+        player.playQueueIndex(index)
+    }
+
+    func remove(index: Int) {
+        guard let player, player.queue.indices.contains(index) else { return }
+        player.removeFromQueue(at: index)
+    }
+
+    func clear() {
+        player?.clearQueue()
+    }
+}
 
 /// 经典播放器使用的原始播放队列列表。
 struct QueueView: View {
+    let player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
-    @EnvironmentObject private var player: PlayerManager
+    @StateObject private var model = QueueSnapshotModel()
     @AppStorage("beans.queueOverlayPresented") private var queueOverlayPresented = false
 
     var body: some View {
         let _ = theme.accent
         BeansNavigationStack {
             Group {
-                if player.queue.isEmpty {
+                if model.songs.isEmpty {
                     EmptyStateView(icon: "music.note.list", text: "播放队列为空")
                 } else {
-                    let songs = player.queue
+                    let songs = model.songs
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 0) {
                             Text("接下来 (\(songs.count) 首)")
                                 .font(BeansFont.appFont(13, .semibold))
                                 .foregroundStyle(Color.beansComment)
@@ -30,8 +72,7 @@ struct QueueView: View {
                                     .padding(.horizontal, 8)
                                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                         Button(role: .destructive) {
-                                            guard player.queue.indices.contains(index) else { return }
-                                            player.removeFromQueue(at: index)
+                                            model.remove(index: index)
                                         } label: {
                                             Label("移除", systemImage: "trash")
                                         }
@@ -50,7 +91,7 @@ struct QueueView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button(role: .destructive) {
-                            player.clearQueue()
+                            model.clear()
                         } label: {
                             Label("清空队列", systemImage: "trash")
                         }
@@ -60,15 +101,17 @@ struct QueueView: View {
                 }
             }
         }
-        .onAppear { queueOverlayPresented = true }
+        .onAppear {
+            queueOverlayPresented = true
+            model.attach(player)
+        }
         .onDisappear { queueOverlayPresented = false }
     }
 
     private func row(_ song: Song, index: Int) -> some View {
-        let isCurrent = index == player.currentIndex
+        let isCurrent = index == model.currentIndex
         return Button {
-            guard player.queue.indices.contains(index) else { return }
-            player.playQueueIndex(index)
+            model.play(index: index)
         } label: {
             HStack(spacing: 12) {
                 CoverImage(url: song.coverURL, song: song, size: 42, cornerRadius: 9)
@@ -87,7 +130,7 @@ struct QueueView: View {
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
 
                 if isCurrent {
-                    if player.isPlaying {
+                    if isCurrent, model.isPlaying {
                         NowPlayingIndicator()
                     } else {
                         Image(systemName: "pause.fill")
@@ -107,7 +150,7 @@ struct QueueView: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button(role: .destructive) {
-                player.removeFromQueue(at: index)
+                model.remove(index: index)
             } label: {
                 Label("移除", systemImage: "trash")
             }

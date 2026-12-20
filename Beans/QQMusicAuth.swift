@@ -40,6 +40,27 @@ final class QQMusicAuth: ObservableObject {
         }
     }
 
+    /// 从备份恢复后重新读登录信息
+    func reloadFromDefaults() {
+        if let saved = defaults.dictionary(forKey: cookieKey) as? [String: String], !saved.isEmpty {
+            cookies = saved
+            let savedNickname = defaults.string(forKey: nickKey) ?? ""
+            let savedVIPBadge = defaults.string(forKey: vipKey)
+            updatePublishedState {
+                self.isLoggedIn = true
+                self.nickname = savedNickname
+                self.vipBadge = savedVIPBadge
+            }
+        } else {
+            cookies = [:]
+            updatePublishedState {
+                self.isLoggedIn = false
+                self.nickname = ""
+                self.vipBadge = nil
+            }
+        }
+    }
+
     // MARK: - 登录状态
 
     /// 登录账号 ID。QQ 登录通常使用 uin，微信登录通常使用 wxuin。

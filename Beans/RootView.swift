@@ -443,7 +443,7 @@ struct RootView: View {
                 .environmentObject(theme)
         }
         .sheet(isPresented: $showSidebarQueue) {
-            QueueView()
+            QueueView(player: player)
                 .environmentObject(player)
                 .environmentObject(theme)
         }

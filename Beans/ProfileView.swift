@@ -2258,7 +2258,7 @@ struct SettingsView: View {
     @State private var showSourceManager = false
     @State private var showEqualizer = false
     @State private var backupExpanded = false
-    @State private var backupIncludeAccounts = false
+    @State private var backupIncludeAccounts = true
     @State private var backupIncludeWallpapers = false
     @State private var backupMessage: String?
     @State private var clearingImageCache = false
@@ -4629,8 +4629,10 @@ struct SettingsView: View {
                 "beans.localLibrary.playlists",
                 "beans.followedArtists.v1",
                 "beans.unblock.presets",
+                "beans.syncedPlaylistCache.playlists.v1",
+                "beans.syncedPlaylistCache.songs.v1",
             ]
-            let dataLimit = bigKeys.contains(key) ? 8 * 1024 * 1024 : 2 * 1024 * 1024
+            let dataLimit = bigKeys.contains(key) ? 32 * 1024 * 1024 : 8 * 1024 * 1024
             if let data = value as? Data, data.count > dataLimit { continue }
             let safe = backupJSONSafe(value)
             // 逐个校验可序列化，异常类型直接跳过，避免整份备份生成失败
@@ -4730,6 +4732,15 @@ struct SettingsView: View {
         LocalLibraryStore.shared.reloadFromDefaults()
         FollowedArtistStore.shared.reloadFromDefaults()
         UnblockSourceStore.shared.reloadFromDefaults()
+        // 云端歌单缓存、登录信息、关注歌手这些之前只写了盘没刷新内存，看起来像没恢复。
+        SyncedPlaylistCache.shared.reloadFromDefaults()
+        auth.reloadFromDefaults()
+        QQMusicAuth.shared.reloadFromDefaults()
+        KugouMusicAuth.shared.reloadFromDefaults()
+        NotificationCenter.default.post(name: .beansNeteaseLoginDidUpdate, object: nil)
+        NotificationCenter.default.post(name: .beansQQLoginDidUpdate, object: nil)
+        NotificationCenter.default.post(name: .beansKugouLoginDidUpdate, object: nil)
+        NotificationCenter.default.post(name: .beansBackupRestored, object: nil)
         BeansLogger.shared.log("恢复配置备份：\(count) 项设置", level: .info)
         if count > 0 {
             BeansHaptics.success()
