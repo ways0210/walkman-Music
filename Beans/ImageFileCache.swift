@@ -275,30 +275,8 @@ struct BeansProfileShortcutButton: View {
     var action: () -> Void
 
     var body: some View {
-        Group {
-            switch BeansHeaderAccessoryMode(rawValue: accessoryModeRaw) ?? .avatar {
-            case .avatar:
-                Button {
-                    BeansHaptics.tap()
-                    action()
-                } label: {
-                    avatarLabel
-                }
-                .buttonStyle(GlassPressButtonStyle(scale: 0.92))
-                .frame(width: 46, height: 46)
-                .fixedSize()
-                .transaction { transaction in
-                    if #unavailable(iOS 26) {
-                        transaction.disablesAnimations = true
-                    }
-                }
-                .accessibilityLabel(beansLocalized("我的", "Profile"))
-            case .themeToggle:
-                BeansThemeToggleButton(colorScheme: colorScheme)
-            case .hidden:
-                EmptyView()
-            }
-        }
+        // 右上角入口已经整块去掉（不显示头像、点按也没反应）
+        EmptyView()
     }
 
     private var avatarLabel: some View {
@@ -329,37 +307,8 @@ struct BeansDetailProfileShortcut: View {
     @State private var showProfile = false
 
     var body: some View {
-        Group {
-            if #available(iOS 26, *) {
-                switch BeansHeaderAccessoryMode(rawValue: accessoryModeRaw) ?? .avatar {
-                case .avatar:
-                    Button {
-                        BeansHaptics.tap()
-                        showProfile = true
-                    } label: {
-                        BeansAvatarView(remoteURL: auth.user?.avatarURL, size: 38, useCustom: true)
-                            .frame(width: 38, height: 38)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(beansLocalized("我的", "Profile"))
-                case .themeToggle:
-                    BeansThemeToggleButton(colorScheme: colorScheme, usesGlassContainer: false)
-                case .hidden:
-                    EmptyView()
-                }
-            } else {
-                BeansProfileShortcutButton {
-                    showProfile = true
-                }
-            }
-        }
-        .sheet(isPresented: $showProfile) {
-            ProfileView(forceHomeBackdrop: true)
-                .environmentObject(auth)
-                .environmentObject(player)
-                .environmentObject(theme)
-        }
+        // 详情页右上角入口也整块去掉，不再显示头像
+        EmptyView()
     }
 }
 

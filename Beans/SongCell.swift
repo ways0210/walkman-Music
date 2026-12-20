@@ -28,6 +28,7 @@ struct SongCell: View {
     var onTap: (() -> Void)?
 
     @State private var showAddToPlaylist = false
+    @State private var showSongInfo = false
     @State private var appeared = false
 
     private var isCurrent: Bool {
@@ -114,7 +115,16 @@ struct SongCell: View {
         .onReceive(DownloadManager.shared.$songProgress
             .map { $0[song.identityKey] }
             .removeDuplicates()) { downloadProgress = $0 }
+        .sheet(isPresented: $showSongInfo) {
+            SongInfoSheet(song: song)
+                .environmentObject(theme)
+        }
         .contextMenu {
+            Button {
+                showSongInfo = true
+            } label: {
+                Label("歌曲信息", systemImage: "info.circle")
+            }
             Button {
                 player.playNext(song)
             } label: {

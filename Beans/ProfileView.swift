@@ -394,6 +394,9 @@ struct ProfileView: View {
     /// 顶部只有一个颜色切换按钮（标题已去掉，页面本身就是设置）
     private var header: some View {
         HStack(alignment: .center) {
+            Text("设置")
+                .font(BeansFont.appFont(30, .bold))
+                .foregroundStyle(Color.beansLabel)
             Spacer()
             profileThemeToggleButton
         }
@@ -403,6 +406,9 @@ struct ProfileView: View {
     private var appleHeader: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center) {
+                Text("设置")
+                    .font(BeansFont.appFont(30, .bold))
+                    .foregroundStyle(Color.beansLabel)
                 Spacer(minLength: 12)
                 profileThemeToggleButton
             }
@@ -685,10 +691,17 @@ struct ProfileView: View {
             Text("请使用微信扫描上方二维码完成赞助。")
         }
         .sheet(item: $focusedSettingsGroup) { group in
-            FocusedSettingsSheet(group: group)
-                .environmentObject(theme)
-                .environmentObject(player)
-                .environmentObject(auth)
+            Group {
+                if group == .theme {
+                    ThemeSettingsSheet()
+                        .environmentObject(theme)
+                } else {
+                    FocusedSettingsSheet(group: group)
+                        .environmentObject(theme)
+                        .environmentObject(player)
+                        .environmentObject(auth)
+                }
+            }
         }
         .sheet(isPresented: $showProfileSourceManager) {
             ThirdPartySourceManagerSheet()
@@ -2699,37 +2712,51 @@ struct SettingsView: View {
     @ViewBuilder
     private var content: some View {
         if let focus {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    switch focus {
-                    case .account:
-                        SettingsCatalogGroup { accountSection }
-                    case .theme:
-                        SettingsCatalogGroup {
-                            appearanceSection
-                            catalogDivider
-                            wallpaperSection
+            ZStack {
+                // 和整页设置完全一样的容器，避免分组页少了玻璃底层导致崩溃
+                GlassBackdrop(
+                    customColor: theme.customBackground,
+                    homeMode: true
+                )
+                SettingsCompactGlassSurface()
+                if settingsContentReady {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 18) {
+                            switch focus {
+                            case .account:
+                                SettingsCatalogGroup { accountSection }
+                            case .theme:
+                                SettingsCatalogGroup {
+                                    appearanceSection
+                                    catalogDivider
+                                    wallpaperSection
+                                }
+                            case .playback:
+                                SettingsCatalogGroup {
+                                    platformSection
+                                    catalogDivider
+                                    audioQualitySection
+                                    catalogDivider
+                                    playbackSection
+                                    catalogDivider
+                                    equalizerSection
+                                }
+                            case .backup:
+                                SettingsCatalogGroup { backupSection }
+                            }
                         }
-                    case .playback:
-                        SettingsCatalogGroup {
-                            platformSection
-                            catalogDivider
-                            audioQualitySection
-                            catalogDivider
-                            playbackSection
-                            catalogDivider
-                            equalizerSection
-                        }
-                    case .backup:
-                        SettingsCatalogGroup { backupSection }
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 40)
                     }
+                    .beansScrollIndicatorsHidden()
+                    .background(Color.beansBackground.opacity(0.001))
+                } else {
+                    ProgressView()
+                        .tint(Color.beansAmber)
+                        .controlSize(.regular)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 40)
             }
-            .beansScrollIndicatorsHidden()
-            .background(Color.beansBackground)
         } else if embedded {
             VStack(alignment: .leading, spacing: 20) {
                 AnyView(coreSettingsGroup)

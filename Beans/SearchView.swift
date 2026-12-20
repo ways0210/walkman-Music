@@ -462,9 +462,7 @@ struct SearchView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     HStack(spacing: 10) {
                         searchField
-                        BeansProfileShortcutButton {
-                            showProfile = true
-                        }
+                            .frame(maxWidth: .infinity)
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -511,9 +509,6 @@ struct SearchView: View {
                 .font(BeansFont.appFont(32, .bold))
                 .foregroundStyle(Color.beansLabel)
             Spacer(minLength: 0)
-            BeansProfileShortcutButton {
-                showProfile = true
-            }
         }
     }
 
@@ -1899,6 +1894,8 @@ private struct BeansSearchSongRow: View {
     let onAddToPlaylist: () -> Void
     let onDownload: (() -> Void)?
     @AppStorage("beans.showSongVIPBadge") private var showSongVIPBadge = true
+    @EnvironmentObject private var theme: ThemeStore
+    @State private var showSongInfo = false
 
     private var sourceName: String {
         switch song.source {
@@ -1953,7 +1950,16 @@ private struct BeansSearchSongRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .sheet(isPresented: $showSongInfo) {
+            SongInfoSheet(song: song)
+                .environmentObject(theme)
+        }
         .contextMenu {
+            Button {
+                showSongInfo = true
+            } label: {
+                Label("歌曲信息", systemImage: "info.circle")
+            }
             Button {
                 BeansHaptics.tap()
                 onPlayNext()

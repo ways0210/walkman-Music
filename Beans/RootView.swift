@@ -383,9 +383,7 @@ struct RootView: View {
         .onAppear {
             // 启动已完成：标记本次启动正常（供下次启动检测闪退）
             CrashReporter.shared.markLaunchCompleted()
-            if disclaimerAccepted, ChangelogStore.shouldShowWhatsNew {
-                showWhatsNew = true
-            }
+            if disclaimerAccepted { ChangelogStore.markSeen() }
             HighRefreshKeeper.shared.startIfNeeded()
             DeveloperFPSOverlayWindow.shared.setVisible(homeFrameMeterEnabled)
             normalizeTabSelection()
@@ -402,9 +400,8 @@ struct RootView: View {
             DeveloperFPSOverlayWindow.shared.setVisible(enabled)
         }
         .onChange(of: disclaimerAccepted) { accepted in
-            if accepted, ChangelogStore.shouldShowWhatsNew {
-                showWhatsNew = true
-            }
+            // 首次进入不再自动弹「更新说明」，需要看的话去设置里手动打开。
+            if accepted { ChangelogStore.markSeen() }
         }
         .onReceive(NotificationCenter.default.publisher(for: BeansTabVisibility.didChangeNotification)) { _ in
             tabVisibility = BeansTabVisibility.load()
