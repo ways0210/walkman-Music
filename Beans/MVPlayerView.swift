@@ -64,6 +64,8 @@ struct MVPlayerScreen: View {
     @State private var lastTapAt = Date.distantPast
     @State private var holding = false
     @StateObject private var volumeBridge = MVVolumeBridge()
+    @StateObject private var danmaku = DanmakuEngine()
+    @State private var showDanmakuSettings = false
 
     var body: some View {
         ZStack {
@@ -71,6 +73,10 @@ struct MVPlayerScreen: View {
 
             MVVideoLayerView(player: model.avPlayer)
                 .ignoresSafeArea()
+
+            if danmaku.isEnabled, danmaku.total > 0 {
+                DanmakuOverlay(live: danmaku.live, size: screenSize)
+            }
 
             // 手势层放在控件下面，点按钮不会误触发
             Color.clear
@@ -117,6 +123,12 @@ struct MVPlayerScreen: View {
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
                 .allowsHitTesting(false)
+
+            if danmaku.total > 0 {
+                danmakuBadge
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                    .offset(y: -46)
+            }
         }
         .statusBarHidden(true)
         .contentShape(Rectangle())
@@ -127,6 +139,22 @@ struct MVPlayerScreen: View {
             }
             model.onFinished = { dismiss() }
             await model.load(bvid: mv.bvid)
+            if model.cid > 0 {
+                await danmaku.load(cid: model.cid)
+            }
+        }
+        .onChange(of: model.progress) { value in
+            danmaku.tick(time: value, size: screenSize, playing: model.isPlaying)
+        }
+        .onChange(of: model.isPlaying) { playing in
+            if !playing {
+                danmaku.reset(at: model.progress)
+            }
+        }
+        .sheet(isPresented: $showDanmakuSettings) {
+            DanmakuSettingsSheet(engine: danmaku)
+                .presentationDetents([.height(320)])
+                .presentationDragIndicator(.visible)
         }
         .background {
             GeometryReader { geometry in
@@ -225,6 +253,32 @@ struct MVPlayerScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 26)
+        }
+    }
+
+    private var danmakuBadge: some View {
+        Button {
+            BeansHaptics.tap()
+            danmaku.isEnabled.toggle()
+            danmaku.reset(at: model.progress)
+        } label: {
+            Text("弹")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.white.opacity(danmaku.isEnabled ? 0.95 : 0.42))
+                .frame(width: 26, height: 46)
+                .background(
+                    .black.opacity(0.38),
+                    in: UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9)
+                )
+                .overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(.white.opacity(0.16))
+                        .frame(width: 0.5)
+                }
+        }
+        .buttonStyle(.plain)
+        .onLongPressGesture(minimumDuration: 0.5) {
+            showDanmakuSettings = true
         }
     }
 
@@ -517,6 +571,7 @@ final class MVPlaybackModel: ObservableObject {
     @Published var progress: Double = 0
     @Published var duration: Double = 0
     @Published var isLoading = true
+    @Published private(set) var cid: Int = 0
     @Published var failed = false
     @Published var showControls = true
     @Published var isTurbo = false
@@ -563,6 +618,7 @@ final class MVPlaybackModel: ObservableObject {
             return
         }
 
+        cid = detail.cid
         let item = AVPlayerItem(url: url)
         avPlayer.replaceCurrentItem(with: item)
         avPlayer.play()
