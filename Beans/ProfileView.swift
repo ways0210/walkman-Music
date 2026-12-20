@@ -147,6 +147,8 @@ struct ProfileView: View {
     @State private var showSettings = false
     /// 「我的」页顶部的设置搜索框
     @State private var profileSettingsSearch = ""
+    /// 从「我的」页点进哪一组设置
+    @State private var focusedSettingsGroup: SettingsGroupFocus?
     /// 只在开发者设备的“我的”页面底部显示。
     @State private var showDeveloperTools = false
     @State private var themeRevealSnapshot: UIImage?
@@ -389,14 +391,9 @@ struct ProfileView: View {
         .accessibilityLabel("设置")
     }
 
-    /// 顶部标题 + 右上角设置齿轮
+    /// 顶部只有一个颜色切换按钮（标题已去掉，页面本身就是设置）
     private var header: some View {
         HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("我的")
-                    .font(BeansFont.appFont(30, .bold))
-                    .foregroundStyle(Color.beansLabel)
-            }
             Spacer()
             profileThemeToggleButton
         }
@@ -406,9 +403,6 @@ struct ProfileView: View {
     private var appleHeader: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center) {
-                Text("我的")
-                    .font(BeansFont.appFont(38, .bold))
-                    .foregroundStyle(Color.beansLabel)
                 Spacer(minLength: 12)
                 profileThemeToggleButton
             }
@@ -474,6 +468,39 @@ struct ProfileView: View {
             BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .beansCardShadow(radius: 8, y: 3)
+    }
+
+    /// 和「下载管理」同款的入口卡：图标块 + 标题 + 说明 + 箭头
+    private func profileEntryCard(for group: SettingsGroupFocus, action: @escaping () -> Void) -> some View {
+        Button {
+            BeansHaptics.tap()
+            action()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: group.icon)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(group.tint)
+                    .frame(width: 34, height: 34)
+                    .background(group.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(group.title)
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text(group.subtitle)
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+        }
+        .buttonStyle(.plain)
     }
 
     private var sourceManagerCard: some View {
@@ -592,11 +619,17 @@ struct ProfileView: View {
                         header
                     }
                     profileSettingsSearchField
+                    if !profileSettingsSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        SettingsView(embedded: true, externalSearch: $profileSettingsSearch)
+                            .environmentObject(theme)
+                            .environmentObject(player)
+                            .environmentObject(auth)
+                    }
                     localSongsCard
-                    SettingsView(embedded: true, externalSearch: $profileSettingsSearch)
-                        .environmentObject(theme)
-                        .environmentObject(player)
-                        .environmentObject(auth)
+                    profileEntryCard(for: .theme) { focusedSettingsGroup = .theme }
+                    profileEntryCard(for: .playback) { focusedSettingsGroup = .playback }
+                    profileEntryCard(for: .account) { focusedSettingsGroup = .account }
+                    profileEntryCard(for: .backup) { focusedSettingsGroup = .backup }
                     sourceManagerCard
                     downloadManagerCard
                     profileStatsCard
@@ -651,6 +684,12 @@ struct ProfileView: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("请使用微信扫描上方二维码完成赞助。")
+        }
+        .sheet(item: $focusedSettingsGroup) { group in
+            FocusedSettingsSheet(group: group)
+                .environmentObject(theme)
+                .environmentObject(player)
+                .environmentObject(auth)
         }
         .sheet(isPresented: $showProfileSourceManager) {
             ThirdPartySourceManagerSheet()
@@ -2043,10 +2082,58 @@ struct AccountHubSheet: View {
 
 // MARK: - 设置页（外观 + 歌词翻译，从「我的」右上角齿轮进入）
 
+/// 「我的」页里的设置入口分组。
+enum SettingsGroupFocus: String, Identifiable, Hashable {
+    case account
+    case theme
+    case playback
+    case backup
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .account: return "账号登录"
+        case .theme: return "主题与壁纸"
+        case .playback: return "播放设置"
+        case .backup: return "备份与恢复"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .account: return "网易云、QQ 音乐、酷狗账号"
+        case .theme: return "外观、字体、静态壁纸、底栏"
+        case .playback: return "平台显示、音质、均衡器、播放行为"
+        case .backup: return "导出、导入、缓存清理、诊断"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .account: return "person.crop.circle.badge.checkmark"
+        case .theme: return "paintpalette.fill"
+        case .playback: return "play.circle.fill"
+        case .backup: return "externaldrive.fill"
+        }
+    }
+
+    var tint: Color {
+        switch self {
+        case .account: return Color.beansAmber
+        case .theme: return Color(red: 0.87, green: 0.42, blue: 0.40)
+        case .playback: return Color(red: 0.82, green: 0.30, blue: 0.30)
+        case .backup: return Color(red: 0.85, green: 0.35, blue: 0.35)
+        }
+    }
+}
+
 struct SettingsView: View {
     var onClose: (() -> Void)? = nil
     /// 嵌进「我的」页时：不画背景、不套滚动层，直接输出设置分组。
     var embedded = false
+    /// 只显示某一组设置（从「我的」页单个入口进来时用）。
+    var focus: SettingsGroupFocus? = nil
     /// 嵌入模式下由外部持有搜索关键词。
     var externalSearch: Binding<String>? = nil
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
@@ -2612,7 +2699,39 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var content: some View {
-        if embedded {
+        if let focus {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    switch focus {
+                    case .account:
+                        SettingsCatalogGroup { accountSection }
+                    case .theme:
+                        SettingsCatalogGroup {
+                            appearanceSection
+                            catalogDivider
+                            wallpaperSection
+                        }
+                    case .playback:
+                        SettingsCatalogGroup {
+                            platformSection
+                            catalogDivider
+                            audioQualitySection
+                            catalogDivider
+                            playbackSection
+                            catalogDivider
+                            equalizerSection
+                        }
+                    case .backup:
+                        SettingsCatalogGroup { backupSection }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 40)
+            }
+            .beansScrollIndicatorsHidden()
+            .background(Color.beansBackground)
+        } else if embedded {
             VStack(alignment: .leading, spacing: 20) {
                 AnyView(coreSettingsGroup)
                 AnyView(wallpaperSettingsGroup)
@@ -2859,7 +2978,7 @@ struct SettingsView: View {
                     .foregroundStyle(Color.beansAmber)
                         .frame(width: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("音源与音质")
+                        Text("音质设置")
                             .font(BeansFont.appFont(15))
                             .foregroundStyle(Color.beansLabel)
                         Text(connectionAwareQuality ? "已按 Wi-Fi / 蜂窝网络分别选择" : "统一音质")
@@ -5749,3 +5868,22 @@ struct BackupDocumentPicker: UIViewControllerRepresentable {
     }
 }
 
+// MARK: - 「我的」页里点开某一组设置的独立页面
+
+private struct FocusedSettingsSheet: View {
+    let group: SettingsGroupFocus
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SettingsView(focus: group)
+                .navigationTitle(group.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") { dismiss() }
+                    }
+                }
+        }
+    }
+}

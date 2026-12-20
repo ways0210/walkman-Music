@@ -16,7 +16,7 @@ enum RootTab: String, CaseIterable, Identifiable {
         case .discover: return "主页"
         case .playlists: return "精选"
         case .library: return "歌单"
-        case .profile: return "我的"
+        case .profile: return "设置"
         case .search: return "搜索"
         }
     }
@@ -27,7 +27,7 @@ enum RootTab: String, CaseIterable, Identifiable {
             case .discover: return "house.fill"
             case .playlists: return "dot.radiowaves.left.and.right"
             case .library: return "music.note.list"
-            case .profile: return "person.crop.circle"
+            case .profile: return "gearshape.fill"
             case .search: return "magnifyingglass"
             }
         }
@@ -36,7 +36,7 @@ enum RootTab: String, CaseIterable, Identifiable {
             case .discover: return "house.circle"
             case .playlists: return "rectangle.grid.2x2"
             case .library: return "music.note.list"
-            case .profile: return "person.circle"
+            case .profile: return "gearshape"
             case .search: return "magnifyingglass.circle"
             }
         }
@@ -44,7 +44,7 @@ enum RootTab: String, CaseIterable, Identifiable {
         case .discover: return "house"
         case .playlists: return "square.grid.2x2"
         case .library: return "music.note.list"
-        case .profile: return "person.crop.circle"
+        case .profile: return "gearshape"
         case .search: return "magnifyingglass"
         }
     }
