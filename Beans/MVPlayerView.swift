@@ -154,7 +154,7 @@ struct MVPlayerScreen: View {
                 player.togglePlayPause()
             }
             model.onFinished = { dismiss() }
-            await model.load(bvid: mv.bvid)
+            await model.load(mv: mv)
             if model.cid > 0 {
                 await danmaku.load(cid: model.cid)
             }
@@ -661,6 +661,38 @@ final class MVPlaybackModel: ObservableObject {
             self?.showControls = true
             self?.onFinished?()
         }
+    }
+
+    /// 官方源优先：播不通就退回 B 站那条地址，避免按钮亮着却播不出来
+    func load(mv: BiliMV) async {
+        if mv.isNetease, let id = mv.neteaseId {
+            if await loadNetease(id: id) { return }
+            if let fallback = mv.fallbackBvid, !fallback.isEmpty {
+                await load(bvid: fallback)
+                return
+            }
+            fail()
+            return
+        }
+        await load(bvid: mv.bvid)
+    }
+
+    private func loadNetease(id: Int) async -> Bool {
+        isLoading = true
+        failed = false
+        let fetched = try? await NetEaseAPI.shared.mvPlayURL(id: id)
+        guard let url = fetched ?? nil else {
+            isLoading = false
+            return false
+        }
+        cid = 0
+        let item = AVPlayerItem(url: url)
+        avPlayer.replaceCurrentItem(with: item)
+        avPlayer.play()
+        isPlaying = true
+        isLoading = false
+        scheduleHide()
+        return true
     }
 
     func load(bvid: String) async {

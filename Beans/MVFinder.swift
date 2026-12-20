@@ -9,8 +9,19 @@ struct BiliMV: Codable, Equatable, Identifiable {
     let durationSeconds: Int
     let playCount: Int
     let score: Int
+    /// 命中官方 MV 库时（网易云）填它的 MV id，平台标记为 netease
+    var neteaseId: Int? = nil
+    /// bili / netease，老缓存没有这个字段时按 B 站处理
+    var platform: String? = nil
+    /// 官方源播不通时退回来的 B 站地址
+    var fallbackBvid: String? = nil
 
-    var id: String { bvid }
+    var id: String {
+        if platform == "netease", let neteaseId { return "ne-\(neteaseId)" }
+        return bvid
+    }
+
+    var isNetease: Bool { platform == "netease" && (neteaseId ?? 0) > 0 }
 
     var coverURL: URL? {
         guard var text = cover, !text.isEmpty else { return nil }
@@ -260,6 +271,61 @@ enum BiliMVMatcher {
     }
 }
 
+/// 官方 MV 库（网易云）这一层：按歌名 + 歌手精确查，命中就是权威。
+enum NetEaseMVMatcher {
+    /// 和 B 站用同一套尺子打分：歌名一致、歌手一致、时长贴不贴，谁的分数高用谁
+    static func score(title: String, artist: String, duration: Int, song: Song) -> Int? {
+        let songKey = BiliMVMatcher.normalize(BiliMVMatcher.stripBrackets(song.name))
+        let titleKey = BiliMVMatcher.normalize(BiliMVMatcher.stripBrackets(title))
+        guard songKey.count >= 2 else { return nil }
+        // 歌名必须对得上，官方库里同名不同歌的情况也不少
+        guard titleKey == songKey || titleKey.contains(songKey) || songKey.contains(titleKey) else { return nil }
+
+        let artistKey = BiliMVMatcher.normalize(BiliMVMatcher.primaryArtist(song.artists))
+        let resultArtist = BiliMVMatcher.normalize(artist)
+        guard !artistKey.isEmpty, !resultArtist.isEmpty else { return nil }
+        guard resultArtist.contains(artistKey) || artistKey.contains(resultArtist) else { return nil }
+
+        for word in ["翻唱", "伴奏", "remix", "dj", "ktv", "片段", "预告"] where title.lowercased().contains(word) {
+            return nil
+        }
+
+        var score = 40 + 30
+        if song.duration > 30, duration > 0 {
+            let diff = abs(Double(duration) - song.duration)
+            if diff <= 5 { score += 25 }
+            else if diff <= 15 { score += 12 }
+            else if diff > 60 { return nil }
+        }
+        // 官方 MV 时长天然贴合，给一点平台加权，只用于同分时胜出
+        score += 5
+        return score
+    }
+
+    static func find(song: Song, biliFallback: BiliMV?) async -> BiliMV? {
+        guard let results = try? await NetEaseAPI.shared.searchMVs(keyword: "\(song.name) \(BiliMVMatcher.primaryArtist(song.artists))", limit: 8),
+              !results.isEmpty else { return nil }
+        var best: (score: Int, item: (id: Int, name: String, artist: String, duration: Int, cover: URL?))?
+        for item in results {
+            guard let value = score(title: item.name, artist: item.artist, duration: item.duration, song: song) else { continue }
+            if value > (best?.score ?? 0) { best = (value, item) }
+        }
+        guard let best, best.score >= 75 else { return nil }
+        return BiliMV(
+            bvid: "",
+            title: best.item.name,
+            author: best.item.artist,
+            cover: best.item.cover?.absoluteString,
+            durationSeconds: best.item.duration,
+            playCount: 0,
+            score: best.score,
+            neteaseId: best.item.id,
+            platform: "netease",
+            fallbackBvid: biliFallback?.bvid
+        )
+    }
+}
+
 /// 全局入口状态：当前歌曲对应哪条 MV，以及视频页是否打开。
 final class MVEntryCenter: ObservableObject {
     static let shared = MVEntryCenter()
@@ -307,8 +373,23 @@ final class MVEntryCenter: ObservableObject {
             // 播三秒再搜，划过去切歌不发请求。
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
-            let found = await BiliMVMatcher.find(song: song)
+            // 两个源一起问：B 站覆盖全，官方库匹配准，回来之后按同一套分数择优
+            async let biliTask = BiliMVMatcher.find(song: song)
+            let bili = await biliTask
             guard !Task.isCancelled else { return }
+            let official = await NetEaseMVMatcher.find(song: song, biliFallback: bili)
+            guard !Task.isCancelled else { return }
+            let found: BiliMV?
+            if let official {
+                // 官方分高或打平就用官方（无水印、时长准），否则用 B 站
+                if let bili, bili.score > official.score {
+                    found = bili
+                } else {
+                    found = official
+                }
+            } else {
+                found = bili
+            }
             await MainActor.run {
                 guard let self else { return }
                 self.match = found

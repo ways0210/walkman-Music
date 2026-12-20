@@ -80,36 +80,68 @@ final class ArtistPortraitStore {
 
     /// 官方歌手图（登录过的平台排最前），用来做写真首选
     func officialPortraits(name: String, source: SongSource, limit: Int = 8) async -> [URL] {
+        // 这些接口都公开，跟登不登录无关，只按「歌来自哪个平台」排先后
         var order: [SongSource] = []
-        if KugouMusicAuth.shared.isLoggedIn { order.append(.kugou) }
-        if QQMusicAuth.shared.isLoggedIn { order.append(.qq) }
         for candidate in [source, .netease, .qq, .kugou] where !order.contains(candidate) {
             order.append(candidate)
         }
         var found: [URL] = []
         var seen = Set<String>()
-        for candidate in order {
-            var url: URL?
-            switch candidate {
-            case .netease:
-                if let artists = try? await NetEaseAPI.shared.searchArtists(keyword: name, limit: 6) {
-                    url = Self.pick(artists, name: name)
+        let queries = Self.nameVariants(name)
+        outer: for candidate in order {
+            for query in queries {
+                var url: URL?
+                switch candidate {
+                case .netease:
+                    if let artists = try? await NetEaseAPI.shared.searchArtists(keyword: query, limit: 6) {
+                        url = Self.pick(artists, name: query)
+                    }
+                case .qq:
+                    if let artists = try? await QQMusicAPI.shared.searchArtists(keyword: query, limit: 6) {
+                        url = Self.qqOriginal(Self.pick(artists, name: query))
+                    }
+                case .kugou:
+                    if let artists = try? await KugouMusicAPI.shared.searchArtists(keyword: query, limit: 6) {
+                        url = Self.pick(artists, name: query)
+                    }
+                default:
+                    break outer
                 }
-            case .qq:
-                if let artists = try? await QQMusicAPI.shared.searchArtists(keyword: name, limit: 6) {
-                    url = Self.pick(artists, name: name)
-                }
-            case .kugou:
-                if let artists = try? await KugouMusicAPI.shared.searchArtists(keyword: name, limit: 6) {
-                    url = Self.pick(artists, name: name)
-                }
-            default:
-                continue
+                if let url, seen.insert(url.absoluteString).inserted { found.append(url) }
+                if found.count >= limit { break outer }
             }
-            if let url, seen.insert(url.absoluteString).inserted { found.append(url) }
-            if found.count >= limit { break }
         }
         return found
+    }
+
+    /// 「七叔（叶泽皓）」这类带括号的艺名，官方搜索经常搜不到，去掉括号再来一遍
+    private static func nameVariants(_ raw: String) -> [String] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        var variants = [trimmed]
+        for pair in [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")] {
+            guard let start = trimmed.range(of: pair.0),
+                  let end = trimmed.range(of: pair.1, range: start.upperBound..<trimmed.endIndex) else { continue }
+            let head = String(trimmed[trimmed.startIndex..<start.lowerBound])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let tail = String(trimmed[end.upperBound...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let merged = (head + tail).trimmingCharacters(in: .whitespacesAndNewlines)
+            for value in [head, merged] where !value.isEmpty && !variants.contains(value) {
+                variants.append(value)
+            }
+        }
+        return variants
+    }
+
+    /// QQ 的歌手图有原图地址（T001M000），比默认的 300/800 缩略图清楚得多
+    private static func qqOriginal(_ url: URL?) -> URL? {
+        guard let url else { return nil }
+        var text = url.absoluteString
+        for tag in ["T001R800x800M000", "T001R500x500M000", "T001R300x300M000", "T001R150x150M000"] {
+            text = text.replacingOccurrences(of: tag, with: "T001M000")
+        }
+        return URL(string: text)
     }
 
     /// 手动搜索：官方写真优先，官方一张都没有才去必应图搜
@@ -296,9 +328,14 @@ final class ArtistPortraitStore {
         var found: [URL] = []
         var seen = Set<String>()
 
+        // 先用必应的高清真人写真（观感好），官方歌手图只在后面垫底
+        let web = await Self.bingPortraits(keyword: name)
+        for url in web where seen.insert(url.absoluteString).inserted {
+            found.append(url)
+        }
+
+        // 官方图按「这首歌来自哪个平台」优先，与是否登录无关
         var order: [SongSource] = []
-        if KugouMusicAuth.shared.isLoggedIn { order.append(.kugou) }
-        if QQMusicAuth.shared.isLoggedIn { order.append(.qq) }
         for candidate in [source, .netease, .qq, .kugou] where !order.contains(candidate) {
             order.append(candidate)
         }
@@ -325,12 +362,6 @@ final class ArtistPortraitStore {
             found.append(url)
         }
 
-        if found.count < 6 {
-            let web = await Self.bingPortraits(keyword: name)
-            for url in web where seen.insert(url.absoluteString).inserted {
-                found.append(url)
-            }
-        }
         return Array(found.prefix(8))
     }
 

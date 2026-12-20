@@ -278,7 +278,12 @@ struct SearchView: View {
     /// 搜索平台是页面内状态；保留进入搜索前的首页平台，避免搜索筛选意外影响首页。
     @State private var homeSourceSnapshot = UserDefaults.standard.string(forKey: "beans.homeSource") ?? SearchProvider.netease.rawValue
     private var searchProviders: [SearchCatalogProvider] {
-        SearchCatalogProvider.allCases.filter { $0 != .qishui && $0 != .bilibili }
+        let all = SearchCatalogProvider.allCases.filter { $0 != .qishui && $0 != .bilibili }
+        return searchFilter.arrangeProviders(all, key: { $0.rawValue })
+    }
+    /// 结果类型（综合/单曲/歌手…）同样按设置排序与隐藏
+    private var visibleResultTypes: [SearchResultType] {
+        searchFilter.arrangeTypes(SearchResultType.allCases, key: { $0.rawValue })
     }
     /// 已加载热门搜索的 provider（避免切 tab 反复加载）
     @State private var hotLoadedProvider: SearchCatalogProvider?
@@ -297,6 +302,7 @@ struct SearchView: View {
     @State private var selectedAlbum: Album?
     @State private var selectedPlaylist: Playlist?
     @ObservedObject private var historyStore = SearchHistoryStore.shared
+    @ObservedObject private var searchFilter = SearchFilterStore.shared
     @State private var debounceTask: Task<Void, Never>?
     @State private var searchTask: Task<Void, Never>?
     @State private var searchRequestID = UUID()
@@ -404,6 +410,13 @@ struct SearchView: View {
         .onAppear {
             homeSourceSnapshot = UserDefaults.standard.string(forKey: "beans.homeSource")
                 ?? SearchProvider.netease.rawValue
+            normalizeFilterSelection()
+        }
+        .onChange(of: searchFilter.hiddenProviders) { _ in
+            normalizeFilterSelection()
+        }
+        .onChange(of: searchFilter.hiddenTypes) { _ in
+            normalizeFilterSelection()
         }
         .sheet(item: $showAddToPlaylist) { song in
             AddToLocalPlaylistSheet(song: song)
@@ -562,6 +575,16 @@ struct SearchView: View {
         )
     }
 
+    /// 当前选中的平台 / 类型被藏起来时，自动落到第一个还可见的
+    private func normalizeFilterSelection() {
+        if !searchProviders.contains(provider) {
+            provider = searchProviders.first ?? .aggregate
+        }
+        if !visibleResultTypes.contains(resultType) {
+            resultType = visibleResultTypes.first ?? .all
+        }
+    }
+
     private func submitSearch(_ text: String) {
         performSearch(text)
     }
@@ -647,7 +670,7 @@ struct SearchView: View {
     private var typeTabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(SearchResultType.allCases) { type in
+                ForEach(visibleResultTypes) { type in
                     Button {
                         guard resultType != type else { return }
                         BeansHaptics.tap()

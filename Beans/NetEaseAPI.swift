@@ -409,6 +409,35 @@ final class NetEaseAPI {
         return artists
     }
 
+    /// 搜索 MV（type=1004）：返回网易云自己的 MV 库结果，和歌曲一一对应
+    func searchMVs(keyword: String, limit: Int = 10) async throws -> [(id: Int, name: String, artist: String, duration: Int, cover: URL?)] {
+        let json = try await request("/api/cloudsearch/pc", payload: ["s": keyword, "type": 1004, "limit": limit, "offset": 0, "total": true], crypto: "weapi")
+        let result = json["result"] as? [String: Any] ?? [:]
+        let list = result["mvs"] as? [[String: Any]] ?? (result["mv"] as? [[String: Any]] ?? [])
+        var out: [(id: Int, name: String, artist: String, duration: Int, cover: URL?)] = []
+        for item in list {
+            guard let id = item["id"] as? Int, id > 0 else { continue }
+            let name = item["name"] as? String ?? ""
+            let artist = (item["artistName"] as? String) ?? ((item["artists"] as? [[String: Any]])?.first?["name"] as? String ?? "")
+            let duration = (item["duration"] as? Int ?? 0) / 1000
+            let cover = (item["cover"] as? String).flatMap { URL(string: $0) }
+            out.append((id, name, artist, duration, cover))
+        }
+        return out
+    }
+
+    /// 取网易云 MV 的播放地址（1080 优先，拿不到降 720/480）
+    func mvPlayURL(id: Int) async throws -> URL? {
+        for resolution in [1080, 720, 480] {
+            let json = try await request("/api/mv/url", payload: ["id": id, "r": resolution], crypto: "weapi")
+            let data = json["data"] as? [String: Any] ?? [:]
+            if let text = data["url"] as? String, !text.isEmpty, let url = URL(string: text) {
+                return url
+            }
+        }
+        return nil
+    }
+
     /// 搜索专辑（type=10）
     func searchAlbums(keyword: String, limit: Int = 30) async throws -> [Album] {
         let json = try await request("/api/cloudsearch/pc", payload: ["s": keyword, "type": 10, "limit": limit, "offset": 0, "total": true], crypto: "weapi")

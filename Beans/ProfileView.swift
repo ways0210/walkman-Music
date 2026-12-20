@@ -645,13 +645,23 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, isNativeClean ? 24 : 16)
                 .padding(.top, isNativeClean ? 14 : 8)
-                .padding(.bottom, 8)
+                .padding(.bottom, 24)
                 .beansAdaptiveContentWidth()
             }
             .beansScrollIndicatorsHidden()
             .scrollBounceBehavior(.basedOnSize)
-            .safeAreaInset(edge: .bottom) {
-                Color.clear.frame(height: 140)
+            .sheet(item: $focusedSettingsGroup) { group in
+                Group {
+                    if group == .theme {
+                        ThemeSettingsSheet()
+                            .environmentObject(theme)
+                    } else {
+                        FocusedSettingsSheet(group: group, onClose: { focusedSettingsGroup = nil })
+                            .environmentObject(theme)
+                            .environmentObject(player)
+                            .environmentObject(auth)
+                    }
+                }
             }
 
             if let themeRevealSnapshot {
@@ -693,19 +703,6 @@ struct ProfileView: View {
             Button("知道了", role: .cancel) {}
         } message: {
             Text("请使用微信扫描上方二维码完成赞助。")
-        }
-        .sheet(item: $focusedSettingsGroup) { group in
-            Group {
-                if group == .theme {
-                    ThemeSettingsSheet()
-                        .environmentObject(theme)
-                } else {
-                    FocusedSettingsSheet(group: group, onClose: { focusedSettingsGroup = nil })
-                        .environmentObject(theme)
-                        .environmentObject(player)
-                        .environmentObject(auth)
-                }
-            }
         }
         .sheet(isPresented: $showProfileSourceManager) {
             ThirdPartySourceManagerSheet()
@@ -2245,6 +2242,8 @@ struct SettingsView: View {
     @State private var appearanceExpanded = false
     @State private var appearanceDetailsExpanded = false
     @State private var platformExpanded = false
+    @State private var searchFilterExpanded = false
+    @State private var showSearchFilterSheet = false
     @State private var playbackExpanded = false
     @State private var audioQualityExpanded = false
     @State private var showWallpaperPicker = false
@@ -2739,6 +2738,8 @@ struct SettingsView: View {
                                 SettingsCatalogGroup {
                                     platformSection
                                     catalogDivider
+                                    searchFilterSection
+                                    catalogDivider
                                     audioQualitySection
                                     catalogDivider
                                     playbackSection
@@ -3155,6 +3156,63 @@ struct SettingsView: View {
             ToastCenter.shared.show("主页问候字体已应用：\(name)")
         } else {
             ToastCenter.shared.show("主页问候字体安装失败，请使用 ttf / otf 文件")
+        }
+    }
+
+    /// 搜索页两排按钮（平台 / 结果类型）的排序与隐藏
+    private var searchFilterSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BeansHaptics.select()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    searchFilterExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "line.3.horizontal.decrease")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.beansAmber)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("搜索栏排序与隐藏")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                    }
+                    Spacer()
+                    Image(systemName: searchFilterExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.beansComment.opacity(0.6))
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(GlassPressButtonStyle(scale: 0.98))
+
+            if searchFilterExpanded {
+                Button {
+                    BeansHaptics.tap()
+                    showSearchFilterSheet = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Text("打开排序与隐藏")
+                            .font(BeansFont.appFont(14, .medium))
+                            .foregroundStyle(Color.beansLabel)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.beansComment.opacity(0.6))
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(GlassPressButtonStyle(scale: 0.98))
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .sheet(isPresented: $showSearchFilterSheet) {
+            SearchFilterSheet()
         }
     }
 
@@ -5918,31 +5976,22 @@ private struct FocusedSettingsSheet: View {
     @EnvironmentObject private var theme: ThemeStore
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: group.icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(group.tint)
-                Text(group.title)
-                    .font(BeansFont.appFont(16, .semibold))
-                    .foregroundStyle(Color.beansLabel)
-                Spacer(minLength: 8)
-                Button {
-                    BeansHaptics.tap()
-                    onClose()
-                    dismiss()
-                } label: {
-                    Text("关闭")
-                        .font(BeansFont.appFont(14, .medium))
-                        .foregroundStyle(Color.beansAmber)
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 18)
-            .padding(.bottom, 10)
-
+        // 关闭按钮统一放到系统导航栏左上角，和「下载管理」那类页面完全一致，
+        // 自绘在右上角的按钮在多层 sheet 里会被吃掉点击，这里不再自绘。
+        BeansNavigationStack {
             SettingsView(focus: group)
+                .background(Color.beansBackground)
+                .navigationTitle(group.title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("关闭") {
+                            BeansHaptics.tap()
+                            onClose()
+                            dismiss()
+                        }
+                    }
+                }
         }
         .background(Color.beansBackground.ignoresSafeArea())
         .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))

@@ -519,11 +519,16 @@ struct PlayerView: View {
         DragGesture(minimumDistance: 36)
             .onEnded { value in
                 let dx = value.translation.width
-                guard abs(dx) > abs(value.translation.height) else { return }
-                if dx < -56, !showLyrics {
+                let dy = value.translation.height
+                // 必须是明显的横向滑：纵向抖动要小，横竖比例要拉开，
+                // 否则拖进度条时稍微歪一点就会误进全屏歌词。
+                guard abs(dx) > abs(dy) * 1.8, abs(dy) < 60 else { return }
+                // 进全屏歌词只在屏幕上半截起手才认，进度条和底部按钮那一带完全不参与
+                let startTop = value.startLocation.y < UIScreen.main.bounds.height * 0.58
+                if dx < -96, !showLyrics, startTop {
                     BeansHaptics.select()
                     withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
-                } else if dx > 56, showLyrics {
+                } else if dx > 96, showLyrics {
                     BeansHaptics.tap()
                     withAnimation(.easeInOut(duration: 0.24)) {
                         showLyrics = false

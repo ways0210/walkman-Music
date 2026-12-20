@@ -81,10 +81,10 @@ struct PlayerInfoChips: View {
                         .opacity(0.5)
                 }
                 .font(.system(size: fontSize, weight: .semibold))
-                .foregroundStyle(accentColor)
+                .foregroundStyle(textColor.opacity(0.88))
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
-                .background(accentColor.opacity(0.16), in: Capsule())
+                .background(.ultraThinMaterial, in: Capsule())
             }
 
             Menu {
