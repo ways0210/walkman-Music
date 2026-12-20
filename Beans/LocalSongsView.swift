@@ -358,14 +358,14 @@ struct LocalSongsView: View {
         }
     }
 
-    /// 左侧图标：有歌手头像用头像，没有就用户专辑封面，都没有才是音符
-    @ViewBuilder
     /// 当前播放的本地歌曲在列表里的 id（没在播本地歌就是 nil）
     private var playingItemID: UUID? {
         guard let path = player.currentSong?.localFilePath else { return nil }
         return songs.first { store.fileURL(for: $0).path == path }?.id
     }
 
+    /// 左侧图标：有歌手头像用头像，没有就用户专辑封面，都没有才是音符
+    @ViewBuilder
     private func rowArtwork(_ item: LocalSongItem, isPlaying: Bool) -> some View {
         let _ = metaStore.revision
         let path = store.fileURL(for: item).path
