@@ -27,8 +27,19 @@ struct BatchDownloadSheet: View {
         songs.filter { !library.hasDownload($0) }
     }
 
+    private var skippedSongs: [Song] {
+        songs.filter { library.hasDownload($0) }
+    }
+
     private var skippedCount: Int {
-        max(0, songs.count - pendingSongs.count)
+        skippedSongs.count
+    }
+
+    /// 被剔除的歌名，方便一眼看出是哪几首（同名不同条目会一起算进来）
+    private var skippedNamesText: String {
+        let names = skippedSongs.map(\.name)
+        let head = names.prefix(4).joined(separator: "、")
+        return names.count > 4 ? head + " 等" : head
     }
 
     private var uniqueSongCount: Int {
@@ -48,9 +59,10 @@ struct BatchDownloadSheet: View {
                                 .font(BeansFont.appFont(16, .semibold))
                                 .foregroundStyle(Color.beansLabel)
                             if skippedCount > 0 {
-                                Text("已剔除 \(skippedCount) 首下载过的，不会重复下载")
+                                Text("已剔除 \(skippedCount) 首下载过的：\(skippedNamesText)")
                                     .font(BeansFont.appFont(12))
                                     .foregroundStyle(Color.beansComment)
+                                    .fixedSize(horizontal: false, vertical: true)
                             } else {
                                 Text("按顺序下载并保存在本地，可在完成后一次性分享")
                                     .font(BeansFont.appFont(12))
