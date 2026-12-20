@@ -4406,9 +4406,12 @@ struct SettingsView: View {
             guard !Self.isExcludedBackupKey(key, includeAccounts: includeAccounts, includeWallpapers: includeWallpapers) else { continue }
             // 超大原始 Data 直接跳过（壁纸 base64 已以字符串形式存于 beans.wallpapers.data，不受影响）
             // 本地歌单 / 关注歌手可能比较大，单独给到 8 MB；其余仍然 2 MB 上限。
-            let dataLimit = (key == "beans.localLibrary.playlists" || key == "beans.followedArtists.v1")
-                ? 8 * 1024 * 1024
-                : 2 * 1024 * 1024
+            let bigKeys: Set<String> = [
+                "beans.localLibrary.playlists",
+                "beans.followedArtists.v1",
+                "beans.unblock.presets",
+            ]
+            let dataLimit = bigKeys.contains(key) ? 8 * 1024 * 1024 : 2 * 1024 * 1024
             if let data = value as? Data, data.count > dataLimit { continue }
             let safe = backupJSONSafe(value)
             // 逐个校验可序列化，异常类型直接跳过，避免整份备份生成失败
@@ -4504,9 +4507,10 @@ struct SettingsView: View {
                 count += 1
             }
         }
-        // 备份里带着本机歌单和关注歌手，恢复后让内存里的数据立刻跟上。
+        // 备份里带着本机歌单、关注歌手和已导入音源，恢复后让内存里的数据立刻跟上。
         LocalLibraryStore.shared.reloadFromDefaults()
         FollowedArtistStore.shared.reloadFromDefaults()
+        UnblockSourceStore.shared.reloadFromDefaults()
         BeansLogger.shared.log("恢复配置备份：\(count) 项设置", level: .info)
         if count > 0 {
             BeansHaptics.success()

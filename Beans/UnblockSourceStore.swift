@@ -180,6 +180,25 @@ final class UnblockSourceStore: ObservableObject {
         }
     }
 
+    /// 恢复备份后重新读取音源列表，不用重启 App。
+    func reloadFromDefaults() {
+        guard let data = defaults.data(forKey: presetsKey),
+              let list = try? JSONDecoder().decode([ThirdPartySource].self, from: data) else { return }
+        var merged = list.filter { !Self.removedBuiltInSourceIDs.contains($0.id) }
+        if !merged.contains(where: { $0.id == Self.bundledIkunSourceID }),
+           let bundledURL = Bundle.main.url(forResource: "ikun-music-source", withExtension: "js"),
+           let imported = try? ThirdPartySourceImportParser.parse(fileURL: bundledURL),
+           let first = imported.first {
+            var source = first
+            source.id = Self.bundledIkunSourceID
+            source.enabled = true
+            source.sourceURL = "bundle://ikun-music-source.js"
+            merged.append(source)
+        }
+        var seen = Set<String>()
+        sources = merged.filter { seen.insert($0.id).inserted }
+    }
+
     func addSource(_ source: ThirdPartySource) {
         upsert(source)
     }
