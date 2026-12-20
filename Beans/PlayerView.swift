@@ -96,7 +96,8 @@ struct PlayerView: View {
     }
 
     private var artistBackdropName: String? {
-        beansFirstArtistName(song?.artists) ?? song?.artists
+        // 导入的网络歌单常常 artists 为空，退回从「歌手 - 歌名」里抠，写真和歌手主页才有名字可用
+        beansArtistName(for: song)
     }
 
     private var artistPortraitTaskKey: String {
@@ -1574,6 +1575,11 @@ struct PlayerView: View {
                     guard let name = artistBackdropName, let song, !name.isEmpty else { return }
                     ArtistPortraitStore.shared.pin(url: url, name: name, source: song.source)
                     artistPortraitURL = url
+                },
+                onApplyRotation: { urls in
+                    guard let name = artistBackdropName, let song, !name.isEmpty else { return }
+                    ArtistPortraitStore.shared.setRotation(urls: urls, name: name, source: song.source)
+                    if let first = urls.first { artistPortraitURL = first }
                 },
                 onClearPin: {
                     guard let name = artistBackdropName, let song, !name.isEmpty else { return }

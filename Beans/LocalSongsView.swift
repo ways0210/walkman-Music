@@ -27,7 +27,6 @@ struct LocalSongsView: View {
     @State private var renameText = ""
     @State private var infoTarget: LocalSongItem?
     @ObservedObject private var metaStore = LocalSongMetaStore.shared
-    @State private var currentSongOnScreen = true
 
     private var sort: LocalSongSort { LocalSongSort(rawValue: sortRaw) ?? .importedAt }
     private var songs: [LocalSongItem] { store.sorted(sort) }
@@ -42,29 +41,15 @@ struct LocalSongsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                List {
-                    if songs.isEmpty {
-                        emptySection
-                    } else {
-                        songsSection
-                    }
-                }
-                .listStyle(.insetGrouped)
-                .beansScrollContentBackgroundHidden()
-                .overlay(alignment: .bottomTrailing) {
-                    SongLocatorButton(
-                        shows: playingItemID != nil && !currentSongOnScreen
-                    ) {
-                        guard let id = playingItemID else { return }
-                        withAnimation(.easeInOut(duration: 0.28)) {
-                            proxy.scrollTo(id, anchor: .center)
-                        }
-                    }
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 110)
+            List {
+                if songs.isEmpty {
+                    emptySection
+                } else {
+                    songsSection
                 }
             }
+            .listStyle(.insetGrouped)
+            .beansScrollContentBackgroundHidden()
             .navigationTitle("本地歌曲")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -256,16 +241,6 @@ struct LocalSongsView: View {
         Section {
             ForEach(Array(songs.enumerated()), id: \.element.id) { index, item in
                 row(item, index: index)
-                    .id(item.id)
-                    .background(
-                        Group {
-                            if item.id == playingItemID {
-                                Color.clear
-                                    .onAppear { currentSongOnScreen = true }
-                                    .onDisappear { currentSongOnScreen = false }
-                            }
-                        }
-                    )
             }
         } header: {
             Text(summaryText)
@@ -358,12 +333,6 @@ struct LocalSongsView: View {
         }
     }
 
-    /// 当前播放的本地歌曲在列表里的 id（没在播本地歌就是 nil）
-    private var playingItemID: UUID? {
-        guard let path = player.currentSong?.localFilePath else { return nil }
-        return songs.first { store.fileURL(for: $0).path == path }?.id
-    }
-
     /// 左侧图标：有歌手头像用头像，没有就用户专辑封面，都没有才是音符
     @ViewBuilder
     private func rowArtwork(_ item: LocalSongItem, isPlaying: Bool) -> some View {
@@ -380,10 +349,14 @@ struct LocalSongsView: View {
                     }
                 }
         } else {
-            LocalSongArtworkFallback(
-                artist: item.displayArtist,
-                isPlaying: isPlaying && player.isPlaying
-            )
+            Image(systemName: isPlaying && player.isPlaying ? "waveform" : "music.note")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isPlaying ? Color.beansAmber : Color.secondary)
+                .frame(width: 42, height: 42)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.beansGlassFill)
+                )
         }
     }
 
@@ -827,41 +800,5 @@ struct LocalSongInfoSheet: View {
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)
-    }
-}
-
-
-/// 本地歌曲没有缓存封面时：先用音符占位，同时按歌手名去拉一张头像，拿到了就换上。
-private struct LocalSongArtworkFallback: View {
-    let artist: String
-    let isPlaying: Bool
-
-    @State private var remoteURL: URL?
-
-    var body: some View {
-        Group {
-            if let remoteURL {
-                CoverImage(url: remoteURL, size: 42, cornerRadius: 9)
-            } else {
-                Image(systemName: isPlaying ? "waveform" : "music.note")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(isPlaying ? Color.beansAmber : Color.secondary)
-                    .frame(width: 42, height: 42)
-                    .background(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(Color.beansGlassFill)
-                    )
-            }
-        }
-        .task(id: artist) {
-            guard remoteURL == nil, !artist.isEmpty, artist != "未知歌手" else { return }
-            if let cached = ArtistPortraitStore.shared.cachedURL(name: artist, source: .netease) {
-                remoteURL = cached
-                return
-            }
-            if let resolved = await ArtistPortraitStore.shared.resolve(name: artist, source: .netease) {
-                remoteURL = resolved
-            }
-        }
     }
 }

@@ -10,24 +10,30 @@ struct ArtistPortraitSearchSheet: View {
     let source: SongSource
     let isPinned: Bool
     let onSelect: (URL) -> Void
+    let onApplyRotation: ([URL]) -> Void
     let onClearPin: () -> Void
 
     @State private var keyword: String
     @State private var results: [URL] = []
     @State private var searching = false
     @State private var searchedOnce = false
+    /// 多选：选两张及以上才出现「下载」按钮，下载后作为轮换池
+    @State private var selected: Set<String> = []
+    @State private var downloading = false
 
     init(
         artistName: String,
         source: SongSource,
         isPinned: Bool,
         onSelect: @escaping (URL) -> Void,
+        onApplyRotation: @escaping ([URL]) -> Void,
         onClearPin: @escaping () -> Void
     ) {
         self.artistName = artistName
         self.source = source
         self.isPinned = isPinned
         self.onSelect = onSelect
+        self.onApplyRotation = onApplyRotation
         self.onClearPin = onClearPin
         _keyword = State(initialValue: artistName)
     }
@@ -45,6 +51,20 @@ struct ArtistPortraitSearchSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("关闭") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarLeading) {
+                    if selected.count >= 2 {
+                        Button {
+                            Task { await downloadSelection() }
+                        } label: {
+                            if downloading {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Label("下载", systemImage: "arrow.down.circle")
+                            }
+                        }
+                        .disabled(downloading)
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if isPinned {
@@ -108,7 +128,7 @@ struct ArtistPortraitSearchSheet: View {
                 .disabled(searching)
             }
 
-            Text("只看 900px 以上、画面里正好一张脸的图，搜完再出结果")
+            Text("先找官方歌手图，找不到再去必应；点一张直接替换，长按多选 2 张以上可下载当轮换")
                 .font(BeansFont.appFont(11))
                 .foregroundStyle(Color.beansComment)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -143,10 +163,42 @@ struct ArtistPortraitSearchSheet: View {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
                     ForEach(results, id: \.absoluteString) { url in
                         Button {
-                            onSelect(url)
-                            dismiss()
+                            let isSelected = selected.contains(url.absoluteString)
+                            if isSelected {
+                                selected.remove(url.absoluteString)
+                            } else if selected.isEmpty {
+                                // 没在挑多张时，点一下直接当成这张写真
+                                onSelect(url)
+                                dismiss()
+                                return
+                            } else {
+                                selected.insert(url.absoluteString)
+                            }
                         } label: {
                             PortraitThumb(url: url)
+                                .overlay(alignment: .topTrailing) {
+                                    if selected.contains(url.absoluteString) {
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(.white, Color.beansAmber)
+                                            .padding(6)
+                                    }
+                                }
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .strokeBorder(
+                                            selected.contains(url.absoluteString) ? Color.beansAmber : Color.clear,
+                                            lineWidth: 2
+                                        )
+                                }
+                                .onLongPressGesture {
+                                    BeansHaptics.tap()
+                                    if selected.contains(url.absoluteString) {
+                                        selected.remove(url.absoluteString)
+                                    } else {
+                                        selected.insert(url.absoluteString)
+                                    }
+                                }
                         }
                         .buttonStyle(GlassPressButtonStyle(scale: 0.96))
                     }
@@ -160,10 +212,21 @@ struct ArtistPortraitSearchSheet: View {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         searching = true
-        let found = await ArtistPortraitStore.shared.searchPortraits(keyword: trimmed)
+        let found = await ArtistPortraitStore.shared.searchPortraits(keyword: trimmed, source: source)
         results = found
         searchedOnce = true
         searching = false
+    }
+
+    private func downloadSelection() async {
+        let urls = results.filter { selected.contains($0.absoluteString) }
+        guard urls.count >= 2 else { return }
+        downloading = true
+        let local = await ArtistPortraitStore.shared.downloadPortraits(urls, name: artistName)
+        downloading = false
+        onApplyRotation(local)
+        BeansHaptics.success()
+        dismiss()
     }
 }
 

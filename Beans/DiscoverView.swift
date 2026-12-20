@@ -1075,10 +1075,7 @@ struct DiscoverView: View {
                         emphasized: true
                     ) {
                         BeansHaptics.tap()
-                        NotificationCenter.default.post(
-                            name: .beansSelectTabRequested,
-                            object: RootTab.playlists.rawValue
-                        )
+                        NotificationCenter.default.post(name: .beansOpenPlaylistSquare, object: nil)
                     }
 
                     neteaseRecommendationCard(
@@ -1132,10 +1129,7 @@ struct DiscoverView: View {
                         emphasized: true
                     ) {
                         BeansHaptics.tap()
-                        NotificationCenter.default.post(
-                            name: .beansSelectTabRequested,
-                            object: RootTab.playlists.rawValue
-                        )
+                        NotificationCenter.default.post(name: .beansOpenPlaylistSquare, object: nil)
                     }
 
                     neteaseRecommendationCard(
@@ -2095,6 +2089,7 @@ struct QQTopListDetailView: View {
     @State private var resolvedPlayCount: Int?
     @State private var resolvedDescription: String?
     @State private var resolvedCoverURL: URL?
+    @State private var currentSongOnScreen = true
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var downloadFeatureUnlocked = false
 
     init(topList: QQTopInfo) {
@@ -2116,28 +2111,53 @@ struct QQTopListDetailView: View {
                         Task { await load() }
                     }
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            header
-                            ForEach(Array(filteredTracks.enumerated()), id: \.element.identityKey) { index, song in
-                                SongCell(
-                                    song: song,
-                                    showCover: true,
-                                    suppressNativeCleanRowGlass: true,
-                                    coverSize: 46,
-                                    fixedRowHeight: 64,
-                                    playbackContext: filteredTracks,
-                                    playbackIndex: index
-                                ) {
-                                    player.play(songs: filteredTracks, startAt: index)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                header
+                                ForEach(Array(filteredTracks.enumerated()), id: \.element.identityKey) { index, song in
+                                    SongCell(
+                                        song: song,
+                                        showCover: true,
+                                        suppressNativeCleanRowGlass: true,
+                                        coverSize: 46,
+                                        fixedRowHeight: 64,
+                                        playbackContext: filteredTracks,
+                                        playbackIndex: index
+                                    ) {
+                                        player.play(songs: filteredTracks, startAt: index)
+                                    }
+                                    .padding(.horizontal, beansDetailContentInset)
+                                    .id(song.identityKey)
+                                    .background(
+                                        Group {
+                                            if player.currentSong?.identityKey == song.identityKey {
+                                                Color.clear
+                                                    .onAppear { currentSongOnScreen = true }
+                                                    .onDisappear { currentSongOnScreen = false }
+                                            }
+                                        }
+                                    )
                                 }
-                                .padding(.horizontal, beansDetailContentInset)
                             }
+                            .padding(.top, 12)
+                            .padding(.bottom, 118)
                         }
-                        .padding(.top, 12)
-                        .padding(.bottom, 118)
+                        .beansScrollIndicatorsHidden()
+                        .overlay(alignment: .bottomTrailing) {
+                            SongLocatorButton(
+                                shows: player.currentSong != nil && !currentSongOnScreen
+                            ) {
+                                guard let key = player.currentSong?.identityKey,
+                                      filteredTracks.contains(where: { $0.identityKey == key }) else { return }
+                                withAnimation(.easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(key, anchor: .center)
+                                }
+                            }
+                            .padding(.trailing, 20)
+                            .padding(.bottom, 130)
+                        }
                     }
-                    .beansScrollIndicatorsHidden()
                 }
             }
             }
@@ -2679,6 +2699,7 @@ struct TopListDetailView: View {
 
     let topList: TopList
     @State private var tracks: [Song] = []
+    @State private var currentSongOnScreen = true
     @State private var loading = true
     @State private var errorMessage: String?
     @State private var searchText = ""
@@ -2705,6 +2726,7 @@ struct TopListDetailView: View {
                         Task { await load() }
                     }
                 } else {
+                    ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             header
@@ -2721,12 +2743,36 @@ struct TopListDetailView: View {
                                     player.play(songs: filteredTracks, startAt: index)
                                 }
                                 .padding(.horizontal, beansDetailContentInset)
+                                    .id(song.identityKey)
+                                    .background(
+                                        Group {
+                                            if player.currentSong?.identityKey == song.identityKey {
+                                                Color.clear
+                                                    .onAppear { currentSongOnScreen = true }
+                                                    .onDisappear { currentSongOnScreen = false }
+                                            }
+                                        }
+                                    )
                             }
                         }
                         .padding(.top, 12)
                         .padding(.bottom, 118)
                     }
                     .beansScrollIndicatorsHidden()
+                    .overlay(alignment: .bottomTrailing) {
+                        SongLocatorButton(
+                            shows: player.currentSong != nil && !currentSongOnScreen
+                        ) {
+                            guard let key = player.currentSong?.identityKey,
+                                  filteredTracks.contains(where: { $0.identityKey == key }) else { return }
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                proxy.scrollTo(key, anchor: .center)
+                            }
+                        }
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 130)
+                    }
+                    }
                 }
             }
             }
@@ -2823,6 +2869,7 @@ struct KugouTopListDetailView: View {
 
     let topList: KugouTopInfo
     @State private var tracks: [Song] = []
+    @State private var currentSongOnScreen = true
     @State private var loading = true
     @State private var errorMessage: String?
     @State private var searchText = ""
@@ -2850,6 +2897,7 @@ struct KugouTopListDetailView: View {
                 } else if tracks.isEmpty {
                     EmptyStateView(icon: "music.note.list", text: beansLocalized("该排行榜暂无歌曲", "This chart has no songs yet"))
                 } else {
+                    ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             header
@@ -2866,12 +2914,36 @@ struct KugouTopListDetailView: View {
                                     player.play(songs: filteredTracks, startAt: index)
                                 }
                                 .padding(.horizontal, beansDetailContentInset)
+                                    .id(song.identityKey)
+                                    .background(
+                                        Group {
+                                            if player.currentSong?.identityKey == song.identityKey {
+                                                Color.clear
+                                                    .onAppear { currentSongOnScreen = true }
+                                                    .onDisappear { currentSongOnScreen = false }
+                                            }
+                                        }
+                                    )
                             }
                         }
                         .padding(.top, 12)
                         .padding(.bottom, 118)
                     }
                     .beansScrollIndicatorsHidden()
+                    .overlay(alignment: .bottomTrailing) {
+                        SongLocatorButton(
+                            shows: player.currentSong != nil && !currentSongOnScreen
+                        ) {
+                            guard let key = player.currentSong?.identityKey,
+                                  filteredTracks.contains(where: { $0.identityKey == key }) else { return }
+                            withAnimation(.easeInOut(duration: 0.28)) {
+                                proxy.scrollTo(key, anchor: .center)
+                            }
+                        }
+                        .padding(.trailing, 20)
+                        .padding(.bottom, 130)
+                    }
+                    }
                 }
             }
             }

@@ -257,6 +257,7 @@ struct RootView: View {
             selection = visibleTabs[0]
         }
     }
+    @State private var showPlaylistSquareSheet = false
     @State private var sidebarPlaylist: Playlist?
     @State private var showSidebarQueue = false
     @State private var sidebarPlaylistsExpanded = true
@@ -412,6 +413,9 @@ struct RootView: View {
             tabVisibility = BeansTabVisibility.load()
             normalizeTabSelection()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .beansOpenPlaylistSquare)) { _ in
+            showPlaylistSquareSheet = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .beansSelectTabRequested)) { note in
             guard let raw = note.object as? String, let tab = RootTab(rawValue: raw) else { return }
             withAnimation(.easeInOut(duration: 0.22)) {
@@ -441,6 +445,29 @@ struct RootView: View {
                 .environmentObject(player)
                 .environmentObject(auth)
                 .environmentObject(theme)
+        }
+        .fullScreenCover(isPresented: $showPlaylistSquareSheet) {
+            ZStack(alignment: .topTrailing) {
+                PlaylistSquareView()
+                    .environmentObject(theme)
+                    .environmentObject(auth)
+                    .environmentObject(player)
+                Button {
+                    showPlaylistSquareSheet = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                        .frame(width: 38, height: 38)
+                        .background {
+                            BeansGlass(shape: Circle())
+                        }
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 8)
+                .padding(.trailing, 18)
+            }
         }
         .sheet(isPresented: $showSidebarQueue) {
             QueueView(player: player)
@@ -700,12 +727,6 @@ struct RootView: View {
                 nativeTabLabel(.discover)
             }
 
-            Tab(value: .playlists) {
-                PlaylistSquareView()
-            } label: {
-                nativeTabLabel(.playlists)
-            }
-
             Tab(value: .library) {
                 LibraryView()
             } label: {
@@ -739,14 +760,6 @@ struct RootView: View {
                     DiscoverView()
                 } label: {
                     nativeTabLabel(.discover)
-                }
-            }
-
-            if tabVisibility.playlists {
-                Tab(value: .playlists) {
-                    PlaylistSquareView()
-                } label: {
-                    nativeTabLabel(.playlists)
                 }
             }
 

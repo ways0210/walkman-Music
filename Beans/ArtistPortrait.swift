@@ -78,6 +78,86 @@ final class ArtistPortraitStore {
         return await Self.bingPortraits(keyword: trimmed, limit: 12, probes: 20)
     }
 
+    /// 官方歌手图（登录过的平台排最前），用来做写真首选
+    func officialPortraits(name: String, source: SongSource, limit: Int = 8) async -> [URL] {
+        var order: [SongSource] = []
+        if KugouMusicAuth.shared.isLoggedIn { order.append(.kugou) }
+        if QQMusicAuth.shared.isLoggedIn { order.append(.qq) }
+        for candidate in [source, .netease, .qq, .kugou] where !order.contains(candidate) {
+            order.append(candidate)
+        }
+        var found: [URL] = []
+        var seen = Set<String>()
+        for candidate in order {
+            var url: URL?
+            switch candidate {
+            case .netease:
+                if let artists = try? await NetEaseAPI.shared.searchArtists(keyword: name, limit: 6) {
+                    url = Self.pick(artists, name: name)
+                }
+            case .qq:
+                if let artists = try? await QQMusicAPI.shared.searchArtists(keyword: name, limit: 6) {
+                    url = Self.pick(artists, name: name)
+                }
+            case .kugou:
+                if let artists = try? await KugouMusicAPI.shared.searchArtists(keyword: name, limit: 6) {
+                    url = Self.pick(artists, name: name)
+                }
+            default:
+                continue
+            }
+            if let url, seen.insert(url.absoluteString).inserted { found.append(url) }
+            if found.count >= limit { break }
+        }
+        return found
+    }
+
+    /// 手动搜索：官方写真优先，官方一张都没有才去必应图搜
+    func searchPortraits(keyword: String, source: SongSource) async -> [URL] {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        let official = await officialPortraits(name: trimmed, source: source, limit: 8)
+        if !official.isEmpty { return official }
+        return await Self.bingPortraits(keyword: trimmed, limit: 12, probes: 20)
+    }
+
+    /// 多张写真设为轮换池（把图下到本机，没网也能用，而且不会自动清除）
+    func setRotation(urls: [URL], name: String, source: SongSource) {
+        guard !urls.isEmpty else { return }
+        let key = cacheKey(name, source)
+        pins.removeValue(forKey: key)
+        UserDefaults.standard.set(pins, forKey: pinKey)
+        map[key] = urls.map(\.absoluteString)
+        UserDefaults.standard.set(map, forKey: mapKey)
+    }
+
+    /// 把选中的写真下载到沙盒，返回本地文件地址（失败的原样返回远程地址）
+    func downloadPortraits(_ urls: [URL], name: String) async -> [URL] {
+        guard !urls.isEmpty else { return [] }
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ArtistPortraits", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var result: [URL] = []
+        for url in urls {
+            if url.isFileURL {
+                result.append(url)
+                continue
+            }
+            var request = URLRequest(url: url, timeoutInterval: 20)
+            request.setValue("https://cn.bing.com/", forHTTPHeaderField: "Referer")
+            if let (data, _) = try? await BeansCoverImageStore.session.data(for: request), !data.isEmpty {
+                let fileName = "portrait-" + String(abs(url.absoluteString.hashValue)) + ".jpg"
+                let target = folder.appendingPathComponent(fileName)
+                if (try? data.write(to: target)) != nil {
+                    result.append(target)
+                    continue
+                }
+            }
+            result.append(url)
+        }
+        return result
+    }
+
     /// 这个歌手是不是已经手动固定过写真
     func isPinned(name: String, source: SongSource) -> Bool {
         pins[cacheKey(name, source)] != nil

@@ -645,11 +645,14 @@ struct ProfileView: View {
                 }
                 .padding(.horizontal, isNativeClean ? 24 : 16)
                 .padding(.top, isNativeClean ? 14 : 8)
-                .padding(.bottom, 190)
+                .padding(.bottom, 8)
                 .beansAdaptiveContentWidth()
             }
             .beansScrollIndicatorsHidden()
             .scrollBounceBehavior(.basedOnSize)
+            .safeAreaInset(edge: .bottom) {
+                Color.clear.frame(height: 140)
+            }
 
             if let themeRevealSnapshot {
                 BeansProfileThemeRevealOverlay(
@@ -697,7 +700,7 @@ struct ProfileView: View {
                     ThemeSettingsSheet()
                         .environmentObject(theme)
                 } else {
-                    FocusedSettingsSheet(group: group)
+                    FocusedSettingsSheet(group: group, onClose: { focusedSettingsGroup = nil })
                         .environmentObject(theme)
                         .environmentObject(player)
                         .environmentObject(auth)
@@ -5910,6 +5913,7 @@ struct BackupDocumentPicker: UIViewControllerRepresentable {
 
 private struct FocusedSettingsSheet: View {
     let group: SettingsGroupFocus
+    var onClose: () -> Void = {}
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var theme: ThemeStore
 
@@ -5925,6 +5929,7 @@ private struct FocusedSettingsSheet: View {
                 Spacer(minLength: 8)
                 Button {
                     BeansHaptics.tap()
+                    onClose()
                     dismiss()
                 } label: {
                     Text("关闭")
