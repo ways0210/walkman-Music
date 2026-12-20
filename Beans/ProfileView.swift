@@ -1686,7 +1686,7 @@ struct ProfileView: View {
     ]
 }
 
-private extension ProfileView {
+private extension SettingsView {
     var userIdentityCard: some View {
         let isDeveloper = DeviceIdentity.isDeveloperInstallation
         return Button {
@@ -6005,9 +6005,9 @@ private struct FocusedSettingsSheet: View {
 }
 
 
-extension ProfileView {
+extension SettingsView {
     /// 歌手写真 + 歌词缓存：单独一块，和试听缓存分开，清理要过 3 秒确认
-    private var portraitAndLyricCacheSection: some View {
+    var portraitAndLyricCacheSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Image(systemName: "person.crop.rectangle.stack.fill")
