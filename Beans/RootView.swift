@@ -300,6 +300,27 @@ struct RootView: View {
         return false
     }
 
+    @ViewBuilder
+    private var phoneTabSurface: some View {
+        if #available(iOS 26.0, *) {
+            nativeTabs(isPadLandscape: false)
+                .modifier(miniPlayerAccessory)
+                .toolbar(.visible, for: .tabBar)
+        } else {
+            legacyRootTabs
+        }
+    }
+
+    private var miniPlayerAccessory: MiniPlayerAccessoryModifier {
+        MiniPlayerAccessoryModifier(
+            isActive: miniPlayerAccessoryActive,
+            showPlayer: $showPlayer,
+            clock: player.clock,
+            colorScheme: colorScheme,
+            transitionNamespace: nowPlayingTransition
+        )
+    }
+
     var body: some View {
         let _ = theme.accent
         GeometryReader { proxy in
@@ -310,23 +331,8 @@ struct RootView: View {
             ZStack {
                 if isPadLandscape {
                     iPadSidebarRoot
-                } else if #available(iOS 26.0, *) {
-                    nativeTabs(isPadLandscape: false)
-                        .modifier(
-                            MiniPlayerAccessoryModifier(
-                                isActive: miniPlayerAccessoryActive,
-                                showPlayer: $showPlayer,
-                                clock: player.clock,
-                                colorScheme: colorScheme,
-                                transitionNamespace: nowPlayingTransition
-                            )
-                        )
-                        .toolbar(
-                            .visible,
-                            for: .tabBar
-                        )
                 } else {
-                    legacyRootTabs
+                    phoneTabSurface
                 }
 
                 if let themeRevealSnapshot {
