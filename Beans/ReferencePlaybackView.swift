@@ -148,6 +148,11 @@ struct ReferencePlaybackView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(.easeInOut(duration: 0.22), value: showLyrics)
                     .animation(.easeInOut(duration: 0.22), value: showQueue)
+                    .overlay(alignment: .bottomTrailing) {
+                        MVEntryButton()
+                            .padding(.trailing, 22)
+                            .padding(.bottom, 6)
+                    }
 
                     playbackControls(bottomInset: geometry.safeAreaInsets.bottom)
                 }

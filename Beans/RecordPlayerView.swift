@@ -201,6 +201,11 @@ struct RecordPlayerView: View {
                     // song's lyrics are being resolved, so the scrubber never jumps.
                     .frame(maxWidth: .infinity)
                     .frame(height: 84)
+                    .overlay(alignment: .bottomTrailing) {
+                        MVEntryButton()
+                            .padding(.trailing, 4)
+                            .padding(.bottom, 2)
+                    }
                 }
                 RecordModeScrubber()
                     .padding(.horizontal, 20)
@@ -242,6 +247,11 @@ struct RecordPlayerView: View {
                 }
                 .frame(maxWidth: 620)
                 .frame(height: 84)
+                .overlay(alignment: .bottomTrailing) {
+                    MVEntryButton()
+                        .padding(.trailing, 4)
+                        .padding(.bottom, 2)
+                }
             }
 
             RecordModeScrubber()

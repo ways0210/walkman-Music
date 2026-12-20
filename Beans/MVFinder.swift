@@ -1,0 +1,346 @@
+import Foundation
+
+/// 一条通过筛选的 B 站 MV 候选。
+struct BiliMV: Codable, Equatable, Identifiable {
+    let bvid: String
+    let title: String
+    let author: String
+    let cover: String?
+    let durationSeconds: Int
+    let playCount: Int
+    let score: Int
+
+    var id: String { bvid }
+
+    var coverURL: URL? {
+        guard var text = cover, !text.isEmpty else { return nil }
+        if text.hasPrefix("//") { text = "https:" + text }
+        text = text.replacingOccurrences(of: "http://", with: "https://")
+        return URL(string: text)
+    }
+}
+
+/// B 站公开接口的最薄一层封装：搜索、详情、播放直链。
+final class BiliMVClient {
+    static let shared = BiliMVClient()
+
+    private let session: URLSession
+    private var warmed = false
+
+    private static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    private init() {
+        let config = URLSessionConfiguration.default
+        config.httpShouldSetCookies = true
+        config.httpCookieAcceptPolicy = .always
+        config.httpCookieStorage = .shared
+        config.timeoutIntervalForRequest = 15
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        session = URLSession(configuration: config)
+    }
+
+    private func applyHeaders(_ request: inout URLRequest) {
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
+    }
+
+    /// 详情接口没有 buvid3 会直接 412，先走一遍首页把 cookie 拿回来。
+    private func warmupIfNeeded() async {
+        if warmed { return }
+        guard let url = URL(string: "https://www.bilibili.com/") else { warmed = true; return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        applyHeaders(&request)
+        _ = try? await session.data(for: request)
+        warmed = true
+    }
+
+    private func requestJSON(_ urlString: String, allowRetry: Bool = true) async -> [String: Any]? {
+        await warmupIfNeeded()
+        guard let url = URL(string: urlString) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        applyHeaders(&request)
+
+        guard let (data, response) = try? await session.data(for: request) else { return nil }
+        if let http = response as? HTTPURLResponse, http.statusCode == 412, allowRetry {
+            warmed = false
+            await warmupIfNeeded()
+            return await requestJSON(urlString, allowRetry: false)
+        }
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        guard (object["code"] as? Int) == 0 else { return nil }
+        return object
+    }
+
+    /// 关键词搜索（只看 10 分钟以内的视频，过滤掉整张专辑合集）。
+    func search(keyword: String, page: Int = 1) async -> [[String: Any]] {
+        let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        let url = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=\(encoded)&page=\(page)&order=totalrank&duration=1"
+        guard let object = await requestJSON(url),
+              let data = object["data"] as? [String: Any],
+              let result = data["result"] as? [[String: Any]] else { return [] }
+        return result
+    }
+
+    /// 详情：拿 cid 与真实时长。
+    func detail(bvid: String) async -> (cid: Int, duration: Int)? {
+        let url = "https://api.bilibili.com/x/web-interface/view?bvid=\(bvid)"
+        guard let object = await requestJSON(url), let data = object["data"] as? [String: Any] else { return nil }
+        var cid = data["cid"] as? Int ?? 0
+        if cid == 0, let pages = data["pages"] as? [[String: Any]], let first = pages.first {
+            cid = first["cid"] as? Int ?? 0
+        }
+        let duration = data["duration"] as? Int ?? 0
+        guard cid > 0 else { return nil }
+        return (cid, duration)
+    }
+
+    /// 播放直链：免登录走 html5 通道，先要 720p，失败再降档。
+    func playURL(bvid: String, cid: Int) async -> URL? {
+        for qn in [64, 32, 16] {
+            let url = "https://api.bilibili.com/x/player/playurl?bvid=\(bvid)&cid=\(cid)&qn=\(qn)&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1"
+            guard let object = await requestJSON(url), let data = object["data"] as? [String: Any] else { continue }
+            if let durl = data["durl"] as? [[String: Any]],
+               let first = durl.first,
+               let text = first["url"] as? String,
+               let link = URL(string: text) {
+                return link
+            }
+        }
+        return nil
+    }
+}
+
+/// 匹配引擎：四道硬门槛 + 加权打分，宁可不出也不出错。
+enum BiliMVMatcher {
+    /// 分数低于这个值就当没有 MV，入口不显示。
+    static let threshold = 75
+
+    private static let blockWords = [
+        "翻唱", "伴奏", "remix", "dj", "ktv", "纯音乐", "钢琴", "吉他",
+        "鬼畜", "混剪", "串烧", "慢速", "加速", "8d", "片段", "副歌",
+        "教学", "教程", "reaction", "舞蹈", "合唱", "抄袭", "模仿"
+    ]
+
+    private static let officialWords = ["官方", "official", "高清mv", "mv版", "官摄"]
+
+    static func primaryArtist(_ raw: String) -> String {
+        let separators = CharacterSet(charactersIn: "/、,&;；|")
+        let parts = raw.components(separatedBy: separators)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        return parts.first ?? raw
+    }
+
+    /// 只留下中文、字母、数字，去掉空格、符号和 B 站搜索的高亮标签。
+    static func normalize(_ text: String) -> String {
+        var value = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        value = value.lowercased()
+        var view = String.UnicodeScalarView()
+        for scalar in value.unicodeScalars {
+            if (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value) || CharacterSet.alphanumerics.contains(scalar) {
+                view.append(scalar)
+            }
+        }
+        return String(view)
+    }
+
+    /// 去掉【4K修复】这类括号内容，只留主干标题。
+    static func stripBrackets(_ text: String) -> String {
+        var value = text
+        let patterns = ["【[^】]*】", "\\[[^\\]]*\\]", "（[^）]*）", "\\([^)]*\\)", "「[^」]*」", "『[^』]*』"]
+        for pattern in patterns {
+            value = value.replacingOccurrences(of: pattern, with: " ", options: .regularExpression)
+        }
+        return value
+    }
+
+    private static func parseDuration(_ raw: Any?) -> Int {
+        if let value = raw as? Int { return value }
+        if let value = raw as? Double { return Int(value) }
+        guard let text = raw as? String else { return 0 }
+        let parts = text.split(separator: ":").compactMap { Int($0) }
+        if parts.count == 2 { return parts[0] * 60 + parts[1] }
+        if parts.count == 3 { return parts[0] * 3600 + parts[1] * 60 + parts[2] }
+        return Int(text) ?? 0
+    }
+
+    static func score(item: [String: Any], songName: String, artist: String, songDuration: Double) -> BiliMV? {
+        guard let bvid = item["bvid"] as? String,
+              let rawTitle = item["title"] as? String else { return nil }
+
+        let title = rawTitle.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        let author = (item["author"] as? String) ?? ""
+        let tag = (item["tag"] as? String) ?? ""
+        let description = (item["description"] as? String) ?? ""
+        let typeName = (item["typename"] as? String) ?? ""
+        let play = (item["play"] as? Int) ?? 0
+        let seconds = parseDuration(item["duration"])
+
+        let songKey = normalize(stripBrackets(songName))
+        let songRawKey = normalize(songName)
+        let artistKey = normalize(artist)
+        guard songKey.count >= 2, !artistKey.isEmpty else { return nil }
+
+        // 门槛一：标题里要有准确歌名
+        let titleKey = normalize(stripBrackets(title))
+        let titleRawKey = normalize(title)
+        guard titleKey.contains(songKey) || titleRawKey.contains(songRawKey) else { return nil }
+
+        // 门槛二：歌手必须出现在标题 / UP 主 / 标签 / 简介里
+        let blob = normalize(title + " " + author + " " + tag + " " + description)
+        guard blob.contains(artistKey) else { return nil }
+
+        // 门槛三：标题带翻唱、伴奏这类词一律不要
+        let lowerTitle = title.lowercased()
+        for word in blockWords where lowerTitle.contains(word) { return nil }
+
+        // 门槛四：时长不能离谱（单曲 MV 不会超过 10 分钟）
+        guard seconds > 30, seconds <= 600 else { return nil }
+
+        var score = 40 + 20
+
+        if songDuration > 30 {
+            let ratio = Double(seconds) / songDuration
+            guard ratio >= 0.65, ratio <= 1.45 else { return nil }
+            if abs(ratio - 1) <= 0.08 {
+                score += 15
+            } else if abs(ratio - 1) <= 0.2 {
+                score += 8
+            }
+        }
+
+        if officialWords.contains(where: { lowerTitle.contains($0) }) { score += 20 }
+        if normalize(typeName) == "mv" { score += 10 }
+        if normalize(author).contains(artistKey) { score += 12 }
+        if author.contains("官方") { score += 8 }
+        if play >= 1_000_000 {
+            score += 10
+        } else if play >= 100_000 {
+            score += 6
+        } else if play >= 10_000 {
+            score += 3
+        }
+
+        guard score >= threshold else { return nil }
+
+        let cover = (item["pic"] as? String)?.replacingOccurrences(of: "http://", with: "https://")
+        return BiliMV(
+            bvid: bvid,
+            title: title,
+            author: author,
+            cover: cover,
+            durationSeconds: seconds,
+            playCount: play,
+            score: score
+        )
+    }
+
+    static func find(song: Song) async -> BiliMV? {
+        let artist = primaryArtist(song.artists)
+        guard normalize(song.name).count >= 2, !normalize(artist).isEmpty else { return nil }
+
+        var best: BiliMV?
+        let queries = ["\(song.name) \(artist) MV", "\(song.name) \(artist)"]
+        for query in queries {
+            let items = await BiliMVClient.shared.search(keyword: query)
+            for item in items {
+                guard let candidate = score(item: item, songName: song.name, artist: artist, songDuration: song.duration) else { continue }
+                if candidate.score > (best?.score ?? 0) { best = candidate }
+            }
+            if (best?.score ?? 0) >= 95 { break }
+        }
+        return best
+    }
+}
+
+/// 全局入口状态：当前歌曲对应哪条 MV，以及视频页是否打开。
+final class MVEntryCenter: ObservableObject {
+    static let shared = MVEntryCenter()
+
+    @Published private(set) var match: BiliMV?
+    @Published var isPlayerPresented = false
+
+    private struct CachedMatch: Codable {
+        let mv: BiliMV?
+        let savedAt: Double
+    }
+
+    private static let cacheKey = "beans.mvMatchCache.v1"
+    private static let cacheLifetime: Double = 24 * 60 * 60
+
+    private var task: Task<Void, Never>?
+    private var currentKey = ""
+    private var cache: [String: CachedMatch] = [:]
+
+    private init() {
+        loadCache()
+    }
+
+    func refresh(song: Song?) {
+        let key: String
+        if let song {
+            key = "\(song.name)|\(song.artists)|\(Int(song.duration))"
+        } else {
+            key = ""
+        }
+        guard key != currentKey else { return }
+        currentKey = key
+        task?.cancel()
+        task = nil
+        match = nil
+
+        guard let song, normalizeSongKey(song.name).count >= 2 else { return }
+
+        if let cached = cache[key], Date().timeIntervalSince1970 - cached.savedAt < Self.cacheLifetime {
+            match = cached.mv
+            return
+        }
+
+        task = Task { [weak self] in
+            // 播三秒再搜，划过去切歌不发请求。
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled else { return }
+            let found = await BiliMVMatcher.find(song: song)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self else { return }
+                self.match = found
+                self.store(CachedMatch(mv: found, savedAt: Date().timeIntervalSince1970), for: key)
+            }
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
+        currentKey = ""
+        match = nil
+    }
+
+    private func normalizeSongKey(_ text: String) -> String {
+        BiliMVMatcher.normalize(BiliMVMatcher.stripBrackets(text))
+    }
+
+    private func store(_ entry: CachedMatch, for key: String) {
+        cache[key] = entry
+        if cache.count > 60 {
+            let sorted = cache.sorted { $0.value.savedAt > $1.value.savedAt }
+            cache = Dictionary(uniqueKeysWithValues: sorted.prefix(40).map { ($0.key, $0.value) })
+        }
+        saveCache()
+    }
+
+    private func loadCache() {
+        guard let data = UserDefaults.standard.data(forKey: Self.cacheKey),
+              let decoded = try? JSONDecoder().decode([String: CachedMatch].self, from: data) else { return }
+        cache = decoded
+    }
+
+    private func saveCache() {
+        guard let data = try? JSONEncoder().encode(cache) else { return }
+        UserDefaults.standard.set(data, forKey: Self.cacheKey)
+    }
+}

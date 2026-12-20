@@ -17,6 +17,7 @@ struct PlayerView: View {
     @AppStorage("beans.favoriteDestination") private var favoriteDestinationRaw = FavoriteDestination.local.rawValue
 
     @State private var lyrics: [LyricLine] = []
+    @ObservedObject private var mvEntry = MVEntryCenter.shared
     @State private var showLyrics = false
     /// 沉浸式全屏播放：只留歌词/画面，顶栏、进度、控制、四键全部收起来
     @State private var immersiveLyrics = false
@@ -559,6 +560,11 @@ struct PlayerView: View {
             .modifier(Layoutable(part: .title, enabled: layoutMode, data: $capsuleLayoutData))
 
             capsuleLyricBlock(height: lyricsHeight)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            MVEntryButton()
+                .padding(.trailing, 4)
+                .padding(.bottom, 2)
         }
     }
 
@@ -1424,6 +1430,9 @@ struct PlayerView: View {
         }
         .onDisappear {
             releasePlaybackRenderingSuppression()
+        }
+        .task(id: song?.identityKey) {
+            mvEntry.refresh(song: song)
         }
         .fullScreenCover(isPresented: $layoutMode) {
             Group {
@@ -2603,6 +2612,11 @@ struct PlayerView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.22), value: layoutRenderingShowLyrics)
         .animation(.easeInOut(duration: 0.22), value: showVinylQueue)
+        .overlay(alignment: .bottomTrailing) {
+            MVEntryButton()
+                .padding(.trailing, 24)
+                .padding(.bottom, 8)
+        }
     }
 
     private var vinylQueuePanel: some View {
