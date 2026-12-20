@@ -190,6 +190,36 @@ final class ArtistPortraitStore {
         return result
     }
 
+    /// 下载到沙盒的写真目录
+    static var downloadedFolder: URL {
+        let folder = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ArtistPortraits", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// 已经下载到本机的写真数量
+    func downloadedPortraitCount() -> Int {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: Self.downloadedFolder.path)) ?? []
+        return names.filter { !$0.hasPrefix(".") }.count
+    }
+
+    /// 单独清「下载下来的写真」：记录和文件一起清掉，和试听缓存互不影响
+    @discardableResult
+    func clearDownloadedPortraits() -> Int {
+        let folder = Self.downloadedFolder
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in names where !name.hasPrefix(".") {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+        map.removeAll()
+        pins.removeAll()
+        UserDefaults.standard.set(map, forKey: mapKey)
+        UserDefaults.standard.set(pins, forKey: pinKey)
+        inFlight.removeAll()
+        return names.count
+    }
+
     /// 这个歌手是不是已经手动固定过写真
     func isPinned(name: String, source: SongSource) -> Bool {
         pins[cacheKey(name, source)] != nil
@@ -259,6 +289,9 @@ final class ArtistPortraitStore {
 
     /// 只在本地缓存里找（不发请求），拿到的是这个歌手已经解析过的全部写真。
     func cachedURLs(name: String, source: SongSource) -> [URL] {
+        // 相册里自己传的写真最优先，按歌手名存，换平台也照样用
+        let local = ArtistPhotoLibrary.shared.photos(for: name)
+        if !local.isEmpty { return local }
         if let pinned = pins[cacheKey(name, source)], let url = URL(string: pinned) {
             return [url]
         }

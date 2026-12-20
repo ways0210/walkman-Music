@@ -50,4 +50,19 @@ final class LyricsCache {
         guard let data = try? JSONEncoder().encode(entry) else { return }
         UserDefaults.standard.set(data, forKey: prefix + safeKey)
     }
+
+    /// 已缓存的歌词条数（设置页展示用）
+    func count() -> Int {
+        UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) }.count
+    }
+
+    /// 单独清歌词缓存：和试听缓存分开，互不影响
+    @discardableResult
+    func clearAll() -> Int {
+        let keys = UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) }
+        for key in keys {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+        return keys.count
+    }
 }

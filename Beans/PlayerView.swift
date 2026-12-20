@@ -105,7 +105,8 @@ struct PlayerView: View {
         return "\(name)|\(song.source.rawValue)|\(song.id)"
     }
 
-    private func loadArtistPortrait() async {
+    /// 只取一次图：本地有写真就立刻用，绝不等网络
+    private func applyArtistPortraitOnce() async {
         guard artistBackdropActive, let name = artistBackdropName, let song else {
             artistPortraitURL = nil
             return
@@ -116,6 +117,21 @@ struct PlayerView: View {
             return
         }
         artistPortraitURL = await ArtistPortraitStore.shared.portrait(name: name, source: song.source, seed: portraitSeed)
+    }
+
+    /// 取图 + 多张时每 10 秒随机换一张（跟着 .task(id:) 的生命周期走）
+    private func loadArtistPortrait() async {
+        await applyArtistPortraitOnce()
+        guard artistBackdropActive, let name = artistBackdropName, let song else { return }
+        let pool = ArtistPortraitStore.shared.cachedURLs(name: name, source: song.source)
+        guard pool.count > 1 else { return }
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+            guard !Task.isCancelled else { return }
+            let next = pool.filter { $0 != artistPortraitURL }.randomElement() ?? pool.randomElement()
+            guard let next else { return }
+            artistPortraitURL = next
+        }
     }
     @AppStorage("beans.djVisual") private var djVisualEnabled = false
     @AppStorage("beans.djVisualIntensity") private var djVisualIntensity = 0.8
@@ -1589,7 +1605,7 @@ struct PlayerView: View {
                 onClearPin: {
                     guard let name = artistBackdropName, let song, !name.isEmpty else { return }
                     ArtistPortraitStore.shared.unpin(name: name, source: song.source)
-                    Task { await loadArtistPortrait() }
+                    Task { await applyArtistPortraitOnce() }
                 }
             )
             .environmentObject(theme)

@@ -2192,6 +2192,10 @@ struct SettingsView: View {
     @State private var showPlaybackDiagSheet = false
     @State private var showCrashDiagSheet = false
     @State private var listenCacheBytes: Int64 = 0
+    @State private var artistPhotoCount = 0
+    @State private var artistPhotoSize = "0 KB"
+    @State private var downloadedPortraitCount = 0
+    @State private var lyricCacheCount = 0
     @AppStorage(TryListenCacheCleaner.autoCleanDefaultsKey) private var listenCacheAutoCleanDays = 7
     @AppStorage("beans.preload.enabled") private var preloadEnabled = true
     @AppStorage("beans.preload.count") private var preloadCount = 3
@@ -4587,6 +4591,8 @@ struct SettingsView: View {
             }
             .task { listenCacheBytes = TryListenCacheCleaner.currentSize() }
 
+            portraitAndLyricCacheSection
+
             // 播放诊断：播不出来时看记录到哪一步
             backupActionButton(icon: "stethoscope", title: "播放诊断") {
                 BeansHaptics.tap()
@@ -5995,5 +6001,70 @@ private struct FocusedSettingsSheet: View {
         }
         .background(Color.beansBackground.ignoresSafeArea())
         .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
+    }
+}
+
+
+extension ProfileView {
+    /// 歌手写真 + 歌词缓存：单独一块，和试听缓存分开，清理要过 3 秒确认
+    private var portraitAndLyricCacheSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: "person.crop.rectangle.stack.fill")
+                    .foregroundStyle(Color.beansAmber)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("歌手写真")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("自己传的 \(artistPhotoCount) 张 · \(artistPhotoSize) · 下载的 \(downloadedPortraitCount) 张")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                CountdownConfirmButton {
+                    _ = ArtistPhotoLibrary.shared.clearAll()
+                    _ = ArtistPortraitStore.shared.clearDownloadedPortraits()
+                    artistPhotoCount = 0
+                    artistPhotoSize = ArtistPhotoLibrary.shared.sizeText()
+                    downloadedPortraitCount = 0
+                    backupMessage = "已清空歌手写真"
+                    ToastCenter.shared.show("已清空歌手写真")
+                }
+            }
+            Divider().opacity(0.35)
+            HStack(spacing: 10) {
+                Image(systemName: "text.quote")
+                    .foregroundStyle(Color.beansAmber)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("搜索歌词")
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text("已存 \(lyricCacheCount) 首的歌词")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                }
+                Spacer()
+                CountdownConfirmButton {
+                    let removed = LyricsCache.shared.clearAll()
+                    lyricCacheCount = 0
+                    backupMessage = "已清除 \(removed) 首歌词缓存"
+                    ToastCenter.shared.show("已清除歌词缓存")
+                }
+            }
+            Text("这两项单独清，点一下先等 3 秒再确认，免得手滑；上面的试听缓存不会动到它们。")
+                .font(BeansFont.appFont(10))
+                .foregroundStyle(Color.beansComment)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(14)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
+        .onAppear {
+            artistPhotoCount = ArtistPhotoLibrary.shared.totalCount()
+            artistPhotoSize = ArtistPhotoLibrary.shared.sizeText()
+            downloadedPortraitCount = ArtistPortraitStore.shared.downloadedPortraitCount()
+            lyricCacheCount = LyricsCache.shared.count()
+        }
     }
 }

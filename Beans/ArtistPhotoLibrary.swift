@@ -1,0 +1,149 @@
+import SwiftUI
+import UIKit
+import Combine
+
+/// 本地上传的歌手写真（从相册选）：按歌手名存一份，不区分平台。
+/// 同一个歌手的每首歌共用这组图，别的歌手不会串用；每个歌手最多 10 张。
+final class ArtistPhotoLibrary: ObservableObject {
+    static let shared = ArtistPhotoLibrary()
+    static let maxPerArtist = 10
+
+    /// 变动计数：界面靠它刷新
+    @Published private(set) var revision = 0
+
+    private let root: URL
+    private var cache: [String: [URL]] = [:]
+
+    private init() {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        root = docs.appendingPathComponent("ArtistPhotos", isDirectory: true)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    // MARK: - 查询
+
+    func photos(for artist: String) -> [URL] {
+        let key = Self.folderKey(artist)
+        guard !key.isEmpty else { return [] }
+        if let cached = cache[key] { return cached }
+        let folder = root.appendingPathComponent(key, isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let urls = names
+            .filter { !$0.hasPrefix(".") }
+            .filter { Self.imageExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+            .sorted()
+            .map { folder.appendingPathComponent($0) }
+        cache[key] = urls
+        return urls
+    }
+
+    func count(for artist: String) -> Int {
+        photos(for: artist).count
+    }
+
+    func totalCount() -> Int {
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return folders.reduce(0) { partial, name in
+            guard !name.hasPrefix(".") else { return partial }
+            let path = root.appendingPathComponent(name, isDirectory: true).path
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+            return partial + files.filter { !$0.hasPrefix(".") }.count
+        }
+    }
+
+    func totalBytes() -> Int64 {
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        var total: Int64 = 0
+        for name in folders where !name.hasPrefix(".") {
+            let path = root.appendingPathComponent(name, isDirectory: true).path
+            let files = (try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []
+            for file in files where !file.hasPrefix(".") {
+                let attrs = try? FileManager.default.attributesOfItem(atPath: path + "/" + file)
+                total += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+            }
+        }
+        return total
+    }
+
+    func sizeText() -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useKB, .useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: totalBytes())
+    }
+
+    // MARK: - 写入
+
+    /// 追加相册照片，最多补到 10 张，返回实际新增数量
+    @discardableResult
+    func add(images: [UIImage], artist: String) -> Int {
+        let key = Self.folderKey(artist)
+        guard !key.isEmpty, !images.isEmpty else { return 0 }
+        let folder = root.appendingPathComponent(key, isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var existing = photos(for: artist).count
+        var added = 0
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        for image in images {
+            guard existing + added < Self.maxPerArtist else { break }
+            guard let data = Self.compressed(image) else { continue }
+            let name = String(format: "photo-%013d-%02d.jpg", stamp + added, added)
+            let target = folder.appendingPathComponent(name)
+            guard (try? data.write(to: target)) != nil else { continue }
+            added += 1
+        }
+        cache.removeValue(forKey: key)
+        revision &+= 1
+        return added
+    }
+
+    func delete(_ url: URL) {
+        guard url.path.hasPrefix(root.path) else { return }
+        try? FileManager.default.removeItem(at: url)
+        cache.removeAll()
+        revision &+= 1
+    }
+
+    @discardableResult
+    func clearAll() -> Int64 {
+        let before = totalBytes()
+        try? FileManager.default.removeItem(at: root)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        cache.removeAll()
+        revision &+= 1
+        return before
+    }
+
+    // MARK: - 内部
+
+    private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic"]
+
+    /// 歌手名当目录名：去掉分隔符、压掉空格，统一小写，保证同一歌手永远落到同一个目录
+    static func folderKey(_ artist: String) -> String {
+        let trimmed = artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty else { return "" }
+        let cleaned = trimmed
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "　", with: "")
+        return cleaned.isEmpty ? "" : cleaned
+    }
+
+    /// 大图压到长边 2200 以内，够全屏壁纸用，又不至于把沙盒撑大
+    private static func compressed(_ image: UIImage) -> Data? {
+        let maxSide: CGFloat = 2200
+        let longest = max(image.size.width, image.size.height)
+        var target = image
+        if longest > maxSide {
+            let scale = maxSide / longest
+            let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            target = renderer.image { _ in
+                image.draw(in: CGRect(origin: .zero, size: size))
+            }
+        }
+        return target.jpegData(compressionQuality: 0.9)
+    }
+}
