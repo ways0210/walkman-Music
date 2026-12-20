@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import Combine
 
 /// 已下载索引：按「歌名 + 歌手」判重（不区分平台），记录每首歌下过哪些音质。
 /// 索引文件放在下载目录里，查询时以磁盘真实文件为准——在下载管理里删掉之后会自动恢复正常。
@@ -110,26 +111,46 @@ final class DownloadedLibraryIndex: ObservableObject {
 
     static func primaryArtist(_ raw: String) -> String {
         var value = raw
-        for separator in ["/", "、", ","，", "&", " feat.", " feat ", " ft.", " ft ", " x ", "×"] {
-            if let range = value.range(of: separator, options: .caseInsensitive) {
+        for token in ["feat.", "Feat.", "FEAT.", "ft.", "Ft.", "FT."] {
+            if let range = value.range(of: token) {
                 value = String(value[value.startIndex..<range.lowerBound])
             }
         }
-        // QQ/网易云常见写法「周杰伦 (Jay Chou)」，括号内容不参与比对
+        let separators: Set<Character> = ["/", ",", "&", fullWidthComma, ideographicComma, multiplicationSign]
+        if let index = value.firstIndex(where: { separators.contains($0) }) {
+            value = String(value[value.startIndex..<index])
+        }
         return value
     }
 
+
     static func normalize(_ raw: String) -> String {
         var value = raw.lowercased()
-        for pair in [("(", ")"), ("（", "）"), ("[", "]"), ("【", "】")] {
-            while let open = value.firstIndex(of: Character(pair.0)),
-                  let close = value[open...].firstIndex(of: Character(pair.1)) {
+        let pairs: [(Character, Character)] = [
+            ("(", ")"),
+            (fullWidthOpenParen, fullWidthCloseParen),
+            ("[", "]"),
+            (lenticularOpen, lenticularClose)
+        ]
+        for pair in pairs {
+            while let open = value.firstIndex(of: pair.0),
+                  let close = value[open...].firstIndex(of: pair.1) {
                 value.removeSubrange(open...close)
             }
         }
-        let kept = value.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }
-        return String(String.UnicodeScalarView(kept))
+        var result = ""
+        result.unicodeScalars.append(contentsOf: value.unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        return result
     }
+
+    // 全角标点用码位构造，避免源码里出现容易读错的字符
+    private static let fullWidthComma: Character = "\u{FF0C}"
+    private static let ideographicComma: Character = "\u{3001}"
+    private static let multiplicationSign: Character = "\u{00D7}"
+    private static let fullWidthOpenParen: Character = "\u{FF08}"
+    private static let fullWidthCloseParen: Character = "\u{FF09}"
+    private static let lenticularOpen: Character = "\u{3010}"
+    private static let lenticularClose: Character = "\u{3011}"
 
     // MARK: - 持久化
 
