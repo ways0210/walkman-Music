@@ -74,6 +74,9 @@ struct LibraryView: View {
     @State private var showHistory = false
     @State private var showWebDAV = false
     @State private var showImportPlaylistSheet = false
+    @State private var showNeteaseCloud = false
+    @State private var showQQCloud = false
+    @State private var showKugouCloud = false
     /// 歌单页的两个大入口：网络歌单 / 本地歌单（点进去才展开）
     @State private var libraryFolder: LibraryFolder?
     @State private var showRecentPlayed = false
@@ -343,11 +346,6 @@ struct LibraryView: View {
             HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 4) {
                     libraryTitleButton
-                    if libraryFolder == .cloud {
-                        Text(librarySubtitle)
-                            .font(BeansFont.appFont(13))
-                            .foregroundStyle(Color.beansComment)
-                    }
                 }
                 Spacer()
                 HStack(spacing: 10) {
@@ -388,12 +386,6 @@ struct LibraryView: View {
                         showSyncedPlaylistSort = true
                     }
                 }
-            }
-            if libraryFolder == .cloud {
-                Text(librarySubtitle)
-                    .font(BeansFont.appFont(12, .medium))
-                    .foregroundStyle(Color.beansComment)
-                    .lineLimit(1)
             }
             Rectangle()
                 .fill(Color.beansLabel.opacity(0.10))
@@ -953,15 +945,84 @@ struct LibraryView: View {
 
     @ViewBuilder
     private var cloudFolderContent: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             GlassButton(title: "导入歌单", systemName: "doc.on.clipboard") {
                 showImportPlaylistSheet = true
             }
-            switch source {
-            case .netease: playlistsSection
-            case .qq: qqSection
-            case .kugou: kugouSection
-            case .qishui, .bilibili: EmptyView()
+            cloudGroup(
+                title: "网易云云端歌单",
+                count: auth.playlists.count,
+                expanded: $showNeteaseCloud,
+                visible: auth.isLoggedIn || !auth.playlists.isEmpty
+            ) {
+                playlistsSection
+            }
+            cloudGroup(
+                title: "QQ 云端歌单",
+                count: qqPlaylists.count,
+                expanded: $showQQCloud,
+                visible: qqAuth.isLoggedIn || !qqPlaylists.isEmpty
+            ) {
+                qqSection
+            }
+            cloudGroup(
+                title: "酷狗云端歌单",
+                count: kugouPlaylists.count,
+                expanded: $showKugouCloud,
+                visible: kugouAuth.isLoggedIn || !kugouPlaylists.isEmpty
+            ) {
+                kugouPlaylistsSection
+            }
+            if !auth.isLoggedIn, !qqAuth.isLoggedIn, !kugouAuth.isLoggedIn,
+               auth.playlists.isEmpty, qqPlaylists.isEmpty, kugouPlaylists.isEmpty {
+                EmptyStateView(icon: "music.note.list", text: "点上面的「导入歌单」贴链接，就能把网易云 / QQ / 酷狗的歌单搬过来")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func cloudGroup<Content: View>(
+        title: String,
+        count: Int,
+        expanded: Binding<Bool>,
+        visible: Bool,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        if visible {
+            VStack(spacing: 12) {
+                Button {
+                    BeansHaptics.tap()
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        expanded.wrappedValue.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(title)
+                            .font(BeansFont.appFont(16, .semibold))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("\(count) 个")
+                            .font(BeansFont.appFont(12))
+                            .foregroundStyle(Color.beansComment)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.beansComment)
+                            .rotationEffect(.degrees(expanded.wrappedValue ? 180 : 0))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background {
+                    BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+
+                if expanded.wrappedValue {
+                    content()
+                        .environment(\.beansHideSectionHeader, true)
+                }
             }
         }
     }

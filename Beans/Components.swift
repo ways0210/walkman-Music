@@ -1452,8 +1452,21 @@ struct GlassButton: View {
 
 // MARK: - 区块标题
 
+/// 云端歌单折叠分组里会复用自己的标题，用这个环境值把内层小标题藏掉
+private struct BeansHideSectionHeaderKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var beansHideSectionHeader: Bool {
+        get { self[BeansHideSectionHeaderKey.self] }
+        set { self[BeansHideSectionHeaderKey.self] = newValue }
+    }
+}
+
 struct SectionHeader: View {
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
+    @Environment(\.beansHideSectionHeader) private var hideSectionHeader
     let title: String
     var trailing: String?
     var titleColor: Color = Color.beansLabel
@@ -1465,6 +1478,14 @@ struct SectionHeader: View {
     }
 
     var body: some View {
+        if hideSectionHeader {
+            EmptyView()
+        } else {
+            content
+        }
+    }
+
+    private var content: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(LocalizedStringKey(title))
                 .font(BeansFont.appFont(isNativeClean ? 26 : 21, .bold))

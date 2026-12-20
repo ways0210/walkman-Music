@@ -1066,6 +1066,22 @@ struct DiscoverView: View {
                     }
 
                     neteaseRecommendationCard(
+                        title: "精选",
+                        subtitle: "歌单广场 · 精选推荐",
+                        icon: "square.grid.2x2.fill",
+                        coverURL: nil,
+                        gradient: [Color(red: 0.86, green: 0.28, blue: 0.30), Color(red: 0.96, green: 0.52, blue: 0.36)],
+                        loadingKey: nil,
+                        emphasized: true
+                    ) {
+                        BeansHaptics.tap()
+                        NotificationCenter.default.post(
+                            name: .beansSelectTabRequested,
+                            object: RootTab.playlists.rawValue
+                        )
+                    }
+
+                    neteaseRecommendationCard(
                         title: "私人漫游",
                         subtitle: "从喜欢的歌开始漫游",
                         icon: "wave.3.right.circle.fill",
@@ -1104,6 +1120,22 @@ struct DiscoverView: View {
                     ) {
                         BeansHaptics.tap()
                         openRoute(DiscoverRoute.dailySongs(dailySongs))
+                    }
+
+                    neteaseRecommendationCard(
+                        title: "精选",
+                        subtitle: "歌单广场 · 精选推荐",
+                        icon: "square.grid.2x2.fill",
+                        coverURL: nil,
+                        gradient: [Color(red: 0.86, green: 0.28, blue: 0.30), Color(red: 0.96, green: 0.52, blue: 0.36)],
+                        loadingKey: nil,
+                        emphasized: true
+                    ) {
+                        BeansHaptics.tap()
+                        NotificationCenter.default.post(
+                            name: .beansSelectTabRequested,
+                            object: RootTab.playlists.rawValue
+                        )
                     }
 
                     neteaseRecommendationCard(

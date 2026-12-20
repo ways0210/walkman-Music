@@ -649,6 +649,7 @@ struct ProfileView: View {
                 .beansAdaptiveContentWidth()
             }
             .beansScrollIndicatorsHidden()
+            .scrollBounceBehavior(.basedOnSize)
 
             if let themeRevealSnapshot {
                 BeansProfileThemeRevealOverlay(

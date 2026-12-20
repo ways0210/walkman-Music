@@ -19,7 +19,7 @@ enum BeansPlaylistImportError: LocalizedError {
         case .emptyInput:
             return "请输入歌单链接或歌单 JSON 文件内容"
         case .unsupportedLink:
-            return "支持网易云歌单、哔哩哔哩视频/收藏夹链接，或其他平台导出的 JSON"
+            return "支持网易云、QQ 音乐、酷狗的歌单链接，或其他平台导出的歌单 JSON"
         case .invalidFormat:
             return "无法识别歌单格式"
         case .noSongs:
@@ -42,6 +42,12 @@ enum BeansPlaylistImportService {
             if host == "b23.tv" || host.hasSuffix(".bilibili.com") || host == "bilibili.com" {
                 throw BeansPlaylistImportError.unsupportedLink
             }
+            if host.hasSuffix("y.qq.com") || host.hasSuffix("qq.com") {
+                return try await importQQPlaylist(from: resolved, original: url)
+            }
+            if host.hasSuffix("kugou.com") {
+                return try await importKugouPlaylist(from: resolved, original: url)
+            }
             return try await importNetEasePlaylist(from: url)
         }
 
@@ -51,6 +57,77 @@ enum BeansPlaylistImportService {
         }
 
         throw BeansPlaylistImportError.invalidFormat
+    }
+
+    // MARK: - QQ 音乐公开歌单（不需要登录）
+
+    private static func importQQPlaylist(from resolved: URL, original: URL) async throws -> BeansImportedPlaylist {
+        guard let id = qqPlaylistID(from: resolved) ?? qqPlaylistID(from: original) else {
+            throw BeansPlaylistImportError.unsupportedLink
+        }
+        let songs = (try? await QQMusicAPI.shared.playlistSongs(listID: id)) ?? []
+        guard !songs.isEmpty else { throw BeansPlaylistImportError.noSongs }
+
+        // 顺带取一下歌单名和封面（公开接口，无需登录）
+        var name = "QQ 歌单"
+        var cover = songs.first?.coverURL
+        let detail = "https://c.y.qq.com/qzone/fcg-bin/fcg_ucc_getcdinfo_byids_cp.fcg?type=1&json=1&utf8=1&onlysong=0&new_format=1&disstid=\(id)&loginUin=0&hostUin=0&format=json&inCharset=utf8&outCharset=utf-8&notice=0&platform=yqq.json&needNewCode=0"
+        if let url = URL(string: detail),
+           let json = try? await fetchJSONObject(url, referer: "https://y.qq.com/"),
+           let cdlist = json["cdlist"] as? [[String: Any]],
+           let first = cdlist.first {
+            if let title = firstString(first["dissname"])?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                name = title
+            }
+            if let logo = firstString(first["logo"]) {
+                let fixed = logo.replacingOccurrences(of: "http://", with: "https://")
+                cover = URL(string: fixed) ?? cover
+            }
+        }
+        return BeansImportedPlaylist(name: name, coverURL: cover, sourceName: "QQ 音乐", songs: songs)
+    }
+
+    private static func qqPlaylistID(from url: URL) -> Int? {
+        if let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems {
+            for item in items where item.name == "disstid" || item.name == "id" {
+                if let value = item.value, let id = Int(value), id > 0 { return id }
+            }
+        }
+        let parts = url.path.split(separator: "/").map(String.init)
+        if let index = parts.firstIndex(where: { $0 == "playlist" || $0 == "taoge" }),
+           parts.count > index + 1, let id = Int(parts[index + 1]), id > 0 {
+            return id
+        }
+        if let last = parts.last, let id = Int(last), id > 1000 { return id }
+        return nil
+    }
+
+    // MARK: - 酷狗公开歌单（不需要登录）
+
+    private static func importKugouPlaylist(from resolved: URL, original: URL) async throws -> BeansImportedPlaylist {
+        guard let id = kugouPlaylistID(from: resolved) ?? kugouPlaylistID(from: original) else {
+            throw BeansPlaylistImportError.unsupportedLink
+        }
+        let songs = (try? await KugouMusicAPI.shared.playlistSongs(listID: id)) ?? []
+        guard !songs.isEmpty else { throw BeansPlaylistImportError.noSongs }
+
+        var name = "酷狗歌单"
+        if let url = URL(string: "https://www.kugou.com/yy/special/single/\(id).html"),
+           let html = try? await fetchHTML(url),
+           let title = htmlTitle(html) {
+            name = title
+        }
+        return BeansImportedPlaylist(name: name, coverURL: songs.first?.coverURL, sourceName: "酷狗音乐", songs: songs)
+    }
+
+    private static func kugouPlaylistID(from url: URL) -> Int? {
+        if let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems {
+            for item in items where item.name == "specialid" || item.name == "id" {
+                if let value = item.value, let id = Int(value), id > 0 { return id }
+            }
+        }
+        let digits = url.path.split(separator: "/").compactMap { Int($0) }
+        return digits.first(where: { $0 > 1000 })
     }
 
     private static func importNetEasePlaylist(from url: URL) async throws -> BeansImportedPlaylist {
@@ -185,6 +262,49 @@ enum BeansPlaylistImportService {
         )
         let (_, response) = try await URLSession.shared.data(for: request)
         return response.url ?? url
+    }
+
+    private static func fetchJSONObject(_ url: URL, referer: String) async throws -> [String: Any] {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+            forHTTPHeaderField: "User-Agent"
+        )
+        request.setValue(referer, forHTTPHeaderField: "Referer")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw BeansPlaylistImportError.invalidFormat
+        }
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw BeansPlaylistImportError.invalidFormat
+        }
+        return object
+    }
+
+    private static func fetchHTML(_ url: URL) async throws -> String {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        request.setValue(
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15",
+            forHTTPHeaderField: "User-Agent"
+        )
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return String(data: data, encoding: .utf8) ?? ""
+    }
+
+    /// 从网页 <title> 里抠出歌单名，顺手去掉站点后缀
+    private static func htmlTitle(_ html: String) -> String? {
+        guard let start = html.range(of: "<title>"),
+              let end = html.range(of: "</title>", range: start.upperBound..<html.endIndex) else { return nil }
+        var title = String(html[start.upperBound..<end.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in [" - 酷狗音乐", "- 酷狗音乐", "_酷狗音乐", " - 酷狗", "-酷狗音乐"] {
+            if title.hasSuffix(suffix) {
+                title = String(title.dropLast(suffix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return title.isEmpty ? nil : title
     }
 
     private static func fetchJSONObject(_ url: URL) async throws -> [String: Any] {

@@ -59,7 +59,12 @@ enum RootTab: String, CaseIterable, Identifiable {
         }
     }
 
-    static let bottomTabs: [RootTab] = [.discover, .playlists, .library, .profile, .search]
+    static let bottomTabs: [RootTab] = [.discover, .library, .profile, .search]
+}
+
+extension Notification.Name {
+    /// 主页卡片里点「精选」时，让底部切换到精选页
+    static let beansSelectTabRequested = Notification.Name("beansSelectTabRequested")
 }
 
 enum BeansHeaderAccessoryMode: String, CaseIterable, Identifiable {
@@ -406,6 +411,12 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: BeansTabVisibility.didChangeNotification)) { _ in
             tabVisibility = BeansTabVisibility.load()
             normalizeTabSelection()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .beansSelectTabRequested)) { note in
+            guard let raw = note.object as? String, let tab = RootTab(rawValue: raw) else { return }
+            withAnimation(.easeInOut(duration: 0.22)) {
+                selection = tab
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .beansSearchBackRequested)) { _ in
             withAnimation(.easeInOut(duration: 0.22)) {
