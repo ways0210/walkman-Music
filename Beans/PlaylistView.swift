@@ -22,6 +22,7 @@ struct PlaylistView: View {
     @State private var sortMode: PlaylistSortMode = .original
     @State private var showBatchDownload = false
     @State private var showPlaylistDescription = false
+    @State private var currentSongOnScreen = true
     @AppStorage(BeansImmersiveDetailHeader.enabledKey) private var immersiveDetail = true
     @AppStorage("beans.homeHeaderHideSort") private var hideSortButton = false
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
@@ -93,28 +94,53 @@ struct PlaylistView: View {
                         Task { await load(force: true) }
                     }
                 } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            header
-                            ForEach(Array(displayedTracks.enumerated()), id: \.element.identityKey) { index, song in
-                                SongCell(
-                                    song: song,
-                                    showCover: true,
-                                    suppressNativeCleanRowGlass: true,
-                                    coverSize: 46,
-                                    fixedRowHeight: 64,
-                                    playbackContext: orderedTracks,
-                                    playbackIndex: playbackIndex(for: song)
-                                ) {
-                                    player.play(songs: orderedTracks, startAt: playbackIndex(for: song))
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                header
+                                ForEach(Array(displayedTracks.enumerated()), id: \.element.identityKey) { index, song in
+                                    SongCell(
+                                        song: song,
+                                        showCover: true,
+                                        suppressNativeCleanRowGlass: true,
+                                        coverSize: 46,
+                                        fixedRowHeight: 64,
+                                        playbackContext: orderedTracks,
+                                        playbackIndex: playbackIndex(for: song)
+                                    ) {
+                                        player.play(songs: orderedTracks, startAt: playbackIndex(for: song))
+                                    }
+                                    .padding(.horizontal, 22)
+                                    .id(song.identityKey)
+                                    .background(
+                                        Group {
+                                            if player.currentSong?.identityKey == song.identityKey {
+                                                Color.clear
+                                                    .onAppear { currentSongOnScreen = true }
+                                                    .onDisappear { currentSongOnScreen = false }
+                                            }
+                                        }
+                                    )
                                 }
-                                .padding(.horizontal, 22)
                             }
+                            .padding(.top, 12)
+                            .padding(.bottom, 118)
                         }
-                        .padding(.top, 12)
-                        .padding(.bottom, 118)
+                        .beansScrollIndicatorsHidden()
+                        .overlay(alignment: .bottomTrailing) {
+                            SongLocatorButton(
+                                shows: player.currentSong != nil && !currentSongOnScreen
+                            ) {
+                                guard let key = player.currentSong?.identityKey,
+                                      displayedTracks.contains(where: { $0.identityKey == key }) else { return }
+                                withAnimation(.easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(key, anchor: .center)
+                                }
+                            }
+                            .padding(.trailing, 20)
+                            .padding(.bottom, 130)
+                        }
                     }
-                    .beansScrollIndicatorsHidden()
                 }
             }
             }

@@ -3,6 +3,7 @@ import SwiftUI
 struct HistoryView: View {
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
+    @State private var currentSongOnScreen = true
 
     var body: some View {
         BeansNavigationStack {
@@ -11,18 +12,43 @@ struct HistoryView: View {
                 if player.history.isEmpty {
                     EmptyStateView(icon: "clock.arrow.circlepath", text: "暂无播放历史")
                 } else {
-                    List {
-                        ForEach(Array(player.history.enumerated()), id: \.element.identityKey) { index, song in
-                            SongCell(song: song) { open(song, index: index) }
-                            .listRowBackground(Color.clear)
-                            .listRowSeparator(.hidden)
+                    ScrollViewReader { proxy in
+                        List {
+                            ForEach(Array(player.history.enumerated()), id: \.element.identityKey) { index, song in
+                                SongCell(song: song) { open(song, index: index) }
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                                    .id(song.identityKey)
+                                    .background(
+                                        Group {
+                                            if player.currentSong?.identityKey == song.identityKey {
+                                                Color.clear
+                                                    .onAppear { currentSongOnScreen = true }
+                                                    .onDisappear { currentSongOnScreen = false }
+                                            }
+                                        }
+                                    )
+                            }
+                            .onDelete { offsets in
+                                player.removeHistory(at: offsets)
+                            }
                         }
-                        .onDelete { offsets in
-                            player.removeHistory(at: offsets)
+                        .beansScrollContentBackgroundHidden()
+                        .listStyle(.plain)
+                        .overlay(alignment: .bottomTrailing) {
+                            SongLocatorButton(
+                                shows: player.currentSong != nil && !currentSongOnScreen
+                            ) {
+                                guard let key = player.currentSong?.identityKey,
+                                      player.history.contains(where: { $0.identityKey == key }) else { return }
+                                withAnimation(.easeInOut(duration: 0.28)) {
+                                    proxy.scrollTo(key, anchor: .center)
+                                }
+                            }
+                            .padding(.trailing, 18)
+                            .padding(.bottom, 110)
                         }
                     }
-                    .beansScrollContentBackgroundHidden()
-                    .listStyle(.plain)
                 }
             }
             .navigationTitle("最近播放")
