@@ -109,7 +109,7 @@ final class CrashReporter {
         let device = UIDevice.current.model
         let os = UIDevice.current.systemName + " " + UIDevice.current.systemVersion
         let content = """
-        Beans Music 崩溃日志
+        随身听 崩溃日志
         时间：\(stamp)
         版本：\(version) (build \(build))
         设备：\(device)
@@ -146,7 +146,7 @@ final class CrashReporter {
               let root = object as? [String: Any] else { return nil }
 
         var lines = [
-            "Beans Music 系统诊断摘要",
+            "随身听 系统诊断摘要",
             "时间：\(contextTimestamp.string(from: Date()))"
         ]
         appendDiagnosticFields(from: root, to: &lines)

@@ -77,6 +77,8 @@ struct LibraryView: View {
     /// 歌单页的两个大入口：网络歌单 / 本地歌单（点进去才展开）
     @State private var libraryFolder: LibraryFolder?
     @State private var showRecentPlayed = false
+    @State private var showFollowedArtists = false
+    @StateObject private var followedStore = FollowedArtistStore.shared
     @State private var showLibraryPlatformMenu = false
     @State private var showProfile = false
     @State private var showSectionSort = false
@@ -206,6 +208,7 @@ struct LibraryView: View {
                             }
                         }
                     } else {
+                        libraryStatsCard
                         libraryFolderCards
                     }
                 }
@@ -243,6 +246,10 @@ struct LibraryView: View {
             guard platformPrefs.isEnabled(SearchProvider.kugou) else { return }
             guard source == .kugou else { return }
             Task { await loadKugouPlaylists(force: true) }
+        }
+        .sheet(isPresented: $showFollowedArtists) {
+            FollowedArtistsSheet()
+                .environmentObject(theme)
         }
         .sheet(isPresented: $showHistory) {
             HistoryView()
@@ -737,6 +744,79 @@ struct LibraryView: View {
     enum LibraryFolder {
         case cloud
         case local
+    }
+
+    /// 歌单页顶部：听歌时长 + 关注的歌手（原来在设置页底部）
+    private var libraryStatsCard: some View {
+        HStack(spacing: 0) {
+            libraryStat(
+                title: "听歌时长",
+                value: player.formattedListeningDuration,
+                icon: "clock"
+            )
+
+            Rectangle()
+                .fill(Color.beansLabel.opacity(0.10))
+                .frame(width: 1, height: 30)
+                .padding(.horizontal, 12)
+
+            Button {
+                BeansHaptics.tap()
+                showFollowedArtists = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.2.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("关注歌手")
+                            .font(BeansFont.appFont(11, .medium))
+                            .foregroundStyle(Color.beansSecondary)
+                        HStack(spacing: 3) {
+                            Text(followedStore.artists.isEmpty ? "—" : "\(followedStore.artists.count) 位")
+                                .font(BeansFont.appFont(15, .semibold))
+                                .foregroundStyle(Color.beansLabel)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.78)
+                            if !followedStore.artists.isEmpty {
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(Color.beansComment)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 4)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(GlassPressButtonStyle(scale: 0.97))
+        }
+        .padding(16)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .beansCardShadow(radius: 8, y: 3)
+    }
+
+    private func libraryStat(title: String, value: String, icon: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.beansAmber)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(BeansFont.appFont(11, .medium))
+                    .foregroundStyle(Color.beansSecondary)
+                Text(value)
+                    .font(BeansFont.appFont(15, .semibold))
+                    .foregroundStyle(Color.beansLabel)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.78)
+            }
+            Spacer(minLength: 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var libraryFolderCards: some View {

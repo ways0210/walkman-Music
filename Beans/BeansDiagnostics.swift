@@ -88,7 +88,7 @@ final class BeansDiagnostics: ObservableObject {
         let crashText = Self.crashFiles(in: directory).prefix(6).compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n\n")
         let exportReason = "导出"
         let emptyCrashText = "暂无"
-        let content = "Beans Music 全局诊断日志\n\(diagnosticContext(reason: exportReason))\n\n最近结构化日志：\n\(BeansLogger.shared.fullText)\n\n最近崩溃与系统诊断：\n\(crashText.isEmpty ? emptyCrashText : crashText)\n"
+        let content = "随身听 全局诊断日志\n\(diagnosticContext(reason: exportReason))\n\n最近结构化日志：\n\(BeansLogger.shared.fullText)\n\n最近崩溃与系统诊断：\n\(crashText.isEmpty ? emptyCrashText : crashText)\n"
         try? content.write(to: file, atomically: true, encoding: .utf8)
         return file
     }

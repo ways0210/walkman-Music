@@ -12,7 +12,7 @@ enum WebDAVBackup {
             if let data = value as? Data, data.count > 2 * 1024 * 1024 { continue }
             settings[key] = jsonValue(value)
         }
-        settings["beans.backup.meta"] = ["app": "Beans Music", "format": "beans-webdav-v1",
+        settings["beans.backup.meta"] = ["app": "随身听", "format": "beans-webdav-v1",
                                        "created": ISO8601DateFormatter().string(from: Date()),
                                        "includedAccounts": includeAccounts, "includedWallpapers": includeWallpapers]
         guard JSONSerialization.isValidJSONObject(settings) else { throw WebDAVError.invalidBackup }
@@ -24,7 +24,7 @@ enum WebDAVBackup {
     static func validated(_ data: Data) throws -> [String: Any] {
         guard data.count <= maximumSize,
               let settings = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let metadata = settings["beans.backup.meta"] as? [String: Any], metadata["app"] as? String == "Beans Music" else { throw WebDAVError.invalidBackup }
+              let metadata = settings["beans.backup.meta"] as? [String: Any], metadata["app"] as? String == "随身听" else { throw WebDAVError.invalidBackup }
         if let format = metadata["format"] as? String, format != "beans-webdav-v1" { throw WebDAVError.invalidBackup }
         var result: [String: Any] = [:]
         for (key, value) in settings where allowed(key, accounts: true, wallpapers: true) {

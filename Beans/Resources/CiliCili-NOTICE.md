@@ -1,4 +1,4 @@
-# CiliCili in Beans Music
+# CiliCili in 随身听
 
 Copyright: Rone89 and the CiliCili contributors.
 Upstream: https://github.com/Rone89/cilicili
@@ -18,7 +18,7 @@ recommendations, search, dynamic feed, live and uploader implementations
 come from the copied source, not screenshot-derived recreations.
 
 Corresponding source:
-https://github.com/XIaodou0416/Beans-Music/tree/codex/build-bilibili-detail-20260924
+https://github.com/XIaodou0416/Sushenting/tree/codex/build-bilibili-detail-20260924
 Each Actions run identifies the exact commit and includes a matching
 Beans-CiliCili-source artifact with all source, licenses and build files.
 Build instructions: Modules/CiliCili/PORTING.md.

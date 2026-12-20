@@ -228,7 +228,7 @@ struct ProfileView: View {
 
     private var appVersionText: String {
         let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2"
-        return "Beans Music · \(ver)"
+        return "随身听 · \(ver)"
     }
 
     /// 登录状态的合并提示（展示各平台真实昵称）
@@ -632,7 +632,6 @@ struct ProfileView: View {
                     profileEntryCard(for: .backup) { focusedSettingsGroup = .backup }
                     sourceManagerCard
                     downloadManagerCard
-                    profileStatsCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
                         developerToolsCard
@@ -1625,7 +1624,7 @@ struct ProfileView: View {
         do {
             var request = URLRequest(url: url)
             request.timeoutInterval = 8
-            request.setValue("Beans-Music/\(UpdateChecker.currentVersion)", forHTTPHeaderField: "User-Agent")
+            request.setValue("Sushenting/\(UpdateChecker.currentVersion)", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
             let payload = try JSONDecoder().decode(RemoteSponsorPayload.self, from: data)
@@ -2617,7 +2616,7 @@ struct SettingsView: View {
             isPresented: $showExportBackup,
             document: backupDoc,
             contentType: .json,
-            defaultFilename: "Beans设置备份-\(Self.backupDateString())"
+            defaultFilename: "随身听设置备份-\(Self.backupDateString())"
         ) { result in
             switch result {
             case .success:
@@ -4619,7 +4618,7 @@ struct SettingsView: View {
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         payload["beans.backup.meta"] = [
-            "app": "Beans Music",
+            "app": "随身听",
             "created": ISO8601DateFormatter().string(from: Date()),
             "version": version,
             "includedAccounts": includeAccounts,
@@ -5873,17 +5872,35 @@ struct BackupDocumentPicker: UIViewControllerRepresentable {
 private struct FocusedSettingsSheet: View {
     let group: SettingsGroupFocus
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var theme: ThemeStore
 
     var body: some View {
-        NavigationStack {
-            SettingsView(focus: group)
-                .navigationTitle(group.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") { dismiss() }
-                    }
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: group.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(group.tint)
+                Text(group.title)
+                    .font(BeansFont.appFont(16, .semibold))
+                    .foregroundStyle(Color.beansLabel)
+                Spacer(minLength: 8)
+                Button {
+                    BeansHaptics.tap()
+                    dismiss()
+                } label: {
+                    Text("关闭")
+                        .font(BeansFont.appFont(14, .medium))
+                        .foregroundStyle(Color.beansAmber)
                 }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            SettingsView(focus: group)
         }
+        .background(Color.beansBackground.ignoresSafeArea())
+        .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
     }
 }

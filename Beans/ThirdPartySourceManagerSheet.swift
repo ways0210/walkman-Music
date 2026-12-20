@@ -364,6 +364,14 @@ struct ThirdPartySourceManagerSheet: View {
                             isUpdating: updateCenter.updatingIDs.contains(source.id),
                             updateStatus: updateCenter.message(for: source.id)
                         )
+                        .draggable(source.id) {
+                            Text(source.name)
+                                .font(BeansFont.appFont(13, .semibold))
+                                .foregroundStyle(Color.beansLabel)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 9)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
                         .dropDestination(for: String.self) { items, _ in
                             guard let movedID = items.first else { return false }
                             store.moveSource(id: movedID, before: source.id)
@@ -606,22 +614,6 @@ private struct SourceRow: View {
                 .buttonStyle(.plain)
                 .disabled(isChecking)
                 .accessibilityLabel(beansLocalized("检测音源状态", "Check source status"))
-
-                // 按住这里上下拖，直接换顺序
-                Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.beansComment.opacity(0.75))
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-                    .draggable(source.id) {
-                        Text(source.name)
-                            .font(BeansFont.appFont(13, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 9)
-                            .background(.ultraThinMaterial, in: Capsule())
-                    }
-                    .accessibilityLabel("按住拖动排序")
 
                 Spacer()
 

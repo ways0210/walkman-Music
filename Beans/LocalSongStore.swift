@@ -285,6 +285,17 @@ final class LocalSongStore: ObservableObject {
         return candidate
     }
 
+    // MARK: - 重命名
+
+    /// 只改本地歌单里显示的歌名，不动文件本身。
+    func rename(_ item: LocalSongItem, to newTitle: String) {
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title != item.title,
+              let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        items[index].title = title
+        save()
+    }
+
     // MARK: - 删除
 
     func delete(_ item: LocalSongItem) {

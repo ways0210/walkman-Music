@@ -56,7 +56,7 @@ final class BeansLogger: ObservableObject {
     }()
 
     private init() {
-        log("Beans Music 启动（版本 \(Self.appVersion)）", level: .info)
+        log("随身听 启动（版本 \(Self.appVersion)）", level: .info)
     }
 
     static var appVersion: String {

@@ -26,7 +26,7 @@ targets:
       - Beans/Resources/ikun-music-source.js
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.beans.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushenting.music
         DEAD_CODE_STRIPPING: YES
         DEPLOYMENT_POSTPROCESSING: YES
         STRIP_INSTALLED_PRODUCT: YES
@@ -84,7 +84,7 @@ targets:
       - BeansLiveActivityShared
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.beans.app.liveactivity
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushenting.music.liveactivity
         MARKETING_VERSION: "2.0.3"
         CURRENT_PROJECT_VERSION: "2"
         SKIP_INSTALL: YES

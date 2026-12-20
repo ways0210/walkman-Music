@@ -206,7 +206,9 @@ final class UnblockSourceStore: ObservableObject {
               let to = sources.firstIndex(where: { $0.id == targetID }) else { return }
         var list = sources
         let item = list.remove(at: from)
-        let insertAt = from < to ? to - 1 : to
+        guard let targetIndex = list.firstIndex(where: { $0.id == targetID }) else { return }
+        // 往下拖：落到目标行后面；往上拖：落到目标行前面。
+        let insertAt = from < to ? targetIndex + 1 : targetIndex
         list.insert(item, at: max(0, min(insertAt, list.count)))
         sources = list
     }

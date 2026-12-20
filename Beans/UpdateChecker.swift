@@ -56,7 +56,7 @@ struct UpdateChecker {
             return serverInfo
         }
         var request = URLRequest(url: latestAPI)
-        request.setValue("Beans-Music/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sushenting/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -97,7 +97,7 @@ struct UpdateChecker {
         var request = URLRequest(url: serverUpdateAPI)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Beans-Music/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sushenting/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
@@ -113,7 +113,7 @@ struct UpdateChecker {
         var request = URLRequest(url: serverHistoryAPI)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Beans-Music/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sushenting/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             throw URLError(.badServerResponse)
@@ -131,7 +131,7 @@ struct UpdateChecker {
         var request = URLRequest(url: releasesAPI)
         request.timeoutInterval = 8
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("Beans-Music/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue("Sushenting/\(currentVersion)", forHTTPHeaderField: "User-Agent")
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -162,7 +162,7 @@ struct UpdateChecker {
         let assetURL = payload.ipaURL.flatMap(URL.init(string:))
         return ReleaseInfo(
             version: payload.version,
-            name: payload.title.isEmpty ? "Beans Music \(payload.version)" : payload.title,
+            name: payload.title.isEmpty ? "随身听 \(payload.version)" : payload.title,
             body: payload.notes.joined(separator: "\n"),
             htmlURL: assetURL ?? releasePageURL,
             assetURL: assetURL,

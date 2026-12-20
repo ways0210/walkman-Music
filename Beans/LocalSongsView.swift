@@ -23,6 +23,10 @@ struct LocalSongsView: View {
     @State private var selected: Set<UUID> = []
     @State private var deleteTarget: LocalSongItem?
     @State private var showDeleteAllConfirm = false
+    @State private var renameTarget: LocalSongItem?
+    @State private var renameText = ""
+    @State private var infoTarget: LocalSongItem?
+    @ObservedObject private var metaStore = LocalSongMetaStore.shared
 
     private var sort: LocalSongSort { LocalSongSort(rawValue: sortRaw) ?? .importedAt }
     private var songs: [LocalSongItem] { store.sorted(sort) }
@@ -163,6 +167,27 @@ struct LocalSongsView: View {
             } message: {
                 Text("删除后这些文件就不再占空间了，下载管理里的文件不受影响。")
             }
+            .alert("重命名", isPresented: Binding(
+                get: { renameTarget != nil },
+                set: { if !$0 { renameTarget = nil } }
+            )) {
+                TextField("歌曲名", text: $renameText)
+                Button("保存") { commitRename() }
+                Button("取消", role: .cancel) { renameTarget = nil }
+            } message: {
+                Text("只改本机歌单里显示的名字，文件本身不动。")
+            }
+            .sheet(item: $infoTarget) { item in
+                LocalSongInfoSheet(
+                    item: item,
+                    fileURL: store.fileURL(for: item),
+                    sizeText: fileSizeText(item),
+                    coverURL: ArtistPortraitStore.shared.cachedURL(name: item.displayArtist, source: .netease)
+                        ?? metaStore.cachedCover(forPath: store.fileURL(for: item).path),
+                    durationText: timeText(item.duration)
+                )
+                .environmentObject(theme)
+            }
         }
     }
 
@@ -241,10 +266,7 @@ struct LocalSongsView: View {
                 }
             } label: {
                 HStack(spacing: 12) {
-                    Image(systemName: isPlaying && player.isPlaying ? "waveform" : "music.note")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isPlaying ? Color.beansAmber : Color.secondary)
-                        .frame(width: 24)
+                    rowArtwork(item, isPlaying: isPlaying)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(item.title)
                             .font(BeansFont.appFont(15, .medium))
@@ -268,6 +290,16 @@ struct LocalSongsView: View {
                     } label: {
                         Label("播放", systemImage: "play.fill")
                     }
+                    Button {
+                        beginRename(item)
+                    } label: {
+                        Label("重命名", systemImage: "pencil")
+                    }
+                    Button {
+                        infoTarget = item
+                    } label: {
+                        Label("歌曲信息", systemImage: "info.circle")
+                    }
                     Button(role: .destructive) {
                         deleteTarget = item
                     } label: {
@@ -283,12 +315,68 @@ struct LocalSongsView: View {
             }
         }
         .contextMenu {
+            Button {
+                beginRename(item)
+            } label: {
+                Label("重命名", systemImage: "pencil")
+            }
+            Button {
+                infoTarget = item
+            } label: {
+                Label("歌曲信息", systemImage: "info.circle")
+            }
             Button(role: .destructive) {
                 deleteTarget = item
             } label: {
                 Label("从本地歌曲删除", systemImage: "trash")
             }
         }
+    }
+
+    /// 左侧图标：有歌手头像用头像，没有就用户专辑封面，都没有才是音符
+    @ViewBuilder
+    private func rowArtwork(_ item: LocalSongItem, isPlaying: Bool) -> some View {
+        let _ = metaStore.revision
+        let path = store.fileURL(for: item).path
+        let avatar = ArtistPortraitStore.shared.cachedURL(name: item.displayArtist, source: .netease)
+        let cover = metaStore.cachedCover(forPath: path)
+        if let url = avatar ?? cover {
+            CoverImage(url: url, size: 42, cornerRadius: 9)
+                .overlay {
+                    if isPlaying && player.isPlaying {
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .strokeBorder(Color.beansAmber, lineWidth: 1.4)
+                    }
+                }
+        } else {
+            Image(systemName: isPlaying && player.isPlaying ? "waveform" : "music.note")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isPlaying ? Color.beansAmber : Color.secondary)
+                .frame(width: 42, height: 42)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(Color.beansGlassFill)
+                )
+        }
+    }
+
+    private func beginRename(_ item: LocalSongItem) {
+        renameText = item.title
+        renameTarget = item
+    }
+
+    private func commitRename() {
+        guard let target = renameTarget else { return }
+        store.rename(target, to: renameText)
+        renameTarget = nil
+        BeansHaptics.tap()
+    }
+
+    private func fileSizeText(_ item: LocalSongItem) -> String {
+        let path = store.fileURL(for: item).path
+        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+        let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     private var selectionBar: some View {
@@ -578,5 +666,139 @@ struct DownloadedSongsPicker: View {
         files = contents
             .filter { Self.audioExtensions.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+}
+// MARK: - 本地歌曲信息页
+
+/// 长按本地歌曲 →「歌曲信息」：封面 + 歌曲信息 + 音源信息（对齐网盘歌曲信息页的样子）
+struct LocalSongInfoSheet: View {
+    let item: LocalSongItem
+    let fileURL: URL
+    let sizeText: String
+    let coverURL: URL?
+    let durationText: String
+
+    @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var theme: ThemeStore
+
+    private var formatText: String {
+        let ext = fileURL.pathExtension.lowercased()
+        return ext.isEmpty ? "未知" : ext
+    }
+
+    private var bitrateText: String {
+        guard item.duration > 1 else { return "—" }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
+        let bytes = (attrs?[.size] as? NSNumber)?.doubleValue ?? 0
+        guard bytes > 0 else { return "—" }
+        let kbps = Int((bytes * 8 / item.duration / 1000).rounded())
+        return "\(kbps)Kbps"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("歌曲信息")
+                    .font(BeansFont.appFont(16, .semibold))
+                    .foregroundStyle(Color.beansLabel)
+                Spacer()
+                Button {
+                    BeansHaptics.tap()
+                    dismiss()
+                } label: {
+                    Text("关闭")
+                        .font(BeansFont.appFont(14, .medium))
+                        .foregroundStyle(Color.beansAmber)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        Spacer()
+                        CoverImage(url: coverURL, size: 168, cornerRadius: 14)
+                        Spacer()
+                    }
+                    .padding(.top, 4)
+
+                    infoCard {
+                        infoRow("歌曲", item.title, showChevron: false)
+                        catalogLine
+                        infoRow("歌手", item.displayArtist, showChevron: false)
+                        catalogLine
+                        infoRow("专辑", item.album.isEmpty ? "未知专辑" : item.album, showChevron: false)
+                        catalogLine
+                        infoRow("时长", durationText, showChevron: false)
+                    }
+
+                    infoCard {
+                        HStack {
+                            Text("音源信息")
+                                .font(BeansFont.appFont(15, .semibold))
+                                .foregroundStyle(Color.beansLabel)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 4)
+                        catalogLine
+                        infoRow("格式", formatText, showChevron: false)
+                        catalogLine
+                        infoRow("比特率", bitrateText, showChevron: false)
+                        catalogLine
+                        infoRow("时长", durationText, showChevron: false)
+                        catalogLine
+                        infoRow("大小", sizeText, showChevron: false)
+                        catalogLine
+                        infoRow("文件名", fileURL.lastPathComponent, showChevron: false)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 40)
+            }
+            .beansScrollIndicatorsHidden()
+        }
+        .background(Color.beansBackground.ignoresSafeArea())
+    }
+
+    private var catalogLine: some View {
+        Rectangle()
+            .fill(Color.beansLabel.opacity(0.08))
+            .frame(height: 1)
+            .padding(.horizontal, 4)
+    }
+
+    private func infoCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            content()
+        }
+        .padding(16)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .beansCardShadow(radius: 8, y: 3)
+    }
+
+    private func infoRow(_ title: String, _ value: String, showChevron: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text("\(title)：")
+                .font(BeansFont.appFont(14))
+                .foregroundStyle(Color.beansSecondary)
+            Text(value)
+                .font(BeansFont.appFont(14, .medium))
+                .foregroundStyle(Color.beansLabel)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            if showChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 4)
     }
 }
