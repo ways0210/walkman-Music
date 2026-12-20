@@ -321,6 +321,31 @@ struct RootView: View {
         )
     }
 
+    @ViewBuilder
+    private var playlistSquareCover: some View {
+            ZStack(alignment: .topTrailing) {
+                PlaylistSquareView()
+                    .environmentObject(theme)
+                    .environmentObject(auth)
+                    .environmentObject(player)
+                Button {
+                    showPlaylistSquareSheet = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                        .frame(width: 38, height: 38)
+                        .background {
+                            BeansGlass(shape: Circle())
+                        }
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 8)
+                .padding(.trailing, 18)
+            }
+    }
+
     var body: some View {
         let _ = theme.accent
         GeometryReader { proxy in
@@ -456,29 +481,7 @@ struct RootView: View {
                 .environmentObject(auth)
                 .environmentObject(theme)
         }
-        .fullScreenCover(isPresented: $showPlaylistSquareSheet) {
-            ZStack(alignment: .topTrailing) {
-                PlaylistSquareView()
-                    .environmentObject(theme)
-                    .environmentObject(auth)
-                    .environmentObject(player)
-                Button {
-                    showPlaylistSquareSheet = false
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                        .frame(width: 38, height: 38)
-                        .background {
-                            BeansGlass(shape: Circle())
-                        }
-                        .clipShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 8)
-                .padding(.trailing, 18)
-            }
-        }
+        .fullScreenCover(isPresented: $showPlaylistSquareSheet) { playlistSquareCover }
         .sheet(isPresented: $showSidebarQueue) {
             QueueView(player: player)
                 .environmentObject(player)
