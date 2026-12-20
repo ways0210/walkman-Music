@@ -347,54 +347,61 @@ struct RootView: View {
     }
 
     var body: some View {
-        let _ = theme.accent
+        rootSheets
+    }
+
+    private var rootBase: some View {
         GeometryReader { proxy in
-            let isPadLandscape = BeansWindowLayoutPolicy.usesSidebar(
-                isPad: usesPadSidebar, window: unoccludedWindowSize, proposed: proxy.size
-            )
+        let isPadLandscape = BeansWindowLayoutPolicy.usesSidebar(
+            isPad: usesPadSidebar, window: unoccludedWindowSize, proposed: proxy.size
+        )
 
-            ZStack {
-                if isPadLandscape {
-                    iPadSidebarRoot
-                } else {
-                    phoneTabSurface
-                }
-
-                if let themeRevealSnapshot {
-                    BeansThemeRevealOverlay(
-                        snapshot: themeRevealSnapshot,
-                        origin: themeRevealOrigin,
-                        progress: themeRevealProgress
-                    )
-                }
+        ZStack {
+            if isPadLandscape {
+                iPadSidebarRoot
+            } else {
+                phoneTabSurface
             }
-            .animation(
-                rootLayoutSettled
-                    ? .spring(response: 0.42, dampingFraction: 0.86, blendDuration: 0.08)
-                    : nil,
-                value: isPadLandscape
-            )
-        }
-        .background {
-            BeansWindowSizeProbe { size in
-                if unoccludedWindowSize != size { unoccludedWindowSize = size }
+
+            if let themeRevealSnapshot {
+                BeansThemeRevealOverlay(
+                    snapshot: themeRevealSnapshot,
+                    origin: themeRevealOrigin,
+                    progress: themeRevealProgress
+                )
             }
         }
-        .background {
-            TabBarAppearanceConfigurator(
-                hidesSystemTabBarOnLegacy: !usesSystemFloatingTabBar,
-                onHomeLongPress: { showHomePlatformMenu = true }
-            )
+        .animation(
+            rootLayoutSettled
+                ? .spring(response: 0.42, dampingFraction: 0.86, blendDuration: 0.08)
+                : nil,
+            value: isPadLandscape
+        )
+    }
+    .background {
+        BeansWindowSizeProbe { size in
+            if unoccludedWindowSize != size { unoccludedWindowSize = size }
         }
-        .background {
-            HighRefreshConfigurator()
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-        }
-        .preferredColorScheme(themeMode.colorScheme)
+    }
+    .background {
+        TabBarAppearanceConfigurator(
+            hidesSystemTabBarOnLegacy: !usesSystemFloatingTabBar,
+            onHomeLongPress: { showHomePlatformMenu = true }
+        )
+    }
+    .background {
+        HighRefreshConfigurator()
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+    }
+    .preferredColorScheme(themeMode.colorScheme)
         .confirmationDialog("主页平台", isPresented: $showHomePlatformMenu, titleVisibility: .visible) {
             platformSelectionMenu
         }
+    }
+
+    private var rootInteractive: some View {
+        rootBase
         .fullScreenCover(isPresented: $showPlayer) {
             if #available(iOS 18.0, *) {
                 playerPresentation
@@ -466,6 +473,10 @@ struct RootView: View {
             let request = notification.object as? BeansThemeToggleRequest
             beginThemeReveal(from: request?.location)
         }
+    }
+
+    private var rootSheets: some View {
+        rootInteractive
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewSheet()
         }
@@ -555,6 +566,7 @@ struct RootView: View {
             }
         }
     }
+
 
     private var remoteAnnouncementColor: Color {
         Color(hex: remoteAnnouncementTextColor) ?? Color.beansLabel
