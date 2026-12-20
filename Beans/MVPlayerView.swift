@@ -117,8 +117,10 @@ struct MVPlayerScreen: View {
             if model.showControls { model.scheduleHide() }
         }
         .simultaneousGesture(playerDragGesture)
-        .onLongPressGesture(minimumDuration: 0.4, maximumDistance: 18, pressing: { pressing in
+        .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 6, pressing: { pressing in
             guard isLandscape else { return }
+            // 已经进入滑动状态就不认长按，避免滑亮度/音量时误触倍速
+            if pressing && dragMode != .none { return }
             model.setTurbo(pressing)
             if pressing {
                 hud = .speed
@@ -241,6 +243,11 @@ struct MVPlayerScreen: View {
 
                 if dragMode == .none {
                     hudTask?.cancel()
+                    // 一旦开始滑动，立刻退出长按倍速
+                    if model.isTurbo {
+                        model.setTurbo(false)
+                        hud = nil
+                    }
                     if abs(value.translation.width) > abs(value.translation.height) {
                         dragMode = .seek
                         dragStartProgress = model.progress
