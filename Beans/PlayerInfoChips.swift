@@ -114,7 +114,7 @@ struct PlayerInfoChips: View {
                 .background(.ultraThinMaterial, in: Capsule())
             }
 
-            if showsArtistChip, beansFirstArtistName(player.currentSong?.artists) != nil {
+            if showsArtistChip, beansArtistName(for: player.currentSong) != nil {
                 Button {
                     BeansHaptics.tap()
                     showArtistHome = true
@@ -135,7 +135,7 @@ struct PlayerInfoChips: View {
             }
         }
         .sheet(isPresented: $showArtistHome) {
-            if let name = beansFirstArtistName(player.currentSong?.artists) {
+            if let name = beansArtistName(for: player.currentSong) {
                 ArtistHomeSheet(artistName: name, artistSource: player.currentSong?.source ?? .netease)
             }
         }
@@ -147,6 +147,16 @@ struct PlayerInfoChips: View {
             .presentationDetents([.medium, .large])
         }
     }
+}
+
+/// 歌曲的歌手名：正常读 artists，导入歌单里「歌手 - 歌名」这种命名就从歌名里抠一个出来。
+func beansArtistName(for song: Song?) -> String? {
+    if let name = beansFirstArtistName(song?.artists) { return name }
+    guard let title = song?.name else { return nil }
+    guard let range = title.range(of: " - ") else { return nil }
+    let prefix = title[title.startIndex..<range.lowerBound].trimmingCharacters(in: .whitespaces)
+    guard !prefix.isEmpty, prefix.count <= 24 else { return nil }
+    return prefix
 }
 
 /// 从「歌手A / 歌手B」这类文本里取第一位歌手名，取不到返回 nil。

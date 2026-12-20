@@ -5801,15 +5801,19 @@ struct PlayerView: View {
 
     /// 全部歌手名（多歌手歌曲点击时弹出选择，避免只打开第一位）
     private var artistNames: [String] {
-        guard let artists = song?.artists else { return [] }
+        // 导入的网络歌单里常见「歌手 - 歌名」，artists 为空时从歌名里拆一份，别让歌手入口消失
+        let raw = song?.artists ?? ""
         let separators = [" / ", "/", "、", ",", "，", " & ", " &", "& ", " feat. ", " Feat. ", " ft. ", " Ft. "]
-        let normalized = separators.reduce(artists) { value, separator in
+        let normalized = separators.reduce(raw) { value, separator in
             value.replacingOccurrences(of: separator, with: "|")
         }
-        return normalized
+        let names = normalized
             .split(separator: "|")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).description }
             .filter { !$0.isEmpty }
+        if !names.isEmpty { return names }
+        if let derived = beansArtistName(for: song) { return [derived] }
+        return []
     }
 
     /// 首位歌手名（用于跳转歌手主页）

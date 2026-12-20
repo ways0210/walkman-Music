@@ -44,6 +44,7 @@ final class QueueSnapshotModel: ObservableObject {
 /// 经典播放器使用的原始播放队列列表。
 struct QueueView: View {
     let player: PlayerManager
+    @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var theme: ThemeStore
     @StateObject private var model = QueueSnapshotModel()
     @AppStorage("beans.queueOverlayPresented") private var queueOverlayPresented = false
@@ -88,6 +89,15 @@ struct QueueView: View {
             .navigationTitle("播放队列")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        BeansHaptics.tap()
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button(role: .destructive) {
