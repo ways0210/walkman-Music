@@ -403,6 +403,8 @@ struct DownloadLibraryView: View {
     }
 
     private func reload() {
+        // 删过歌之后让音质面板的「已下载」标记跟着恢复
+        DownloadedLibraryIndex.shared.reload()
         let manager = FileManager.default
         guard let contents = try? manager.contentsOfDirectory(
             at: directory,

@@ -51,6 +51,10 @@ final class DownloadCenter: ObservableObject {
 
     /// 加入下载队列，马上返回；真实下载在后台跑，进度写进任务列表。
     func enqueue(song: Song, quality: DownloadQuality, destinationDirectory: URL? = nil) {
+        if DownloadedLibraryIndex.shared.hasDownload(song) {
+            ToastCenter.shared.show("《\(song.name)》已经下载过了，去「下载管理」删掉可以重下")
+            return
+        }
         if tasks.contains(where: { $0.songKey == song.identityKey && ($0.status == .queued || $0.status == .downloading) }) {
             ToastCenter.shared.show("《\(song.name)》已经在下载队列里了")
             return

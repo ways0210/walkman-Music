@@ -6,6 +6,7 @@ struct BatchDownloadSheet: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var downloader = BatchDownloadManager.shared
     @ObservedObject private var transfers = DownloadManager.shared
+    @ObservedObject private var library = DownloadedLibraryIndex.shared
 
     let songs: [Song]
     let title: String
@@ -21,8 +22,17 @@ struct BatchDownloadSheet: View {
         )
     }
 
+    /// 已经下载过（文件还在磁盘上）的歌直接跳过，避免重复下一遍
+    private var pendingSongs: [Song] {
+        songs.filter { !library.hasDownload($0) }
+    }
+
+    private var skippedCount: Int {
+        max(0, songs.count - pendingSongs.count)
+    }
+
     private var uniqueSongCount: Int {
-        Set(songs.map(\.identityKey)).count
+        Set(pendingSongs.map(\.identityKey)).count
     }
 
     var body: some View {
@@ -34,12 +44,18 @@ struct BatchDownloadSheet: View {
                             .font(.system(size: 30, weight: .semibold))
                             .foregroundStyle(Color.beansAmber)
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("下载 \(uniqueSongCount) 首歌曲")
+                            Text(uniqueSongCount > 0 ? "下载 \(uniqueSongCount) 首歌曲" : "没有需要下载的歌曲")
                                 .font(BeansFont.appFont(16, .semibold))
                                 .foregroundStyle(Color.beansLabel)
-                            Text("按顺序下载并保存在本地，可在完成后一次性分享")
-                                .font(BeansFont.appFont(12))
-                                .foregroundStyle(Color.beansComment)
+                            if skippedCount > 0 {
+                                Text("已剔除 \(skippedCount) 首下载过的，不会重复下载")
+                                    .font(BeansFont.appFont(12))
+                                    .foregroundStyle(Color.beansComment)
+                            } else {
+                                Text("按顺序下载并保存在本地，可在完成后一次性分享")
+                                    .font(BeansFont.appFont(12))
+                                    .foregroundStyle(Color.beansComment)
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -113,7 +129,7 @@ struct BatchDownloadSheet: View {
                     Button {
                         UserDefaults.standard.set(selectedQuality.rawValue, forKey: ThirdPartyAudioQuality.downloadStorageKey)
                         BeansHaptics.medium()
-                        downloader.start(songs: songs, quality: selectedQuality)
+                        downloader.start(songs: pendingSongs, quality: selectedQuality)
                     } label: {
                         Label(
                             downloader.totalCount > 0 && !downloader.isDownloading ? "重新批量下载" : "开始批量下载",

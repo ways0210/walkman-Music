@@ -8,7 +8,6 @@ struct SongCell: View {
     @State private var downloadProgress: SongDownloadProgress?
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
     @AppStorage("beans.showSongVIPBadge") private var showSongVIPBadge = true
-    @AppStorage(ThirdPartyAudioQuality.downloadStorageKey) private var downloadQualityRaw = ThirdPartyAudioQuality.kb320.rawValue
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var downloadFeatureUnlocked = false
 
     let song: Song
@@ -29,6 +28,8 @@ struct SongCell: View {
 
     @State private var showAddToPlaylist = false
     @State private var showSongInfo = false
+    @State private var showDownloadPicker = false
+    @ObservedObject private var library = DownloadedLibraryIndex.shared
     @State private var appeared = false
 
     private var isCurrent: Bool {
@@ -136,12 +137,19 @@ struct SongCell: View {
                 Label("添加到歌单", systemImage: "text.badge.plus")
             }
             if downloadFeatureUnlocked {
-                Button {
-                    downloadSong()
-                } label: {
-                    Label("下载歌曲", systemImage: "arrow.down.circle")
+                if library.hasDownload(song) {
+                    Button {} label: {
+                        Label("已下载", systemImage: "checkmark.circle")
+                    }
+                    .disabled(true)
+                } else {
+                    Button {
+                        showDownloadPicker = true
+                    } label: {
+                        Label("下载歌曲", systemImage: "arrow.down.circle")
+                    }
+                    .disabled(downloadProgress != nil)
                 }
-                .disabled(downloadProgress != nil)
             }
             if !isCurrent {
                 Button {
@@ -161,22 +169,10 @@ struct SongCell: View {
             AddToLocalPlaylistSheet(song: song)
                 .environmentObject(theme)
         }
-    }
-
-    @MainActor
-    private func downloadSong() {
-        let quality: DownloadQuality
-        if UserDefaults.standard.object(forKey: ThirdPartyAudioQuality.downloadStorageKey) == nil {
-            quality = ThirdPartyAudioQuality.current
-        } else {
-            quality = DownloadQuality(sourceValue: downloadQualityRaw) ?? ThirdPartyAudioQuality.current
+        .sheet(isPresented: $showDownloadPicker) {
+            DownloadQualitySheet(song: song)
+                .environmentObject(theme)
         }
-        BeansHaptics.medium()
-        DownloadCenter.shared.enqueue(
-            song: song,
-            quality: quality,
-            destinationDirectory: DownloadNameOrder.downloadDirectory
-        )
     }
 
     var body: some View {

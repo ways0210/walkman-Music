@@ -281,6 +281,7 @@ final class DownloadManager: ObservableObject {
                 continue
             }
             let downgraded = index > 0 || attempt.quality != quality || actualQuality != quality
+            DownloadedLibraryIndex.shared.record(song: song, quality: actualQuality, fileURL: dest)
             BeansLogger.shared.log(
                 "下载成功：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue) 实际音质=\(actualQuality.rawValue) 降级=\(downgraded ? "是" : "否") 地址=\(safeURLSummary(resolved.url))",
                 level: .info
