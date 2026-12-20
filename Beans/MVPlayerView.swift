@@ -48,6 +48,8 @@ struct MVPlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = MVPlaybackModel()
     @State private var wasMusicPlaying = false
+    @State private var isLandscape = false
+    @State private var forcedLandscape = false
 
     var body: some View {
         ZStack {
@@ -102,8 +104,20 @@ struct MVPlayerScreen: View {
             model.onFinished = { dismiss() }
             await model.load(bvid: mv.bvid)
         }
+        .background {
+            GeometryReader { geometry in
+                Color.clear
+                    .onAppear { isLandscape = geometry.size.width > geometry.size.height }
+                    .onChange(of: geometry.size) { size in
+                        isLandscape = size.width > size.height
+                    }
+            }
+        }
         .onDisappear {
             model.stop()
+            if forcedLandscape {
+                MVScreenOrientation.set(.portrait)
+            }
             if wasMusicPlaying && !player.isPlaying {
                 player.togglePlayPause()
             }
@@ -134,7 +148,19 @@ struct MVPlayerScreen: View {
 
                 Spacer(minLength: 12)
 
-                Color.clear.frame(width: 34, height: 34)
+                Button {
+                    BeansHaptics.tap()
+                    toggleOrientation()
+                    model.scheduleHide()
+                } label: {
+                    Image(systemName: isLandscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.92))
+                        .frame(width: 34, height: 34)
+                        .background(.black.opacity(0.35), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isLandscape ? "转回竖屏" : "横屏全屏")
             }
             .padding(.horizontal, 18)
             .padding(.top, 12)
@@ -171,6 +197,15 @@ struct MVPlayerScreen: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 26)
+        }
+    }
+
+    private func toggleOrientation() {
+        let goingLandscape = !isLandscape
+        MVScreenOrientation.set(goingLandscape ? .landscapeRight : .portrait)
+        forcedLandscape = goingLandscape
+        withAnimation(.easeInOut(duration: 0.2)) {
+            isLandscape = goingLandscape
         }
     }
 
@@ -383,5 +418,16 @@ final class MVPlaybackModel: ObservableObject {
             NotificationCenter.default.removeObserver(endObserver)
             self.endObserver = nil
         }
+    }
+}
+
+/// 只给 MV 页用的方向控制：让系统把当前窗口摆到指定方向。
+enum MVScreenOrientation {
+    static func set(_ mask: UIInterfaceOrientationMask) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        guard let scene else { return }
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
+        UIViewController.attemptRotationToDeviceOrientation()
     }
 }
