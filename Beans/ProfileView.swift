@@ -2027,6 +2027,7 @@ struct SettingsView: View {
     @AppStorage(BeansHaptics.enabledKey) private var hapticsEnabled = true
     @AppStorage("beans.playback.autoResumeLast") private var autoResumeLastPlayback = false
     @State private var showPlaybackDiagSheet = false
+    @State private var showCrashDiagSheet = false
     @State private var listenCacheBytes: Int64 = 0
     @AppStorage(TryListenCacheCleaner.autoCleanDefaultsKey) private var listenCacheAutoCleanDays = 7
     @AppStorage("beans.preload.enabled") private var preloadEnabled = true
@@ -2499,6 +2500,9 @@ struct SettingsView: View {
         }
         .sheet(isPresented: $showPlaybackDiagSheet) {
             PlaybackDiagSheet()
+        }
+        .sheet(isPresented: $showCrashDiagSheet) {
+            CrashDiagnosticsSheet()
         }
         .sheet(isPresented: $showAccountHub) {
             AccountHubSheet()
@@ -4307,6 +4311,12 @@ struct SettingsView: View {
             backupActionButton(icon: "stethoscope", title: "播放诊断") {
                 BeansHaptics.tap()
                 showPlaybackDiagSheet = true
+            }
+
+            // 崩溃诊断：闪退、卡死、持续掉帧的现场记录
+            backupActionButton(icon: "waveform.path.ecg", title: "崩溃诊断") {
+                BeansHaptics.tap()
+                showCrashDiagSheet = true
             }
             if let backupMessage {
                 Text(backupMessage)

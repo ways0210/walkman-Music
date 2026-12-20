@@ -26,6 +26,7 @@ struct BeansApp: App {
         UserDefaults.standard.set(false, forKey: BeansBackendSettings.blockedKey)
         // 闪退检测：优先初始化，检测上次异常退出并安装崩溃捕获
         _ = CrashReporter.shared
+        IssueDiagnostics.shared.start()
         CrashMetricCollector.shared.start()
         BeansDiagnostics.shared.start()
         // 主页暂停只应在设置页打开期间生效，避免异常退出后把暂停状态永久写入本地。，
