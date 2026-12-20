@@ -73,6 +73,7 @@ struct MVPlayerScreen: View {
     @State private var lastOrientationToggleAt = Date.distantPast
 
     var body: some View {
+        GeometryReader { geometry in
         ZStack {
             Color.black.ignoresSafeArea()
 
@@ -141,6 +142,10 @@ struct MVPlayerScreen: View {
                     .zIndex(25)
             }
         }
+        .frame(width: geometry.size.width, height: geometry.size.height)
+        .onAppear { applyGeometry(geometry.size) }
+        .onChange(of: geometry.size) { applyGeometry($0) }
+        }
         .statusBarHidden(true)
         .contentShape(Rectangle())
         .task {
@@ -166,25 +171,6 @@ struct MVPlayerScreen: View {
             DanmakuSettingsSheet(engine: danmaku)
                 .presentationDetents([.height(320)])
                 .presentationDragIndicator(.visible)
-        }
-        .background {
-            GeometryReader { geometry in
-                Color.clear
-                    .onAppear {
-                        screenSize = geometry.size
-                        isLandscape = geometry.size.width > geometry.size.height
-                    }
-                    .onChange(of: geometry.size) { size in
-                        let previous = screenSize
-                        screenSize = size
-                        if Date().timeIntervalSince(lastOrientationToggleAt) > 0.9 {
-                            isLandscape = size.width > size.height
-                        }
-                        if abs(previous.width - size.width) > 1 || abs(previous.height - size.height) > 1 {
-                            danmaku.reset(at: model.progress)
-                        }
-                    }
-            }
         }
         .onDisappear {
             model.stop()
@@ -515,6 +501,19 @@ struct MVPlayerScreen: View {
         .frame(width: 108)
         .padding(.vertical, 14)
         .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    /// 屏幕尺寸变了（尤其强制横竖屏切换）时，重排尺寸并让弹幕重新分轨道。
+    private func applyGeometry(_ size: CGSize) {
+        guard size.width > 1, size.height > 1 else { return }
+        let previous = screenSize
+        screenSize = size
+        if Date().timeIntervalSince(lastOrientationToggleAt) > 0.9 {
+            isLandscape = size.width > size.height
+        }
+        if abs(previous.width - size.width) > 1 || abs(previous.height - size.height) > 1 {
+            danmaku.reset(at: model.progress)
+        }
     }
 
     private func toggleOrientation() {
