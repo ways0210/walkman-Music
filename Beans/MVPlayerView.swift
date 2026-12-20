@@ -66,6 +66,11 @@ struct MVPlayerScreen: View {
     @StateObject private var volumeBridge = MVVolumeBridge()
     @StateObject private var danmaku = DanmakuEngine()
     @State private var showDanmakuSettings = false
+    @State private var badgeX: Double = MVPlayerScreen.loadBadgeX()
+    @State private var badgeY: Double = MVPlayerScreen.loadBadgeY()
+    @State private var badgeDragging = false
+    @State private var badgeAnchor: CGPoint = .zero
+    @State private var lastOrientationToggleAt = Date.distantPast
 
     var body: some View {
         ZStack {
@@ -76,6 +81,7 @@ struct MVPlayerScreen: View {
 
             if danmaku.isEnabled, danmaku.total > 0 {
                 DanmakuOverlay(live: danmaku.live, size: screenSize)
+                    .zIndex(1)
             }
 
             // 手势层放在控件下面，点按钮不会误触发
@@ -83,6 +89,7 @@ struct MVPlayerScreen: View {
                 .contentShape(Rectangle())
                 .ignoresSafeArea()
                 .gesture(playerGesture)
+                .zIndex(2)
 
             if model.isLoading {
                 ProgressView()
@@ -112,6 +119,7 @@ struct MVPlayerScreen: View {
             if model.showControls && !model.failed {
                 controls
                     .transition(.opacity)
+                    .zIndex(30)
             }
 
             if let hud {
@@ -124,10 +132,13 @@ struct MVPlayerScreen: View {
                 .opacity(0.01)
                 .allowsHitTesting(false)
 
-            if danmaku.total > 0 {
+            if danmaku.total > 0, screenSize.width > 1 {
                 danmakuBadge
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                    .offset(y: -46)
+                    .position(
+                        x: min(max(badgeX, 0.06), 0.94) * screenSize.width,
+                        y: min(max(badgeY, 0.06), 0.94) * screenSize.height
+                    )
+                    .zIndex(25)
             }
         }
         .statusBarHidden(true)
@@ -164,8 +175,14 @@ struct MVPlayerScreen: View {
                         isLandscape = geometry.size.width > geometry.size.height
                     }
                     .onChange(of: geometry.size) { size in
+                        let previous = screenSize
                         screenSize = size
-                        isLandscape = size.width > size.height
+                        if Date().timeIntervalSince(lastOrientationToggleAt) > 0.9 {
+                            isLandscape = size.width > size.height
+                        }
+                        if abs(previous.width - size.width) > 1 || abs(previous.height - size.height) > 1 {
+                            danmaku.reset(at: model.progress)
+                        }
                     }
             }
         }
@@ -257,29 +274,68 @@ struct MVPlayerScreen: View {
     }
 
     private var danmakuBadge: some View {
-        Button {
-            BeansHaptics.tap()
-            danmaku.isEnabled.toggle()
-            danmaku.reset(at: model.progress)
-        } label: {
-            Text("弹")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(.white.opacity(danmaku.isEnabled ? 0.95 : 0.42))
-                .frame(width: 26, height: 46)
-                .background(
-                    .black.opacity(0.38),
-                    in: UnevenRoundedRectangle(topLeadingRadius: 9, bottomLeadingRadius: 9)
-                )
-                .overlay(alignment: .leading) {
-                    Rectangle()
-                        .fill(.white.opacity(0.16))
-                        .frame(width: 0.5)
+        Text("弹")
+            .font(.system(size: 12, weight: .bold))
+            .foregroundStyle(.white.opacity(danmaku.isEnabled ? 0.95 : 0.45))
+            .frame(width: 30, height: 30)
+            .background(
+                .black.opacity(badgeDragging ? 0.6 : 0.4),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(.white.opacity(badgeDragging ? 0.5 : 0.14), lineWidth: 0.6)
+            )
+            .scaleEffect(badgeDragging ? 1.12 : 1)
+            .contentShape(Rectangle())
+            .gesture(badgeGesture)
+            .accessibilityLabel(danmaku.isEnabled ? "弹幕已开，点按设置" : "弹幕已关，点按设置")
+    }
+
+    /// 点一下开设置面板，按住拖动换位置（位置会记住）。
+    private var badgeGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .global)
+            .onChanged { value in
+                let moved = max(abs(value.translation.width), abs(value.translation.height))
+                if !badgeDragging {
+                    guard moved > 6 else { return }
+                    badgeDragging = true
+                    badgeAnchor = CGPoint(
+                        x: badgeX * screenSize.width,
+                        y: badgeY * screenSize.height
+                    )
+                    BeansHaptics.tap()
                 }
-        }
-        .buttonStyle(.plain)
-        .onLongPressGesture(minimumDuration: 0.5) {
-            showDanmakuSettings = true
-        }
+                guard screenSize.width > 1, screenSize.height > 1 else { return }
+                let rawX = badgeAnchor.x + value.translation.width
+                let rawY = badgeAnchor.y + value.translation.height
+                badgeX = Double(min(max(rawX, 24), screenSize.width - 24) / screenSize.width)
+                badgeY = Double(min(max(rawY, 34), screenSize.height - 34) / screenSize.height)
+            }
+            .onEnded { _ in
+                if badgeDragging {
+                    badgeDragging = false
+                    Self.saveBadge(x: badgeX, y: badgeY)
+                } else {
+                    BeansHaptics.tap()
+                    showDanmakuSettings = true
+                }
+            }
+    }
+
+    private static func loadBadgeX() -> Double {
+        let value = UserDefaults.standard.double(forKey: "beans.danmaku.badgeX")
+        return value > 0.02 && value < 0.98 ? value : 0.93
+    }
+
+    private static func loadBadgeY() -> Double {
+        let value = UserDefaults.standard.double(forKey: "beans.danmaku.badgeY")
+        return value > 0.02 && value < 0.98 ? value : 0.88
+    }
+
+    private static func saveBadge(x: Double, y: Double) {
+        UserDefaults.standard.set(x, forKey: "beans.danmaku.badgeX")
+        UserDefaults.standard.set(y, forKey: "beans.danmaku.badgeY")
     }
 
     private var playerGesture: some Gesture {
@@ -463,11 +519,14 @@ struct MVPlayerScreen: View {
 
     private func toggleOrientation() {
         let goingLandscape = !isLandscape
-        MVScreenOrientation.set(goingLandscape ? .landscapeRight : .portrait)
+        lastOrientationToggleAt = Date()
+        MVScreenOrientation.set(goingLandscape ? .landscapeRight : .portrait, sceneWidth: screenSize.width)
         forcedLandscape = goingLandscape
+        model.showControls = true
         withAnimation(.easeInOut(duration: 0.2)) {
             isLandscape = goingLandscape
         }
+        model.scheduleHide()
     }
 
     private static func timeText(_ seconds: Double) -> String {
@@ -701,10 +760,23 @@ final class MVPlaybackModel: ObservableObject {
 
 /// 只给 MV 页用的方向控制：让系统把当前窗口摆到指定方向。
 enum MVScreenOrientation {
-    static func set(_ mask: UIInterfaceOrientationMask) {
+    static func set(_ mask: UIInterfaceOrientationMask, sceneWidth: CGFloat = 0) {
+        apply(mask)
+
+        // 偶发第一次请求被系统忽略，再补两次
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            apply(mask)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            apply(mask)
+        }
+    }
+
+    private static func apply(_ mask: UIInterfaceOrientationMask) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
         guard let scene else { return }
+        scene.keyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { _ in }
         UIViewController.attemptRotationToDeviceOrientation()
     }

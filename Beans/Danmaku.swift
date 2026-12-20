@@ -110,11 +110,18 @@ private final class DanmakuXMLParser: NSObject, XMLParserDelegate {
 /// 弹幕调度：按播放时间把弹幕分配轨道发出来。
 final class DanmakuEngine: ObservableObject {
     @Published var isEnabled: Bool {
-        didSet { UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey) }
+        didSet {
+            UserDefaults.standard.set(isEnabled, forKey: Self.enabledKey)
+            if !isEnabled { live = [] }
+        }
     }
     /// 弹幕占画面高度比例：0.35 / 0.5 / 0.7
     @Published var area: Double {
-        didSet { UserDefaults.standard.set(area, forKey: Self.areaKey) }
+        didSet {
+            UserDefaults.standard.set(area, forKey: Self.areaKey)
+            live = []
+            laneBusyUntil = []
+        }
     }
     /// 0 慢 / 1 标准 / 2 快
     @Published var speedLevel: Int {
@@ -189,7 +196,9 @@ final class DanmakuEngine: ObservableObject {
         lastTime = time
 
         let now = Date().timeIntervalSince1970
-        live.removeAll { now - $0.bornAt > $0.duration + 0.6 }
+        let before = live.count
+        var next = live
+        next.removeAll { now - $0.bornAt > $0.duration + 0.6 }
 
         let laneHeight = fontSize + 9
         let laneCount = max(3, min(14, Int(size.height * area / laneHeight)))
@@ -200,11 +209,14 @@ final class DanmakuEngine: ObservableObject {
         while cursor < items.count && items[cursor].time <= time {
             let item = items[cursor]
             cursor += 1
-            emit(item, size: size, laneCount: laneCount, laneHeight: laneHeight, now: now)
+            emit(item, size: size, laneCount: laneCount, laneHeight: laneHeight, now: now, into: &next)
         }
+
+        // 没有增减就不刷新，避免每 0.25 秒整层重排
+        if next.count != before { live = next }
     }
 
-    private func emit(_ item: DanmakuItem, size: CGSize, laneCount: Int, laneHeight: CGFloat, now: Double) {
+    private func emit(_ item: DanmakuItem, size: CGSize, laneCount: Int, laneHeight: CGFloat, now: Double, into next: inout [LiveDanmaku]) {
         guard let lane = (0..<laneCount).first(where: { laneBusyUntil[$0] <= now }) else { return }
 
         let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
@@ -225,7 +237,7 @@ final class DanmakuEngine: ObservableObject {
             bornAt: now
         )
         nextID += 1
-        live.append(liveItem)
+        next.append(liveItem)
     }
 
     private static func color(from value: Int) -> Color {
