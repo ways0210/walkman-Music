@@ -384,9 +384,6 @@ struct PlayerView: View {
                             }
                             .padding(.horizontal, 20)
                             .padding(.bottom, 2)
-                            if artistBackdropActive {
-                                artistLyricsHeader
-                            }
                         }
                         capsuleFullLyrics
                             .padding(.horizontal, 24)

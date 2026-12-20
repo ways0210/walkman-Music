@@ -59,6 +59,10 @@ struct MVPlayerScreen: View {
     @State private var dragStartVolume: Double = 0
     @State private var hud: MVHUD?
     @State private var hudTask: Task<Void, Never>?
+    @State private var holdTask: Task<Void, Never>?
+    @State private var tapTask: Task<Void, Never>?
+    @State private var lastTapAt = Date.distantPast
+    @State private var holding = false
     @StateObject private var volumeBridge = MVVolumeBridge()
 
     var body: some View {
@@ -67,6 +71,12 @@ struct MVPlayerScreen: View {
 
             MVVideoLayerView(player: model.avPlayer)
                 .ignoresSafeArea()
+
+            // 手势层放在控件下面，点按钮不会误触发
+            Color.clear
+                .contentShape(Rectangle())
+                .ignoresSafeArea()
+                .gesture(playerGesture)
 
             if model.isLoading {
                 ProgressView()
@@ -110,24 +120,6 @@ struct MVPlayerScreen: View {
         }
         .statusBarHidden(true)
         .contentShape(Rectangle())
-        .onTapGesture {
-            withAnimation(.easeInOut(duration: 0.2)) {
-                model.showControls.toggle()
-            }
-            if model.showControls { model.scheduleHide() }
-        }
-        .simultaneousGesture(playerDragGesture)
-        .onLongPressGesture(minimumDuration: 0.45, maximumDistance: 6, pressing: { pressing in
-            guard isLandscape else { return }
-            // 已经进入滑动状态就不认长按，避免滑亮度/音量时误触倍速
-            if pressing && dragMode != .none { return }
-            model.setTurbo(pressing)
-            if pressing {
-                hud = .speed
-            } else if hud == .speed {
-                hud = nil
-            }
-        }, perform: {})
         .task {
             if player.isPlaying {
                 wasMusicPlaying = true
@@ -236,19 +228,53 @@ struct MVPlayerScreen: View {
         }
     }
 
-    private var playerDragGesture: some Gesture {
-        DragGesture(minimumDistance: 12)
+    private var playerGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
             .onChanged { value in
-                guard isLandscape, !model.failed else { return }
+                guard !model.failed else { return }
+
+                let dx = value.translation.width
+                let dy = value.translation.height
+                let distance = max(abs(dx), abs(dy))
+
+                // 手指还没怎么动：先酝酿长按（只在横屏）
+                if distance <= 10 {
+                    if holdTask == nil && !holding && dragMode == .none {
+                        holdTask = Task {
+                            try? await Task.sleep(nanoseconds: 450_000_000)
+                            guard !Task.isCancelled else { return }
+                            await MainActor.run {
+                                guard isLandscape else { return }
+                                holding = true
+                                model.setTurbo(true)
+                                hud = .speed
+                            }
+                        }
+                    }
+                    return
+                }
+
+                // 一动就取消长按，避免滑亮度/音量时误触倍速
+                holdTask?.cancel()
+                holdTask = nil
+                if holding {
+                    holding = false
+                    model.setTurbo(false)
+                    if hud == .speed { hud = nil }
+                }
 
                 if dragMode == .none {
+                    let horizontal = abs(dx) > abs(dy)
+                    if !horizontal && !isLandscape {
+                        // 竖屏只认左右滑调进度，上下滑不接管
+                        return
+                    }
                     hudTask?.cancel()
-                    // 一旦开始滑动，立刻退出长按倍速
                     if model.isTurbo {
                         model.setTurbo(false)
                         hud = nil
                     }
-                    if abs(value.translation.width) > abs(value.translation.height) {
+                    if horizontal {
                         dragMode = .seek
                         dragStartProgress = model.progress
                         dragSeekTarget = model.progress
@@ -264,17 +290,17 @@ struct MVPlayerScreen: View {
                 switch dragMode {
                 case .seek:
                     let span = max(model.duration, 1) * 0.5
-                    let delta = (value.translation.width / max(screenSize.width, 1)) * span
+                    let delta = (dx / max(screenSize.width, 1)) * span
                     let target = min(max(dragStartProgress + delta, 0), max(model.duration, 1))
                     dragSeekTarget = target
                     hud = .seek(target: target, duration: model.duration)
                 case .brightness:
-                    let delta = (-value.translation.height / max(screenSize.height, 1)) * 1.4
+                    let delta = (-dy / max(screenSize.height, 1)) * 1.4
                     let level = min(max(dragStartBrightness + delta, 0), 1)
                     UIScreen.main.brightness = CGFloat(level)
                     hud = .brightness(level)
                 case .volume:
-                    let delta = (-value.translation.height / max(screenSize.height, 1)) * 1.4
+                    let delta = (-dy / max(screenSize.height, 1)) * 1.4
                     let level = min(max(dragStartVolume + delta, 0), 1)
                     volumeBridge.set(level: Float(level))
                     hud = .volume(level)
@@ -282,14 +308,58 @@ struct MVPlayerScreen: View {
                     break
                 }
             }
-            .onEnded { _ in
-                if dragMode == .seek {
-                    model.seek(to: dragSeekTarget)
-                    model.scheduleHide()
+            .onEnded { value in
+                holdTask?.cancel()
+                holdTask = nil
+
+                if holding {
+                    holding = false
+                    model.setTurbo(false)
+                    if hud == .speed { hud = nil }
+                    return
                 }
-                dragMode = .none
-                hideHUDAfterDelay()
+
+                if dragMode != .none {
+                    if dragMode == .seek {
+                        model.seek(to: dragSeekTarget)
+                        model.scheduleHide()
+                    }
+                    dragMode = .none
+                    hideHUDAfterDelay()
+                    return
+                }
+
+                let moved = max(abs(value.translation.width), abs(value.translation.height))
+                guard moved <= 10 else { return }
+                handleTap()
             }
+    }
+
+    /// 单击显隐控件，双击暂停/继续。
+    private func handleTap() {
+        let now = Date()
+        if now.timeIntervalSince(lastTapAt) < 0.32 {
+            lastTapAt = .distantPast
+            tapTask?.cancel()
+            BeansHaptics.tap()
+            model.togglePlay()
+            model.showControls = true
+            model.scheduleHide()
+            return
+        }
+
+        lastTapAt = now
+        tapTask?.cancel()
+        tapTask = Task {
+            try? await Task.sleep(nanoseconds: 320_000_000)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    model.showControls.toggle()
+                }
+                if model.showControls { model.scheduleHide() }
+            }
+        }
     }
 
     private func hideHUDAfterDelay() {
