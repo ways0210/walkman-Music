@@ -84,6 +84,7 @@ struct PlayerView: View {
     /// 每次进播放页重新摇一次，同一首歌这次和下次看到的是不同的写真
     @State private var portraitSeed = Int.random(in: 0..<100_000)
     @State private var showPortraitSearch = false
+    @State private var showLyricSearch = false
 
     private var backdropMode: PlayerBackdropMode {
         PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover
@@ -1582,6 +1583,14 @@ struct PlayerView: View {
             )
             .environmentObject(theme)
         }
+        .sheet(isPresented: $showLyricSearch) {
+            LyricSearchSheet(
+                name: song?.name ?? "",
+                artist: song?.artists ?? "",
+                onUse: { hit in applyLyricHit(hit) }
+            )
+            .environmentObject(theme)
+        }
         .confirmationDialog("更多操作", isPresented: $showNativeMoreActions, titleVisibility: .visible) {
             Button("定时关闭") {
                 showSleepTimer = true
@@ -1950,6 +1959,12 @@ struct PlayerView: View {
                     } label: {
                         Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                     }
+                    Button {
+                        showLyricSearch = true
+                        BeansHaptics.tap()
+                    } label: {
+                        Label("搜索歌词", systemImage: "text.magnifyingglass")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -2064,6 +2079,12 @@ struct PlayerView: View {
                         Task { await loadArtistPortrait() }
                     } label: {
                         Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                    }
+                    Button {
+                        showLyricSearch = true
+                        BeansHaptics.tap()
+                    } label: {
+                        Label("搜索歌词", systemImage: "text.magnifyingglass")
                     }
                 } label: {
                     Image(systemName: "ellipsis")
@@ -2451,6 +2472,12 @@ struct PlayerView: View {
                     } label: {
                         Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                     }
+                    Button {
+                        showLyricSearch = true
+                        BeansHaptics.tap()
+                    } label: {
+                        Label("搜索歌词", systemImage: "text.magnifyingglass")
+                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -2767,6 +2794,12 @@ struct PlayerView: View {
                 } label: {
                     Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                 }
+                Button {
+                    showLyricSearch = true
+                    BeansHaptics.tap()
+                } label: {
+                    Label("搜索歌词", systemImage: "text.magnifyingglass")
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 17, weight: .semibold))
@@ -2956,6 +2989,12 @@ struct PlayerView: View {
                     Task { await loadArtistPortrait() }
                 } label: {
                     Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
+                }
+                Button {
+                    showLyricSearch = true
+                    BeansHaptics.tap()
+                } label: {
+                    Label("搜索歌词", systemImage: "text.magnifyingglass")
                 }
             } label: {
                 Image(systemName: "ellipsis")
@@ -5950,20 +5989,7 @@ struct PlayerView: View {
             return
         }
 
-        let cacheKey: String
-        if song.source == .kugou {
-            cacheKey = "kugou:\(song.kugouHash ?? song.identityKey)"
-        } else if song.source == .qq {
-            cacheKey = "qq:\(song.qqMid ?? song.identityKey)"
-        } else if song.source == .kuwo || song.source == .migu {
-            cacheKey = "\(song.source.rawValue):\(song.id)"
-        } else if song.source == .qishui {
-            cacheKey = "qishui:\(song.qishuiID ?? song.identityKey)"
-        } else if song.source == .bilibili {
-            cacheKey = "bilibili:\(song.bilibiliID ?? song.identityKey)"
-        } else {
-            cacheKey = "netease:\(song.id)"
-        }
+        let cacheKey = lyricCacheKey(for: song)
         if let cached = LyricsCache.shared.value(for: cacheKey) {
             apply(LyricParser.parse(
                 cached.lyric,
@@ -5992,7 +6018,7 @@ struct PlayerView: View {
                 LyricsCache.shared.save(lyric: lrc, translation: nil, for: cacheKey)
             }
         } else if song.source == .qishui || song.source == .bilibili {
-            return
+            // 这两个源本身不提供歌词，直接交给下面的跨平台兜底
         } else {
             if let (lrc, tlyric, yrc) = try? await NetEaseAPI.shared.lyricWithTranslation(id: song.id) {
                 apply(LyricParser.parse(lrc ?? "", translationRaw: tlyric, wordRaw: yrc, wordFormat: .neteaseYRC))
@@ -6001,6 +6027,63 @@ struct PlayerView: View {
                 }
             }
         }
+
+        // 当前平台没有歌词时，去别的平台按「歌名 + 歌手」捞一份（已登录的平台优先）
+        guard lyrics.isEmpty else { return }
+        if let hit = await CrossPlatformLyricService.bestFallback(name: song.name, artist: song.artists) {
+            let parsed = LyricParser.parse(
+                hit.lrc,
+                translationRaw: nil,
+                wordRaw: hit.wordRaw,
+                wordFormat: hit.wordFormat
+            )
+            apply(parsed)
+            LyricsCache.shared.save(
+                lyric: hit.lrc,
+                translation: nil,
+                wordTiming: hit.wordRaw,
+                wordFormat: hit.wordFormat,
+                for: cacheKey
+            )
+        }
+    }
+
+    /// 歌词缓存 key：不同来源用各自的稳定 ID，换平台后也认得回来
+    private func lyricCacheKey(for song: Song) -> String {
+        if song.source == .kugou {
+            return "kugou:\(song.kugouHash ?? song.identityKey)"
+        } else if song.source == .qq {
+            return "qq:\(song.qqMid ?? song.identityKey)"
+        } else if song.source == .kuwo || song.source == .migu {
+            return "\(song.source.rawValue):\(song.id)"
+        } else if song.source == .qishui {
+            return "qishui:\(song.qishuiID ?? song.identityKey)"
+        } else if song.source == .bilibili {
+            return "bilibili:\(song.bilibiliID ?? song.identityKey)"
+        }
+        return "netease:\(song.id)"
+    }
+
+    /// 手动搜索歌词后应用并记住
+    private func applyLyricHit(_ hit: CrossPlatformLyricHit) {
+        let parsed = LyricParser.parse(
+            hit.lrc,
+            translationRaw: nil,
+            wordRaw: hit.wordRaw,
+            wordFormat: hit.wordFormat
+        )
+        guard !parsed.isEmpty else { return }
+        lyrics = parsed
+        if let song {
+            LyricsCache.shared.save(
+                lyric: hit.lrc,
+                translation: nil,
+                wordTiming: hit.wordRaw,
+                wordFormat: hit.wordFormat,
+                for: lyricCacheKey(for: song)
+            )
+        }
+        ToastCenter.shared.show("已换成 \(hit.platform) 的歌词")
     }
 
     /// 一次性提取当前封面主色，带动整个播放器配色动态变化（失败时保持主题回退色，不影响任何功能）

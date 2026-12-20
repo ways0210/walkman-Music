@@ -212,19 +212,16 @@ final class ArtistPortraitStore {
     }
 
     private static func search(name: String, source: SongSource) async -> [URL] {
-        // 先找真人写真（必应图搜，1000px 以上、本地人脸筛过），不够再退回官方歌手图
+        // 官方歌手图优先，登录过的平台排在最前面；官方图不够时再用必应图搜补（保底）。
         var found: [URL] = []
         var seen = Set<String>()
-        let web = await Self.bingPortraits(keyword: name)
-        for url in web where seen.insert(url.absoluteString).inserted {
-            found.append(url)
-        }
-        if found.count >= 3 { return found }
 
-        var order: [SongSource] = [source]
-        if !order.contains(.netease) { order.append(.netease) }
-        if !order.contains(.qq) { order.append(.qq) }
-        if !order.contains(.kugou) { order.append(.kugou) }
+        var order: [SongSource] = []
+        if KugouMusicAuth.shared.isLoggedIn { order.append(.kugou) }
+        if QQMusicAuth.shared.isLoggedIn { order.append(.qq) }
+        for candidate in [source, .netease, .qq, .kugou] where !order.contains(candidate) {
+            order.append(candidate)
+        }
 
         for candidate in order {
             var url: URL?
@@ -246,6 +243,13 @@ final class ArtistPortraitStore {
             }
             guard let url, seen.insert(url.absoluteString).inserted else { continue }
             found.append(url)
+        }
+
+        if found.count < 6 {
+            let web = await Self.bingPortraits(keyword: name)
+            for url in web where seen.insert(url.absoluteString).inserted {
+                found.append(url)
+            }
         }
         return Array(found.prefix(8))
     }
