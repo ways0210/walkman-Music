@@ -24,6 +24,7 @@ struct RecordPlayerView: View {
     let onSleepTimer: () -> Void
     let onAddToLocalPlaylist: () -> Void
     let onDownload: () -> Void
+    let onLyricSearch: () -> Void
     let downloadFeatureUnlocked: Bool
     let visualsActive: Bool
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var storedDownloadFeatureUnlocked = false
@@ -71,6 +72,7 @@ struct RecordPlayerView: View {
         onSleepTimer: @escaping () -> Void = {},
         onAddToLocalPlaylist: @escaping () -> Void = {},
         onDownload: @escaping () -> Void = {},
+        onLyricSearch: @escaping () -> Void = {},
         downloadFeatureUnlocked: Bool = false,
         visualsActive: Bool = true
     ) {
@@ -88,6 +90,7 @@ struct RecordPlayerView: View {
         self.onSleepTimer = onSleepTimer
         self.onAddToLocalPlaylist = onAddToLocalPlaylist
         self.onDownload = onDownload
+        self.onLyricSearch = onLyricSearch
         self.downloadFeatureUnlocked = downloadFeatureUnlocked
         self.visualsActive = visualsActive
         self._showLyrics = State(initialValue: initialShowsLyrics)
@@ -150,12 +153,8 @@ struct RecordPlayerView: View {
     private var backdrop: some View {
         ZStack {
             Group {
-                if PlayerBackdropMode(rawValue: backdropModeRaw) == .artist {
-                    ArtistPortraitBackdropView()
-                        .ignoresSafeArea()
-                } else {
-                    CoverBlurBackground(url: displayCoverURL, scheme: colorScheme, animationsEnabled: visualsActive)
-                }
+                // 唱片风格只用封面模糊背景，歌手写真在这个风格里不生效
+                CoverBlurBackground(url: displayCoverURL, scheme: colorScheme, animationsEnabled: visualsActive)
                 RadialGradient(
                     colors: [.white.opacity(0.12), .clear],
                     center: .topLeading,
@@ -571,7 +570,8 @@ struct RecordPlayerView: View {
             primary: lyricFocusColor,
             secondary: .white.opacity(0.58),
             lyricOffset: CGFloat(lyricOffset),
-            gradient: activeLyricGradient
+            gradient: activeLyricGradient,
+            onTapLyric: {}
         ) { line in
             player.seekPrecisely(to: LyricTiming.seekTime(for: line, userOffset: lyricOffset))
         }
@@ -631,16 +631,7 @@ struct RecordPlayerView: View {
                     Button("下载歌曲", action: onDownload)
                 }
                 Divider()
-                Button {
-                    PlayerBackdropSettings.set(.cover)
-                } label: {
-                    Label("背景：专辑封面", systemImage: "square.stack.fill")
-                }
-                Button {
-                    PlayerBackdropSettings.set(.artist)
-                } label: {
-                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
-                }
+                Button("搜索歌词", action: onLyricSearch)
                 Button("播放器设置", action: onSettings)
                 Button("软件音量") {
                     showSoftwareVolume = true

@@ -26,15 +26,38 @@ final class ArtistPhotoLibrary: ObservableObject {
         let key = Self.folderKey(artist)
         guard !key.isEmpty else { return [] }
         if let cached = cache[key] { return cached }
+        let direct = listPhotos(folderKey: key)
+        if !direct.isEmpty {
+            cache[key] = direct
+            return direct
+        }
+        // 名字写法没完全对上（带括号、英文名、多打了空格）时，按主名字宽松再找一遍
+        let loose = Self.looseKey(artist)
+        if !loose.isEmpty {
+            let folders = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+            for name in folders.sorted() where !name.hasPrefix(".") {
+                let candidate = Self.looseKey(name)
+                guard !candidate.isEmpty else { continue }
+                guard candidate == loose || candidate.contains(loose) || loose.contains(candidate) else { continue }
+                let urls = listPhotos(folderKey: name)
+                if !urls.isEmpty {
+                    cache[key] = urls
+                    return urls
+                }
+            }
+        }
+        cache[key] = []
+        return []
+    }
+
+    private func listPhotos(folderKey key: String) -> [URL] {
         let folder = root.appendingPathComponent(key, isDirectory: true)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        let urls = names
+        return names
             .filter { !$0.hasPrefix(".") }
             .filter { Self.imageExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
             .sorted()
             .map { folder.appendingPathComponent($0) }
-        cache[key] = urls
-        return urls
     }
 
     func count(for artist: String) -> Int {
@@ -129,6 +152,20 @@ final class ArtistPhotoLibrary: ObservableObject {
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "　", with: "")
         return cleaned.isEmpty ? "" : cleaned
+    }
+
+    /// 宽松比对用的名字：去掉括号里的内容、空格和大小写差异
+    static func looseKey(_ artist: String) -> String {
+        var text = artist.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for pair in [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")] {
+            while let start = text.range(of: pair.0),
+                  let end = text.range(of: pair.1, range: start.upperBound..<text.endIndex) {
+                text.removeSubrange(start.lowerBound..<end.upperBound)
+            }
+        }
+        text = text.replacingOccurrences(of: " ", with: "")
+        text = text.replacingOccurrences(of: "　", with: "")
+        return text.isEmpty ? "" : text
     }
 
     /// 大图压到长边 2200 以内，够全屏壁纸用，又不至于把沙盒撑大

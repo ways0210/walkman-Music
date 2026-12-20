@@ -85,6 +85,8 @@ struct PlayerView: View {
     @State private var portraitSeed = Int.random(in: 0..<100_000)
     @State private var showPortraitSearch = false
     @State private var showLyricSearch = false
+    /// 底部小窗（轻点歌词弹出的那排小方块按钮）
+    @State private var showQuickDock = false
 
     private var backdropMode: PlayerBackdropMode {
         PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover
@@ -383,21 +385,6 @@ struct PlayerView: View {
                                     }
                                     .buttonStyle(.plain)
 
-                                    // 只有写真模式才给这个入口，专辑封面背景看不到
-                                    if artistBackdropActive {
-                                        Button {
-                                            BeansHaptics.tap()
-                                            showPortraitSearch = true
-                                        } label: {
-                                            Image(systemName: "magnifyingglass")
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(palette.text.opacity(0.75))
-                                                .padding(8)
-                                                .background(.ultraThinMaterial, in: Circle())
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("搜索写真")
-                                    }
                                 }
                             }
                             .padding(.horizontal, 20)
@@ -455,6 +442,11 @@ struct PlayerView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, max(8, geo.safeAreaInsets.bottom + 4))
                         .zIndex(20)
+                }
+
+                if showQuickDock {
+                    quickDockLayer(bottomInset: geo.safeAreaInsets.bottom)
+                        .zIndex(45)
                 }
 
                 if showLyrics && immersiveLyrics {
@@ -521,12 +513,66 @@ struct PlayerView: View {
                 showTranslation: lyricTranslation,
                 blurStart: CGFloat(lyricBlurStart),
                 blurAmount: CGFloat(lyricBlurAmount),
-                lyricOffset: CGFloat(lyricOffset)
+                lyricOffset: CGFloat(lyricOffset),
+                // 全屏歌词里轻点不弹小窗，也不冒播放键；只有长按滑动才露出来
+                onTapLyric: {}
             ) { line in
                 BeansHaptics.tap()
                 seekToLyric(line)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    // MARK: - 底部小窗（轻点歌词弹出）
+
+    private func toggleQuickDock() {
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+            showQuickDock.toggle()
+        }
+    }
+
+    private func closeQuickDock() {
+        guard showQuickDock else { return }
+        withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+    }
+
+    @ViewBuilder
+    private func quickDockLayer(bottomInset: CGFloat, showsCoverItem: Bool = true) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.001)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { closeQuickDock() }
+
+            PlayerQuickDock(
+                showsCoverItem: showsCoverItem,
+                backdropMode: backdropMode,
+                textColor: palette.text,
+                accentColor: controlAccent,
+                bottomInset: bottomInset,
+                onCover: {
+                    PlayerBackdropSettings.set(.cover)
+                    BeansHaptics.select()
+                    closeQuickDock()
+                    Task { await loadArtistPortrait() }
+                },
+                onArtist: {
+                    PlayerBackdropSettings.set(.artist)
+                    BeansHaptics.select()
+                    closeQuickDock()
+                    Task { await loadArtistPortrait() }
+                },
+                onLyricSearch: {
+                    closeQuickDock()
+                    showLyricSearch = true
+                },
+                onPortraitSearch: {
+                    closeQuickDock()
+                    showPortraitSearch = true
+                }
+            )
+            .transition(.move(edge: .bottom))
         }
     }
 
@@ -613,7 +659,18 @@ struct PlayerView: View {
                 showTranslation: lyricTranslation,
                 blurStart: CGFloat(lyricBlurStart),
                 blurAmount: CGFloat(lyricBlurAmount),
-                lyricOffset: CGFloat(lyricOffset)
+                lyricOffset: CGFloat(lyricOffset),
+                onTapLyric: {
+                    guard !layoutMode else { return }
+                    BeansHaptics.tap()
+                    toggleQuickDock()
+                },
+                onLongPressAction: {
+                    guard !layoutMode else { return }
+                    BeansHaptics.select()
+                    closeQuickDock()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                }
             ) { line in
                 BeansHaptics.tap()
                 seekToLyric(line)
@@ -622,14 +679,6 @@ struct PlayerView: View {
             .clipped()
             .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $capsuleLayoutData))
             .contentShape(Rectangle())
-            // 点一下预览歌词直接进全屏歌词（和左滑一致），点具体某行仍然会跳到那句
-            .simultaneousGesture(
-                TapGesture().onEnded {
-                    guard !layoutMode else { return }
-                    BeansHaptics.tap()
-                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
-                }
-            )
         }
     }
 
@@ -681,6 +730,37 @@ struct PlayerView: View {
         }
         .buttonStyle(GlassPressButtonStyle())
         .accessibilityLabel(title)
+    }
+
+    /// 经典风格播放键下面那排：评论 / 喜欢 / 下载 / 定时
+    private var classicActionRow: some View {
+        HStack(spacing: 0) {
+            capsuleActionButton(icon: "text.bubble", title: "评论", active: false) {
+                guard song != nil else { return }
+                showComments = true
+            }
+            capsuleActionButton(
+                icon: classicFavoriteActive ? "heart.fill" : "heart",
+                title: "喜欢",
+                active: classicFavoriteActive
+            ) {
+                guard let song else { return }
+                toggleLocalFavorite(song)
+            }
+            if downloadFeatureUnlocked {
+                capsuleActionButton(icon: "arrow.down.circle", title: "下载", active: false) {
+                    showDownloadPicker = true
+                }
+            }
+            capsuleActionButton(icon: "moon.zzz", title: "定时", active: false) {
+                showSleepTimer = true
+            }
+        }
+        .frame(maxWidth: 380)
+    }
+
+    private var classicFavoriteActive: Bool {
+        song.map { localLibrary.containsSong($0) } ?? false
     }
 
     /// 用户指定的「统一按钮颜色」；没开或没选色时为 nil
@@ -1245,6 +1325,12 @@ struct PlayerView: View {
                         },
                         onArtist: {
                             openArtistHome()
+                        },
+                        onLyricSearch: {
+                            showLyricSearch = true
+                        },
+                        onPortraitSearch: {
+                            showPortraitSearch = true
                         }
                     )
 
@@ -1298,6 +1384,9 @@ struct PlayerView: View {
                     },
                     onDownload: {
                         showDownloadPicker = true
+                    },
+                    onLyricSearch: {
+                        showLyricSearch = true
                     },
                     downloadFeatureUnlocked: downloadFeatureUnlocked
                 )
@@ -1368,6 +1457,11 @@ struct PlayerView: View {
                                 .padding(.top, 76)
                                 .zIndex(80)
                                 .transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+                        }
+
+                        if showQuickDock {
+                            quickDockLayer(bottomInset: geo.safeAreaInsets.bottom)
+                                .zIndex(45)
                         }
                     }
                 }
@@ -1785,7 +1879,8 @@ struct PlayerView: View {
                     primary: landscapeApplePrimaryColor,
                     secondary: landscapeAppleSecondaryColor,
                     lyricOffset: CGFloat(lyricOffset),
-                    gradient: lyricGradientStyle
+                    gradient: lyricGradientStyle,
+                    onTapLyric: {}
                 ) { line in
                     BeansHaptics.tap()
                     seekToLyric(line)
@@ -2478,11 +2573,7 @@ struct PlayerView: View {
                 }
 
                 Menu {
-                    Button("定时关闭") { showSleepTimer = true }
                     Button("添加到本地歌单") { showAddToLocalPlaylist = true }
-                    if downloadFeatureUnlocked {
-                        Button("下载歌曲") { showDownloadPicker = true }
-                    }
                     Button("播放器设置") { openPlayerSettings() }
                     Divider()
                     Button {
@@ -3781,7 +3872,12 @@ struct PlayerView: View {
                         blurAmount: CGFloat(lyricBlurAmount),
                         tilt: CGFloat(lyricTilt),
                         tiltY: CGFloat(lyricTiltY),
-                        lyricOffset: CGFloat(lyricOffset)
+                        lyricOffset: CGFloat(lyricOffset),
+                        onTapLyric: {
+                            guard !layoutMode else { return }
+                            BeansHaptics.tap()
+                            toggleQuickDock()
+                        }
                     ) { line in
                         BeansHaptics.tap()
                         seekToLyric(line)
@@ -3938,6 +4034,12 @@ struct PlayerView: View {
                         data: $iPadLandscapeLayoutData,
                         appliesTransform: !appliesPortraitLayout
                     ))
+            }
+
+            if layoutRenderingStyle == .classic {
+                // 经典风格：播放键下面再来一排小圆按钮，和胶囊那排一样
+                classicActionRow
+                    .padding(.top, 6)
             }
 
             if layoutRenderingStyle == .classic || layoutRenderingStyle == .capsule {
@@ -6560,6 +6662,10 @@ struct LyricsSection: View {
     var tiltY: CGFloat = 0
     /// 歌词进度偏移（秒）：正数提前、负数延后
     var lyricOffset: CGFloat = 0
+    /// 轻点歌词（不传就还是老逻辑：选中这一行、右侧冒时间+播放键）
+    var onTapLyric: (() -> Void)? = nil
+    /// 长按歌词（不传就还是老逻辑：进多选复制）
+    var onLongPressAction: (() -> Void)? = nil
     let onTapLine: (LyricLine) -> Void
 
     /// 长按歌词进入多选复制模式（可多选 / 全选复制）
@@ -6625,6 +6731,8 @@ struct LyricsSection: View {
                             .onTapGesture {
                                 if selectionMode {
                                     withAnimation(.easeInOut(duration: 0.2)) { toggleSelect(index) }
+                                } else if let onTapLyric {
+                                    scheduleLyricTapAction(onTapLyric)
                                 } else {
                                     scheduleLyricSelection(index, proxy: proxy)
                                 }
@@ -6643,6 +6751,10 @@ struct LyricsSection: View {
                                 isUserScrolling = false
                                 selectedLyricIndex = nil
                                 BeansHaptics.medium()
+                                if let onLongPressAction {
+                                    onLongPressAction()
+                                    return
+                                }
                                 withAnimation(.easeInOut(duration: 0.2)) {
                                     if !selectionMode {
                                         selectionMode = true
@@ -6867,6 +6979,16 @@ struct LyricsSection: View {
             selectedLyricIndex = nil
             focusedIndex = nil
             withAnimation(.easeInOut(duration: 0.3)) { scrollToCurrent(proxy) }
+        }
+    }
+
+    /// 轻点歌词：等 220ms 确认不是双击，再执行回调（弹底部小窗 / 进全屏歌词）
+    private func scheduleLyricTapAction(_ action: @escaping () -> Void) {
+        lyricTapTask?.cancel()
+        lyricTapTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            action()
         }
     }
 

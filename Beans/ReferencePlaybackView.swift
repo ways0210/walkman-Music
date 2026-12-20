@@ -58,6 +58,8 @@ struct ReferencePlaybackView: View {
     let onDownload: () -> Void
     let onPlayerSettings: () -> Void
     let onArtist: () -> Void
+    let onLyricSearch: () -> Void
+    let onPortraitSearch: () -> Void
 
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
     @AppStorage("beans.appleMusic.showVolume") private var showVolumeControl = false
@@ -80,6 +82,8 @@ struct ReferencePlaybackView: View {
     @State private var lyricTapTask: Task<Void, Never>?
     @State private var showCustomCoverPicker = false
     @State private var showSoftwareVolume = false
+    /// 底部小窗（轻点歌词弹出）
+    @State private var showQuickDock = false
 
     init(
         song: Song?,
@@ -92,7 +96,9 @@ struct ReferencePlaybackView: View {
         onAddToLocalPlaylist: @escaping () -> Void,
         onDownload: @escaping () -> Void,
         onPlayerSettings: @escaping () -> Void,
-        onArtist: @escaping () -> Void = {}
+        onArtist: @escaping () -> Void = {},
+        onLyricSearch: @escaping () -> Void = {},
+        onPortraitSearch: @escaping () -> Void = {}
     ) {
         self.song = song
         self.lyrics = lyrics
@@ -105,6 +111,8 @@ struct ReferencePlaybackView: View {
         self.onDownload = onDownload
         self.onPlayerSettings = onPlayerSettings
         self.onArtist = onArtist
+        self.onLyricSearch = onLyricSearch
+        self.onPortraitSearch = onPortraitSearch
     }
 
     private func layoutEntry(_ part: AppleMusicLayoutPart) -> PlayerLayoutEntry {
@@ -155,6 +163,12 @@ struct ReferencePlaybackView: View {
                     }
 
                     playbackControls(bottomInset: geometry.safeAreaInsets.bottom)
+                }
+
+                if showQuickDock {
+                    quickDockLayer(bottomInset: geometry.safeAreaInsets.bottom)
+                        .zIndex(60)
+                        .transition(.opacity)
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -316,20 +330,9 @@ struct ReferencePlaybackView: View {
             Menu {
                 Button("定时关闭", action: onSleepTimer)
                 Button("添加到本地歌单", action: onAddToLocalPlaylist)
-                customCoverActions
+                customCoverMenuItems(includeChange: false)
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
-                }
-                Divider()
-                Button {
-                    PlayerBackdropSettings.set(.cover)
-                } label: {
-                    Label("背景：专辑封面", systemImage: "square.stack.fill")
-                }
-                Button {
-                    PlayerBackdropSettings.set(.artist)
-                } label: {
-                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                 }
                 Button("播放器设置", action: onPlayerSettings)
                 Button("软件音量") {
@@ -470,22 +473,11 @@ struct ReferencePlaybackView: View {
                 Menu {
                     Button("定时关闭", action: onSleepTimer)
                     Button("添加到本地歌单", action: onAddToLocalPlaylist)
-                    customCoverActions
+                    customCoverMenuItems(includeChange: false)
                     if downloadFeatureUnlocked {
                         Button("下载歌曲", action: onDownload)
                     }
-                    Divider()
-                Button {
-                    PlayerBackdropSettings.set(.cover)
-                } label: {
-                    Label("背景：专辑封面", systemImage: "square.stack.fill")
-                }
-                Button {
-                    PlayerBackdropSettings.set(.artist)
-                } label: {
-                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
-                }
-                Button("播放器设置", action: onPlayerSettings)
+                    Button("播放器设置", action: onPlayerSettings)
                     Button("软件音量") {
                         showSoftwareVolume = true
                     }
@@ -582,20 +574,9 @@ struct ReferencePlaybackView: View {
                 Divider()
                 Button("定时关闭", action: onSleepTimer)
                 Button("添加到本地歌单", action: onAddToLocalPlaylist)
-                customCoverActions
+                customCoverMenuItems(includeChange: false)
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
-                }
-                Divider()
-                Button {
-                    PlayerBackdropSettings.set(.cover)
-                } label: {
-                    Label("背景：专辑封面", systemImage: "square.stack.fill")
-                }
-                Button {
-                    PlayerBackdropSettings.set(.artist)
-                } label: {
-                    Label("背景：歌手写真", systemImage: "person.crop.rectangle.fill")
                 }
                 Button("播放器设置", action: onPlayerSettings)
                 Button("软件音量") {
@@ -613,9 +594,17 @@ struct ReferencePlaybackView: View {
 
     @ViewBuilder
     private var customCoverActions: some View {
+        customCoverMenuItems(includeChange: true)
+    }
+
+    /// Apple Music 这个风格不换自定义封面，只留恢复默认和视频声音两项
+    @ViewBuilder
+    private func customCoverMenuItems(includeChange: Bool) -> some View {
         if let song {
-            Button("更换自定义封面") {
-                showCustomCoverPicker = true
+            if includeChange {
+                Button("更换自定义封面") {
+                    showCustomCoverPicker = true
+                }
             }
             if customCovers.isVideoCover(for: song) {
                 Toggle(
@@ -777,7 +766,7 @@ struct ReferencePlaybackView: View {
         .scaleEffect(visualFocus ? 1.06 : 0.84, anchor: .leading)
         .blur(radius: visualFocus ? 0 : 0.7)
         .onTapGesture {
-            scheduleLyricSelection(line.id, proxy: proxy)
+            scheduleLyricDockTap()
         }
         .simultaneousGesture(
             TapGesture(count: 2)
@@ -787,6 +776,53 @@ struct ReferencePlaybackView: View {
                 }
         )
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: visualFocus)
+    }
+
+    /// 轻点歌词：弹 / 收底部小窗（等 220ms 确认不是双击跳转）
+    private func scheduleLyricDockTap() {
+        lyricTapTask?.cancel()
+        lyricTapTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            BeansHaptics.tap()
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+                showQuickDock.toggle()
+            }
+        }
+    }
+
+    /// 底部小窗：这个风格不摆「专辑封面」，其它按钮都在
+    private func quickDockLayer(bottomInset: CGFloat) -> some View {
+        ZStack(alignment: .bottom) {
+            Color.black.opacity(0.001)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+                }
+
+            PlayerQuickDock(
+                showsCoverItem: false,
+                backdropMode: PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover,
+                textColor: primaryColor,
+                accentColor: accentColor,
+                bottomInset: bottomInset,
+                onArtist: {
+                    PlayerBackdropSettings.set(.artist)
+                    BeansHaptics.select()
+                    withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+                },
+                onLyricSearch: {
+                    withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+                    onLyricSearch()
+                },
+                onPortraitSearch: {
+                    withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+                    onPortraitSearch()
+                }
+            )
+            .transition(.move(edge: .bottom))
+        }
     }
 
     private func scheduleLyricSelection(_ id: UUID, proxy: ScrollViewProxy) {
@@ -1296,6 +1332,8 @@ struct AppleMusicLyricsSection: View {
     let secondary: Color
     let lyricOffset: CGFloat
     var gradient: LinearGradient? = nil
+    /// 轻点歌词（传了就只执行它，不再冒时间 + 播放键；播放键只在滑动时出现）
+    var onTapLyric: (() -> Void)? = nil
     let onTapLine: (LyricLine) -> Void
 
     @State private var lyricCenters: [UUID: CGFloat] = [:]
@@ -1481,7 +1519,16 @@ struct AppleMusicLyricsSection: View {
         .scaleEffect(visualFocus ? 1.06 : 0.84, anchor: .leading)
         .blur(radius: visualFocus ? 0 : 0.7)
         .onTapGesture {
-            scheduleLyricSelection(line.id, proxy: proxy)
+            if let onTapLyric {
+                lyricTapTask?.cancel()
+                lyricTapTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 220_000_000)
+                    guard !Task.isCancelled else { return }
+                    onTapLyric()
+                }
+            } else {
+                scheduleLyricSelection(line.id, proxy: proxy)
+            }
         }
         .simultaneousGesture(
             TapGesture(count: 2)

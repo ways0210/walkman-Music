@@ -55,7 +55,10 @@ final class ArtistPortraitStore {
     private let mapKey = "beans.artistPortraitList.v2"
     private let legacyKey = "beans.artistPortraitMap.v1"
     private let pinKey = "beans.artistPortraitPins.v1"
+    /// 本地照片 + 手动选中的网络图混在一起用的池子（点「应用」才写进来），key 用归一化歌手名
+    private let mixKey = "beans.artistPortraitMix.v1"
     private var map: [String: [String]]
+    private var mixMap: [String: [String]]
     /// 手动搜索并选定的写真：key 同 map，值是固定那张，轮换时优先用它
     private var pins: [String: String]
     private var inFlight: [String: Task<[URL], Never>] = [:]
@@ -69,6 +72,49 @@ final class ArtistPortraitStore {
             map = [:]
         }
         pins = (UserDefaults.standard.dictionary(forKey: pinKey) as? [String: String]) ?? [:]
+        mixMap = (UserDefaults.standard.dictionary(forKey: mixKey) as? [String: [String]]) ?? [:]
+    }
+
+    // MARK: - 本地 + 网络混用（写真面板的「应用」）
+
+    /// 歌手名归一化：去掉空格、括号内容和后缀，只留主名字
+    private static func mixKeyName(_ name: String) -> String {
+        var text = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        for pair in [("（", "）"), ("(", ")"), ("【", "】"), ("[", "]")] {
+            while let start = text.range(of: pair.0), let end = text.range(of: pair.1, range: start.upperBound..<text.endIndex) {
+                text.removeSubrange(start.lowerBound..<end.upperBound)
+            }
+        }
+        return text.replacingOccurrences(of: " ", with: "")
+    }
+
+    func hasMixed(name: String) -> Bool {
+        !(mixMap[Self.mixKeyName(name)] ?? []).isEmpty
+    }
+
+    /// 点「应用」：把本地照片和选中的网络图合成一组，之后这个歌手所有歌都用这一组
+    func setMixed(urls: [URL], name: String) {
+        guard !urls.isEmpty else { return }
+        mixMap[Self.mixKeyName(name)] = urls.map(\.absoluteString)
+        UserDefaults.standard.set(mixMap, forKey: mixKey)
+    }
+
+    func clearMixed(name: String) {
+        mixMap.removeValue(forKey: Self.mixKeyName(name))
+        UserDefaults.standard.set(mixMap, forKey: mixKey)
+    }
+
+    /// 混用池：只返回真的还在本机的文件，图被删了自动忽略
+    func mixedURLs(name: String) -> [URL] {
+        guard let raws = mixMap[Self.mixKeyName(name)], !raws.isEmpty else { return [] }
+        let urls = raws.compactMap { URL(string: $0) }
+        let alive = urls.filter { $0.isFileURL && FileManager.default.fileExists(atPath: $0.path) }
+        if alive.isEmpty {
+            mixMap.removeValue(forKey: Self.mixKeyName(name))
+            UserDefaults.standard.set(mixMap, forKey: mixKey)
+            return []
+        }
+        return alive
     }
 
     /// 手动搜索写真：走和自动流程同一套筛选（900px 以上、一张脸），最多返回 12 张
@@ -214,8 +260,10 @@ final class ArtistPortraitStore {
         }
         map.removeAll()
         pins.removeAll()
+        mixMap.removeAll()
         UserDefaults.standard.set(map, forKey: mapKey)
         UserDefaults.standard.set(pins, forKey: pinKey)
+        UserDefaults.standard.set(mixMap, forKey: mixKey)
         inFlight.removeAll()
         return names.count
     }
@@ -289,6 +337,9 @@ final class ArtistPortraitStore {
 
     /// 只在本地缓存里找（不发请求），拿到的是这个歌手已经解析过的全部写真。
     func cachedURLs(name: String, source: SongSource) -> [URL] {
+        // 手动点过「应用」的：本地 + 网络图混在一起，整组一起轮换
+        let mixed = mixedURLs(name: name)
+        if !mixed.isEmpty { return mixed }
         // 相册里自己传的写真最优先，按歌手名存，换平台也照样用
         let local = ArtistPhotoLibrary.shared.photos(for: name)
         if !local.isEmpty { return local }

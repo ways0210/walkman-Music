@@ -25,6 +25,9 @@ struct ArtistPortraitSearchSheet: View {
     @State private var downloading = false
 
     @State private var localPhotos: [URL] = []
+    /// 已经点过「应用」（本地 + 选中的网络图合成一组）
+    @State private var appliedMix = false
+    @State private var applying = false
     @State private var showPhotoPicker = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var importing = false
@@ -82,12 +85,17 @@ struct ArtistPortraitSearchSheet: View {
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if isPinned {
-                        Button("恢复自动") {
-                            onClearPin()
-                            dismiss()
+                    HStack(spacing: 12) {
+                        if !localPhotos.isEmpty {
+                            applyButton
                         }
-                        .foregroundStyle(Color.beansComment)
+                        if isPinned {
+                            Button("恢复自动") {
+                                onClearPin()
+                                dismiss()
+                            }
+                            .foregroundStyle(Color.beansComment)
+                        }
                     }
                 }
             }
@@ -109,6 +117,33 @@ struct ArtistPortraitSearchSheet: View {
         .task {
             if !searchedOnce { await search() }
         }
+    }
+
+    // MARK: - 工具栏「应用」
+
+    /// 只有本地上传过照片才出现：不点它只用本地那几张，
+    /// 点了才把选中的网络图叠进本地这组一起轮换。
+    private var applyButton: some View {
+        Button {
+            guard !applying else { return }
+            if selected.isEmpty {
+                BeansHaptics.tap()
+                ToastCenter.shared.show("先在下面挑 1 张以上网络图，再点应用")
+                return
+            }
+            Task { await applySelection() }
+        } label: {
+            if applying {
+                ProgressView().controlSize(.small)
+            } else {
+                Label(appliedMix ? "已应用" : "应用", systemImage: appliedMix ? "checkmark.circle.fill" : "square.on.square")
+                    .labelStyle(.titleAndIcon)
+                    .font(BeansFont.appFont(14, .semibold))
+                    .foregroundStyle(selected.isEmpty ? Color.beansComment.opacity(0.5) : Color.beansAmber)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(applying)
     }
 
     // MARK: - 工具栏上传
@@ -181,7 +216,7 @@ struct ArtistPortraitSearchSheet: View {
                 .disabled(searching)
             }
 
-            Text("点一张直接替换，长按多选 2 张以上可下载当轮换；也能从相册传自己的图，传过的自动优先用")
+            Text("点一张直接替换，长按多选 2 张以上可下载当轮换；从相册传自己的图会自动优先用，想和网络图一起轮换就挑好再点右上角「应用」")
                 .font(BeansFont.appFont(11))
                 .foregroundStyle(Color.beansComment)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,7 +246,7 @@ struct ArtistPortraitSearchSheet: View {
                             .opacity(0.5)
                             .padding(.vertical, 4)
                         if !results.isEmpty {
-                            sectionTitle("网络搜索", subtitle: "长按多选 2 张以上可下载当轮换")
+                            sectionTitle("网络搜索", subtitle: "长按多选，选好点右上角「应用」和本地一起轮换")
                         }
                     }
 
@@ -302,12 +337,13 @@ struct ArtistPortraitSearchSheet: View {
             let isSelected = selected.contains(url.absoluteString)
             if isSelected {
                 selected.remove(url.absoluteString)
-            } else if selected.isEmpty {
-                // 没在挑多张时，点一下直接当成这张写真
+            } else if selected.isEmpty && localPhotos.isEmpty {
+                // 没本地图、也没在挑多张时，点一下直接当成这张写真
                 onSelect(url)
                 dismiss()
                 return
             } else {
+                // 有本地图的时候点网络图只是选中，得点右上角「应用」才会一起用
                 selected.insert(url.absoluteString)
             }
         } label: {
@@ -344,9 +380,16 @@ struct ArtistPortraitSearchSheet: View {
     private func reloadLocal() {
         let photos = ArtistPhotoLibrary.shared.photos(for: artistName)
         localPhotos = photos
-        if !photos.isEmpty {
-            onApplyRotation(photos)
+        let mixed = ArtistPortraitStore.shared.hasMixed(name: artistName)
+        appliedMix = mixed
+        if photos.isEmpty {
+            ArtistPortraitStore.shared.clearMixed(name: artistName)
+            appliedMix = false
+            return
         }
+        // 点过「应用」的不要被本地图覆盖掉
+        guard !mixed else { return }
+        onApplyRotation(photos)
     }
 
     private func importPicked(_ items: [PhotosPickerItem]) async {
@@ -378,6 +421,21 @@ struct ArtistPortraitSearchSheet: View {
         results = found
         searchedOnce = true
         searching = false
+    }
+
+    /// 本地照片 + 选中的网络图合成一组（网络图先下到本机，断网也能用）
+    private func applySelection() async {
+        let remote = results.filter { selected.contains($0.absoluteString) }
+        guard !remote.isEmpty, !localPhotos.isEmpty else { return }
+        applying = true
+        let downloaded = await ArtistPortraitStore.shared.downloadPortraits(remote, name: artistName)
+        let pool = localPhotos + downloaded
+        ArtistPortraitStore.shared.setMixed(urls: pool, name: artistName)
+        applying = false
+        appliedMix = true
+        onApplyRotation(pool)
+        BeansHaptics.success()
+        ToastCenter.shared.show("已给 \(artistName) 用上 \(pool.count) 张，本地 \(localPhotos.count) 张 + 网络 \(downloaded.count) 张")
     }
 
     private func downloadSelection() async {
