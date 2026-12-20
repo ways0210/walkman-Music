@@ -337,8 +337,6 @@ struct ThirdPartySourceManagerSheet: View {
                     ForEach(Array(visibleSources.enumerated()), id: \.element.id) { index, source in
                         SourceRow(
                             source: source,
-                            canMoveUp: index > 0,
-                            canMoveDown: index < visibleSources.count - 1,
                             onEdit: {
                                 editingDraft = ThirdPartySourceDraft(source: source)
                             },
@@ -346,12 +344,6 @@ struct ThirdPartySourceManagerSheet: View {
                                 if store.removeSource(id: source.id) {
                                     importStatus = beansLocalized("已删除音源：\(source.name)", "Deleted source: \(source.name)")
                                 }
-                            },
-                            onMoveUp: {
-                                store.moveManagementSource(id: source.id, by: -1)
-                            },
-                            onMoveDown: {
-                                store.moveManagementSource(id: source.id, by: 1)
                             },
                             onToggle: { enabled in
                                 store.updateEnabled(id: source.id, enabled: enabled)
@@ -372,6 +364,12 @@ struct ThirdPartySourceManagerSheet: View {
                             isUpdating: updateCenter.updatingIDs.contains(source.id),
                             updateStatus: updateCenter.message(for: source.id)
                         )
+                        .dropDestination(for: String.self) { items, _ in
+                            guard let movedID = items.first else { return false }
+                            store.moveSource(id: movedID, before: source.id)
+                            BeansHaptics.tap()
+                            return true
+                        }
                     }
                 }
             }
@@ -487,12 +485,8 @@ private enum ThirdPartySourceImportMode: String, CaseIterable, Identifiable {
 
 private struct SourceRow: View {
     let source: ThirdPartySource
-    let canMoveUp: Bool
-    let canMoveDown: Bool
     let onEdit: () -> Void
     let onRemove: () -> Void
-    let onMoveUp: () -> Void
-    let onMoveDown: () -> Void
     let onToggle: (Bool) -> Void
     let onCheck: () -> Void
     let isChecking: Bool
@@ -613,23 +607,21 @@ private struct SourceRow: View {
                 .disabled(isChecking)
                 .accessibilityLabel(beansLocalized("检测音源状态", "Check source status"))
 
-                Button {
-                    onMoveUp()
-                } label: {
-                    Image(systemName: "chevron.up")
-                }
-                .buttonStyle(.plain)
-                .disabled(!canMoveUp)
-                .foregroundStyle(canMoveUp ? Color.beansAmber : Color.beansComment.opacity(0.35))
-
-                Button {
-                    onMoveDown()
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .buttonStyle(.plain)
-                .disabled(!canMoveDown)
-                .foregroundStyle(canMoveDown ? Color.beansAmber : Color.beansComment.opacity(0.35))
+                // 按住这里上下拖，直接换顺序
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.beansComment.opacity(0.75))
+                    .frame(width: 30, height: 30)
+                    .contentShape(Rectangle())
+                    .draggable(source.id) {
+                        Text(source.name)
+                            .font(BeansFont.appFont(13, .semibold))
+                            .foregroundStyle(Color.beansLabel)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .background(.ultraThinMaterial, in: Capsule())
+                    }
+                    .accessibilityLabel("按住拖动排序")
 
                 Spacer()
 

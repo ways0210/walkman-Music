@@ -199,6 +199,18 @@ final class UnblockSourceStore: ObservableObject {
         sources = merged.filter { seen.insert($0.id).inserted }
     }
 
+    /// 拖动排序：把 id 对应的音源放到 targetID 那一行的位置。
+    func moveSource(id: String, before targetID: String) {
+        guard id != targetID,
+              let from = sources.firstIndex(where: { $0.id == id }),
+              let to = sources.firstIndex(where: { $0.id == targetID }) else { return }
+        var list = sources
+        let item = list.remove(at: from)
+        let insertAt = from < to ? to - 1 : to
+        list.insert(item, at: max(0, min(insertAt, list.count)))
+        sources = list
+    }
+
     func addSource(_ source: ThirdPartySource) {
         upsert(source)
     }

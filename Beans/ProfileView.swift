@@ -145,6 +145,8 @@ struct ProfileView: View {
     @State private var showAccountHub = false
     /// 设置页（外观 + 歌词翻译等）
     @State private var showSettings = false
+    /// 「我的」页顶部的设置搜索框
+    @State private var profileSettingsSearch = ""
     /// 只在开发者设备的“我的”页面底部显示。
     @State private var showDeveloperTools = false
     @State private var themeRevealSnapshot: UIImage?
@@ -396,10 +398,7 @@ struct ProfileView: View {
                     .foregroundStyle(Color.beansLabel)
             }
             Spacer()
-            HStack(spacing: 10) {
-                profileThemeToggleButton
-                profileSettingsButton
-            }
+            profileThemeToggleButton
         }
         .padding(.top, 8)
     }
@@ -412,7 +411,6 @@ struct ProfileView: View {
                     .foregroundStyle(Color.beansLabel)
                 Spacer(minLength: 12)
                 profileThemeToggleButton
-                profileSettingsButton
             }
             Rectangle()
                 .fill(Color.beansLabel.opacity(0.10))
@@ -421,6 +419,62 @@ struct ProfileView: View {
         .padding(.top, 4)
     }
 
+
+    /// 「我的」页顶部的设置搜索框（和设置里的搜索共用一份关键词）
+    private var profileSettingsSearchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Color.beansComment)
+            TextField("搜索设置", text: $profileSettingsSearch)
+                .font(BeansFont.appFont(13))
+                .foregroundStyle(Color.beansLabel)
+                .submitLabel(.search)
+            if !profileSettingsSearch.isEmpty {
+                Button {
+                    profileSettingsSearch = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Color.beansComment)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 40)
+        .background {
+            BeansGlass(shape: Capsule())
+        }
+        .overlay {
+            Capsule()
+                .strokeBorder(Color.beansLabel.opacity(0.08), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// 页面最底部：听歌时长 + 关注的歌手
+    private var profileStatsCard: some View {
+        HStack(spacing: 0) {
+            profileStat(
+                title: isEnglish ? "Listening time" : "听歌时长",
+                value: player.formattedListeningDuration,
+                icon: "clock"
+            )
+
+            Rectangle()
+                .fill(Color.beansLabel.opacity(0.10))
+                .frame(width: 1, height: 30)
+                .padding(.horizontal, 12)
+
+            followedArtistsEntry(isEnglish: isEnglish)
+        }
+        .padding(16)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .beansCardShadow(radius: 8, y: 3)
+    }
 
     private var sourceManagerCard: some View {
         Button {
@@ -537,10 +591,15 @@ struct ProfileView: View {
                     } else {
                         header
                     }
-                    customAvatarCard
+                    profileSettingsSearchField
                     localSongsCard
-                    downloadManagerCard
+                    SettingsView(embedded: true, externalSearch: $profileSettingsSearch)
+                        .environmentObject(theme)
+                        .environmentObject(player)
+                        .environmentObject(auth)
                     sourceManagerCard
+                    downloadManagerCard
+                    profileStatsCard
                     profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
                         developerToolsCard
@@ -1986,6 +2045,10 @@ struct AccountHubSheet: View {
 
 struct SettingsView: View {
     var onClose: (() -> Void)? = nil
+    /// 嵌进「我的」页时：不画背景、不套滚动层，直接输出设置分组。
+    var embedded = false
+    /// 嵌入模式下由外部持有搜索关键词。
+    var externalSearch: Binding<String>? = nil
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
@@ -2108,7 +2171,7 @@ struct SettingsView: View {
     @State private var disclaimerExpanded = false
     @State private var showFloatingImagePicker = false
     @State private var showTabVisibilitySettings = false
-    @State private var settingsSearchText = ""
+    @State private var settingsSearchLocal = ""
     @State private var settingsContentReady = false
     @State private var runtimeEnvironmentExpanded = false
     @AppStorage(BeansLockScreenArtwork.enabledKey) private var lockScreenImmersiveArtworkEnabled = true
@@ -2135,7 +2198,7 @@ struct SettingsView: View {
     }
 
     private func settingsMatches(_ terms: String...) -> Bool {
-        let query = settingsSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let query = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
         return terms.joined(separator: " ").localizedCaseInsensitiveContains(query)
     }
@@ -2412,23 +2475,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        ZStack {
-            // Settings is presented over the home screen. Sample the same
-            // wallpaper/backdrop as the home cards so its clear glass does not
-            // turn into a milky white surface at either sheet detent.
-            GlassBackdrop(
-                customColor: theme.customBackground,
-                homeMode: true
-            )
-            SettingsCompactGlassSurface()
-            if settingsContentReady {
-                settingsScrollContent
-            } else {
-                ProgressView()
-                    .tint(Color.beansAmber)
-                    .controlSize(.regular)
-            }
-        }
+        content
         .environment(\.beansSettingsPerformanceMode, false)
         .preferredColorScheme(themeMode.colorScheme)
         .onAppear {
@@ -2563,6 +2610,43 @@ struct SettingsView: View {
         }
     }
 
+    @ViewBuilder
+    private var content: some View {
+        if embedded {
+            VStack(alignment: .leading, spacing: 20) {
+                AnyView(coreSettingsGroup)
+                AnyView(wallpaperSettingsGroup)
+                AnyView(playbackSettingsGroup)
+                AnyView(utilitySettingsGroup)
+                if !hasSettingsSearchResults {
+                    Text("没有找到相关设置")
+                        .font(BeansFont.appFont(14))
+                        .foregroundStyle(Color.beansComment)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 32)
+                }
+            }
+        } else {
+            ZStack {
+                // Settings is presented over the home screen. Sample the same
+                // wallpaper/backdrop as the home cards so its clear glass does not
+                // turn into a milky white surface at either sheet detent.
+                GlassBackdrop(
+                    customColor: theme.customBackground,
+                    homeMode: true
+                )
+                SettingsCompactGlassSurface()
+                if settingsContentReady {
+                    settingsScrollContent
+                } else {
+                    ProgressView()
+                        .tint(Color.beansAmber)
+                        .controlSize(.regular)
+                }
+            }
+        }
+    }
+
     private var settingsScrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
@@ -2601,13 +2685,13 @@ struct SettingsView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Color.beansComment)
-            TextField("搜索设置", text: $settingsSearchText)
+            TextField("搜索设置", text: settingsSearchBinding)
                 .font(BeansFont.appFont(16, .medium))
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            if !settingsSearchText.isEmpty {
+            if !settingsSearchQuery.isEmpty {
                 Button {
-                    settingsSearchText = ""
+                    settingsSearchBinding.wrappedValue = ""
                     BeansHaptics.tap()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
@@ -2626,6 +2710,14 @@ struct SettingsView: View {
                 .strokeBorder(Color.beansLabel.opacity(0.08), lineWidth: 1)
                 .allowsHitTesting(false)
         }
+    }
+
+    private var settingsSearchQuery: String {
+        externalSearch?.wrappedValue ?? settingsSearchLocal
+    }
+
+    private var settingsSearchBinding: Binding<String> {
+        externalSearch ?? $settingsSearchLocal
     }
 
     private var showAppearanceSettings: Bool { settingsMatches("主题 外观 背景 壁纸 字体 底栏 颜色 赞助") }
@@ -2841,25 +2933,6 @@ struct SettingsView: View {
                     }
                     .tint(Color.beansAmber)
 
-                    Divider().overlay(Color.beansComment.opacity(0.15))
-                    Button {
-                        showSourceManager = true
-                        BeansHaptics.tap()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "shippingbox.fill")
-                            Text("管理 / 导入音源")
-                            Spacer()
-                            Text("\(customSourceCount) 个")
-                                .foregroundStyle(Color.beansComment)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 11, weight: .semibold))
-                        }
-                        .font(BeansFont.appFont(13, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 4)
                 .padding(.bottom, 14)

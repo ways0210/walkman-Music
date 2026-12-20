@@ -644,6 +644,8 @@ struct LocalPlaylistDetailSheet: View {
             Text("已选歌曲会复制到目标歌单，当前歌单中的歌曲不会被移除。")
         }
         .modifier(BeansSheetModifier(detents: [.medium, .large], dragIndicator: true))
+        // 点歌后底部出现播放条，不用退回上一层看播放状态
+        .beansDetailMiniPlayer()
     }
 
     private var hasOtherPlaylist: Bool {
