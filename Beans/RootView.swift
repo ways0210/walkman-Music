@@ -284,6 +284,10 @@ struct RootView: View {
         BeansUIStyle(rawValue: uiStyleRaw) == .nativeClean
     }
 
+    private var miniPlayerAccessoryActive: Bool {
+        player.currentSong != nil && !queueOverlayPresented
+    }
+
     private var usesPadSidebar: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
     }
@@ -310,7 +314,7 @@ struct RootView: View {
                     nativeTabs(isPadLandscape: false)
                         .modifier(
                             MiniPlayerAccessoryModifier(
-                                isActive: player.currentSong != nil && !queueOverlayPresented && true,
+                                isActive: miniPlayerAccessoryActive,
                                 showPlayer: $showPlayer,
                                 clock: player.clock,
                                 colorScheme: colorScheme,
