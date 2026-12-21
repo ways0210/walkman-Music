@@ -306,6 +306,27 @@ struct PlayerView: View {
     /// 进度条上方的音源胶囊：显示当前音源，点一下可手动切换。
     /// 音源名字可能很长（带「(赞助版)[过期: …]」后缀），这里统一收短，避免顶到时间上。
     private var playerSourceBadge: some View {
+        Group {
+            if player.currentSong?.localFilePath != nil {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(controlAccent)
+                        .frame(width: 5, height: 5)
+                    Text("本地歌曲")
+                        .lineLimit(1)
+                }
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(palette.text.opacity(0.82))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.ultraThinMaterial, in: Capsule())
+            } else {
+                sourceSwitchBadge
+            }
+        }
+    }
+
+    private var sourceSwitchBadge: some View {
         Button {
             showSourcePicker = true
         } label: {

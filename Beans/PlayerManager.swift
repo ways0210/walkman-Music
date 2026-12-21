@@ -566,9 +566,26 @@ final class PlayerManager: NSObject, ObservableObject {
     func play(songs: [Song], startAt index: Int = 0) {
         guard !songs.isEmpty else { return }
         guard ensurePlaybackAllowed() else { return }
+        let safeIndex = min(max(index, 0), songs.count - 1)
+        let target = songs[safeIndex]
+        // 点的是正在放的这一首：只把队列换成新列表，音乐继续放，别从 0 秒重来
+        if player != nil, currentSong?.identityKey == target.identityKey {
+            let keepPlaying = isPlaying
+            queue = songs
+            currentIndex = safeIndex
+            buildPlayOrder()
+            if playMode == .shuffle {
+                orderPosition = playOrder.firstIndex(of: safeIndex) ?? 0
+            } else {
+                orderPosition = safeIndex
+            }
+            isPlaying = keepPlaying
+            savePersistedPlaybackState()
+            return
+        }
         queue = songs
         buildPlayOrder()
-        jumpToOrderPosition(min(max(index, 0), songs.count - 1))
+        jumpToOrderPosition(safeIndex)
     }
 
     /// 追加后台继续加载的私人漫游歌曲，不打断当前歌曲或重置播放位置。

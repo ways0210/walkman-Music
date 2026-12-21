@@ -12,6 +12,7 @@ struct DownloadQualitySheet: View {
     @ObservedObject private var library = DownloadedLibraryIndex.shared
     @State private var selected: DownloadQuality
     @State private var resolvingLocal = false
+    @AppStorage(LocalSongDownloadBridge.autoImportKey) private var autoImportLocal = false
 
     init(song: Song) {
         self.song = song
@@ -70,9 +71,32 @@ struct DownloadQualitySheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     header
-                    Text("选择下载音质")
-                        .font(BeansFont.appFont(19, .bold))
-                        .foregroundStyle(Color.beansLabel)
+                    HStack(alignment: .center) {
+                        Text("选择下载音质")
+                            .font(BeansFont.appFont(19, .bold))
+                            .foregroundStyle(Color.beansLabel)
+                        Spacer(minLength: 8)
+                        Button {
+                            BeansHaptics.select()
+                            autoImportLocal.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: autoImportLocal ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text("同时导入本地")
+                                    .font(BeansFont.appFont(11, .semibold))
+                            }
+                            .foregroundStyle(autoImportLocal ? Color.beansAmber : Color.beansComment)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(
+                                Capsule().fill(
+                                    (autoImportLocal ? Color.beansAmber : Color.beansComment).opacity(0.14)
+                                )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
                     VStack(spacing: 0) {
                         ForEach(DownloadQuality.allCases, id: \.rawValue) { quality in
                             qualityRow(quality)
@@ -92,8 +116,11 @@ struct DownloadQualitySheet: View {
                             .font(BeansFont.appFont(11))
                             .foregroundStyle(Color.beansComment)
                     }
-                    LocalSongAutoImportToggle()
-                        .padding(.top, 2)
+                    if autoImportLocal {
+                        Text("下完会直接放进「本地歌曲」，所有下载入口都按这个设置走。")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansAmber.opacity(0.9))
+                    }
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 14)

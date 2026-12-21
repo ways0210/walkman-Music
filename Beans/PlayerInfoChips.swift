@@ -26,9 +26,27 @@ struct PlayerInfoChips: View {
         NetworkAudioQuality.thirdPartyPreferred
     }
 
+    /// 本地歌曲没有「音源」可选，这里只显示一行字，点了也没反应
+    private var isLocalSong: Bool {
+        player.currentSong?.localFilePath != nil
+    }
+
     var body: some View {
         HStack(spacing: 8) {
-            if showsSourceChip {
+            if showsSourceChip && isLocalSong {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(accentColor)
+                        .frame(width: 5, height: 5)
+                    Text("本地歌曲")
+                        .lineLimit(1)
+                }
+                .font(.system(size: fontSize, weight: .medium))
+                .foregroundStyle(textColor.opacity(0.88))
+                .padding(.horizontal, 11)
+                .padding(.vertical, 6)
+                .background(.ultraThinMaterial, in: Capsule())
+            } else if showsSourceChip {
                 Button {
                     BeansHaptics.tap()
                     showSourcePicker = true

@@ -84,17 +84,20 @@ struct ArtistPortraitSearchSheet: View {
                         }
                     }
                 }
-                ToolbarItem(placement: .confirmationAction) {
-                    HStack(spacing: 12) {
-                        if !localPhotos.isEmpty {
-                            applyButton
-                        }
-                        if isPinned {
-                            Button("恢复自动") {
-                                onClearPin()
-                                dismiss()
+                // 没内容时干脆不建这个位置，否则 iOS 26 会画出一个空的白色圆圈
+                if !localPhotos.isEmpty || !selected.isEmpty || isPinned {
+                    ToolbarItem(placement: .confirmationAction) {
+                        HStack(spacing: 12) {
+                            if !localPhotos.isEmpty || !selected.isEmpty {
+                                applyButton
                             }
-                            .foregroundStyle(Color.beansComment)
+                            if isPinned {
+                                Button("恢复自动") {
+                                    onClearPin()
+                                    dismiss()
+                                }
+                                .foregroundStyle(Color.beansComment)
+                            }
                         }
                     }
                 }
@@ -133,14 +136,24 @@ struct ArtistPortraitSearchSheet: View {
             }
             Task { await applySelection() }
         } label: {
-            if applying {
-                ProgressView().controlSize(.small)
-            } else {
-                Label(appliedMix ? "已应用" : "应用", systemImage: appliedMix ? "checkmark.circle.fill" : "square.on.square")
-                    .labelStyle(.titleAndIcon)
-                    .font(BeansFont.appFont(14, .semibold))
-                    .foregroundStyle(selected.isEmpty ? Color.beansComment.opacity(0.5) : Color.beansAmber)
+            HStack(spacing: 4) {
+                if applying {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: appliedMix ? "checkmark.circle.fill" : "square.on.square")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(appliedMix ? "已应用" : "应用")
+                        .font(BeansFont.appFont(14, .semibold))
+                }
             }
+            .foregroundStyle(selected.isEmpty ? Color.beansComment.opacity(0.55) : Color.beansAmber)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(
+                    (selected.isEmpty ? Color.beansComment : Color.beansAmber).opacity(0.16)
+                )
+            )
         }
         .buttonStyle(.plain)
         .disabled(applying)
