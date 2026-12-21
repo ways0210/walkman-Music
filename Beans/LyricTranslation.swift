@@ -119,6 +119,14 @@ enum LyricTranslationService {
         if let tlyric = await neteaseTranslation(song: song), !tlyric.isEmpty {
             LyricParser.mergeTranslation(&lines, raw: tlyric)
             if hasTranslation(lines) {
+                // 网易云的翻译经常只覆盖一部分行（副歌有、主歌空），剩下的用机翻补齐，
+                // 不然会出现「一句中文一句原文」的样子。
+                let missing = lines.filter {
+                    ($0.translation?.isEmpty ?? true) && !$0.text.trimmingCharacters(in: .whitespaces).isEmpty
+                }.count
+                if missing > max(2, lines.count / 6) {
+                    _ = await machineTranslate(&lines, target: target)
+                }
                 saveCacheTranslation(lines: lines, cacheKey: cacheKey, tlyric: tlyric)
                 return
             }
@@ -239,34 +247,41 @@ enum LyricTranslationService {
 
     // MARK: - 机翻兜底
 
-    /// 把整段歌词按句拼一次请求，返回按行拆好的译文
+    /// 把歌词分批送去机翻：一批 16 行，哪批失败只影响那一批，
+    /// 这样不会因为某一行或总长度超限就整首没翻译。
     private static func machineTranslate(_ lines: inout [LyricLine], target: LyricTranslationTarget) async -> Bool {
-        let candidates = lines.indices.filter { lines[$0].translation?.isEmpty != false }
+        let candidates = Array(lines.indices.filter { lines[$0].translation?.isEmpty != false }.prefix(160))
         guard !candidates.isEmpty else { return false }
-        let limited = candidates.prefix(80)
-        let source = limited.map { lines[$0].text }.joined(separator: "\n")
-        guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
         let targetCode = target == .english ? "en" : "zh"
-        // 挨个试国内能通的接口：腾讯交互翻译 → 有道 → Google（境外兜底）
-        func usable(_ text: String?) -> Bool {
-            guard let text, !text.isEmpty else { return false }
-            return text.components(separatedBy: "\n").count == limited.count
-        }
+        let chunkSize = 16
+        var index = 0
+        while index < candidates.count {
+            let upper = min(index + chunkSize, candidates.count)
+            let chunk = Array(candidates[index..<upper])
+            index = upper
+            let source = chunk.map { lines[$0].text }.joined(separator: "\n")
+            guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
 
-        var translated: String? = await tencentTranslate(source, target: targetCode)
-        if !usable(translated) {
-            translated = await youdaoTranslate(source, target: targetCode)
-        }
-        if !usable(translated) {
-            translated = await googleTranslate(source, target: target == .english ? "en" : "zh-CN")
-        }
-        guard usable(translated), let translated else { return false }
-        let pieces = translated.components(separatedBy: "\n")
-        for (offset, index) in limited.enumerated() {
-            let text = pieces[offset].trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !text.isEmpty else { continue }
-            lines[index].translation = text
+            func usable(_ text: String?) -> Bool {
+                guard let text, !text.isEmpty else { return false }
+                return text.components(separatedBy: "\n").count == chunk.count
+            }
+
+            var translated: String? = await tencentTranslate(source, target: targetCode)
+            if !usable(translated) {
+                translated = await youdaoTranslate(source, target: targetCode)
+            }
+            if !usable(translated) {
+                translated = await googleTranslate(source, target: target == .english ? "en" : "zh-CN")
+            }
+            guard usable(translated), let translated else { continue }
+            let pieces = translated.components(separatedBy: "\n")
+            for (offset, lineIndex) in chunk.enumerated() {
+                let text = pieces[offset].trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !text.isEmpty else { continue }
+                lines[lineIndex].translation = text
+            }
         }
         return hasTranslation(lines)
     }
@@ -363,7 +378,7 @@ enum LyricTranslationService {
 
     /// 「这首没翻出来」的记录：只压 12 小时，过了还能再试，
     /// 免得网络当时不通就一辈子没翻译。
-    private static let missRetryInterval: TimeInterval = 12 * 3600
+    private static let missRetryInterval: TimeInterval = 3 * 3600
 
     private static func didMiss(_ key: String) -> Bool {
         guard !key.isEmpty else { return false }

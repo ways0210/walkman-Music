@@ -808,10 +808,14 @@ enum LyricParser {
         var used = Set<Int>()
         for i in lines.indices {
             guard lines[i].translation?.isEmpty != false else { continue }
+            let originText = lines[i].text.trimmingCharacters(in: .whitespacesAndNewlines)
             var bestIndex: Int?
             var bestGap = Double.greatestFiniteMagnitude
             for (index, item) in trans.enumerated() where !used.contains(index) {
                 guard !item.text.isEmpty else { continue }
+                // 有些平台的「翻译」其实是原文重复（中英对照格式），这种不算译文，跳过
+                let candidateText = item.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if candidateText.caseInsensitiveCompare(originText) == .orderedSame { continue }
                 let gap = abs(item.time - lines[i].time)
                 if gap < bestGap {
                     bestGap = gap

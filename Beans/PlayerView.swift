@@ -500,9 +500,38 @@ struct PlayerView: View {
                 }
             }
             .contentShape(Rectangle())
-            .simultaneousGesture(capsuleSwipeGesture, including: layoutMode ? .subviews : .all)
-            .simultaneousGesture(commentSwipeGesture, including: layoutMode ? .subviews : .all)
+            // 注意：这里必须用 .gesture 而不是 .simultaneousGesture(including: .all)。
+            // simultaneousGesture 会和子视图抢手势判定，导致胶囊、播放、上下曲这些按钮
+            // 要么点不动，要么得点好几下才有反应。.gesture 优先级低于子视图按钮，只负责空白处滑动。
+            .gesture(capsuleSwipeCombinedGesture)
         }
+    }
+
+    /// 胶囊风格：左滑出完整歌词 / 右滑收回 / 上滑进评论，合成一个低优先级手势。
+    private var capsuleSwipeCombinedGesture: some Gesture {
+        DragGesture(minimumDistance: 32)
+            .onEnded { value in
+                let dx = value.translation.width
+                let dy = value.translation.height
+                // 竖直上滑 → 评论
+                if !showLyrics, !layoutMode, dy < -54, abs(dy) > abs(dx), song != nil {
+                    BeansHaptics.medium()
+                    showComments = true
+                    return
+                }
+                guard abs(dx) > abs(dy) * 1.8, abs(dy) < 60 else { return }
+                let startTop = value.startLocation.y < UIScreen.main.bounds.height * 0.58
+                if dx < -96, !showLyrics, startTop {
+                    BeansHaptics.select()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                } else if dx > 96, showLyrics {
+                    BeansHaptics.tap()
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showLyrics = false
+                        immersiveLyrics = false
+                    }
+                }
+            }
     }
 
     /// 写真模式全屏歌词顶部的歌名与四项胶囊，位置跟着歌词一起排。
@@ -1476,7 +1505,7 @@ struct PlayerView: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .simultaneousGesture(commentSwipeGesture, including: .all)
+                    .gesture(commentSwipeGesture)
                 }
             } else {
                 GeometryReader { geo in
@@ -2471,7 +2500,7 @@ struct PlayerView: View {
         .padding(.top, 6)
         .padding(.bottom, max(10, bottomInset + 2))
         .frame(maxWidth: .infinity)
-        .simultaneousGesture(
+        .gesture(
             layoutRenderingStyle == .vinyl || layoutRenderingStyle == .record
                 ? AnyGesture(
                     DragGesture(minimumDistance: 24)
@@ -2939,7 +2968,7 @@ struct PlayerView: View {
         }
         .padding(.bottom, deckInset + playerSafeBottom(geo))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .simultaneousGesture(
+        .gesture(
             DragGesture(minimumDistance: 24)
                 .onEnded { value in
                     guard value.translation.height < -54,
