@@ -26,6 +26,7 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
     case lyric = "歌词"
     case grabber = "指示线"
     case capsuleActions = "底部四个按钮"
+    case mvEntry = "MV 视频按钮"
 
     var id: String { rawValue }
 
@@ -33,13 +34,13 @@ enum PlayerLayoutPart: String, CaseIterable, Identifiable {
         [
             .topBack, .topFavorite, .cover, .title, .previewLyric,
             .progress, .controls, .loop, .previous, .playPause, .next, .queue,
-            .lyric, .grabber,
+            .lyric, .grabber, .mvEntry,
         ]
     }
 
     /// 简洁胶囊只有封面 / 歌名 / 歌词三块需要挪，其它都是自适应排版
     static var capsuleEditableCases: [PlayerLayoutPart] {
-        [.cover, .title, .previewLyric, .progress, .controls, .capsuleActions]
+        [.cover, .title, .previewLyric, .progress, .controls, .capsuleActions, .mvEntry]
     }
 
     static var vinylEditableCases: [PlayerLayoutPart] {
@@ -64,6 +65,7 @@ enum AppleMusicLayoutPart: String, CaseIterable, Identifiable {
     case next = "下一首"
     case volume = "音量条"
     case actions = "底部按钮"
+    case mv = "MV 视频按钮"
 
     var id: String { rawValue }
 }
@@ -246,7 +248,7 @@ enum PlayerLayoutStore {
             return PlayerLayoutEntry(x: 0, y: 27, scale: 0.7)
         case .lyric:
             return PlayerLayoutEntry(x: 0, y: 0, scale: 1)
-        case .capsuleActions:
+        case .capsuleActions, .mvEntry:
             return PlayerLayoutEntry()
         }
     }
@@ -484,7 +486,7 @@ final class AppleMusicLayoutStore: ObservableObject {
         switch part {
         case .top:
             return PlayerLayoutEntry(y: -63)
-        case .cover, .title, .previewLyric, .progress, .previous, .play, .next, .volume, .actions:
+        case .cover, .title, .previewLyric, .progress, .previous, .play, .next, .volume, .actions, .mv:
             return PlayerLayoutEntry()
         }
     }

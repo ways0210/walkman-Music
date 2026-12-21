@@ -108,6 +108,25 @@ final class BiliMVClient {
         return (cid, duration)
     }
 
+    /// 网易云 MV 取不到直链时，用「歌名 + 歌手」回 B 站临时找一条真能播的。
+    /// 只试前几条，避免拖慢进入播放的速度。
+    func firstPlayable(keyword: String) async -> String? {
+        let items = await search(keyword: keyword)
+        var failures = 0
+        for item in items {
+            guard let bvid = item["bvid"] as? String, !bvid.isEmpty else { continue }
+            guard let detail = await detail(bvid: bvid) else {
+                failures += 1
+                if failures >= 4 { break }
+                continue
+            }
+            if await playURL(bvid: bvid, cid: detail.cid) != nil { return bvid }
+            failures += 1
+            if failures >= 4 { break }
+        }
+        return nil
+    }
+
     /// 播放直链：免登录走 html5 通道，先要 720p，失败再降档。
     func playURL(bvid: String, cid: Int) async -> URL? {
         for qn in [64, 32, 16] {

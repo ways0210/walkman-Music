@@ -149,6 +149,7 @@ struct MVPlayerScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
+                .zIndex(40)
             }
 
             if model.showControls && !model.failed {
@@ -234,7 +235,7 @@ struct MVPlayerScreen: View {
 
                 Spacer(minLength: 12)
 
-                Text(mv.title)
+                Text(currentMV.title)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
@@ -698,17 +699,32 @@ final class MVPlaybackModel: ObservableObject {
     }
 
     /// 官方源优先：播不通就退回 B 站那条地址，避免按钮亮着却播不出来
+    /// 兜底搜索词：歌名 + 歌手主名，比只搜歌名命中率高又不至于跑偏。
+    private static func fallbackKeyword(_ mv: BiliMV) -> String {
+        let artist = BiliMVMatcher.primaryArtist(mv.author)
+        if artist.isEmpty || artist == mv.title { return mv.title }
+        return "\(mv.title) \(artist)"
+    }
+
     func load(mv: BiliMV) async {
         if mv.isNetease, let id = mv.neteaseId {
             if await loadNetease(id: id) { return }
             if let fallback = mv.fallbackBvid, !fallback.isEmpty {
-                await load(bvid: fallback)
+                if await load(bvid: fallback) { return }
+            }
+            if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
+               await load(bvid: bvid) {
                 return
             }
             fail()
             return
         }
-        await load(bvid: mv.bvid)
+        if await load(bvid: mv.bvid) { return }
+        if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
+           await load(bvid: bvid) {
+            return
+        }
+        fail()
     }
 
     private func loadNetease(id: Int) async -> Bool {
@@ -729,17 +745,22 @@ final class MVPlaybackModel: ObservableObject {
         return true
     }
 
-    func load(bvid: String) async {
+    @discardableResult
+    func load(bvid: String) async -> Bool {
         isLoading = true
         failed = false
 
+        guard !bvid.isEmpty else {
+            isLoading = false
+            return false
+        }
         guard let detail = await BiliMVClient.shared.detail(bvid: bvid) else {
-            fail()
-            return
+            isLoading = false
+            return false
         }
         guard let url = await BiliMVClient.shared.playURL(bvid: bvid, cid: detail.cid) else {
-            fail()
-            return
+            isLoading = false
+            return false
         }
 
         cid = detail.cid
@@ -750,6 +771,7 @@ final class MVPlaybackModel: ObservableObject {
         isLoading = false
         if detail.duration > 0 { duration = Double(detail.duration) }
         scheduleHide()
+        return true
     }
 
     private func fail() {

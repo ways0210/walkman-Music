@@ -407,8 +407,9 @@ struct PlayerView: View {
                 }
 
                 if !showLyrics && !immersiveLyrics {
-                    // MV 入口固定在进度条上方，和写真模式高度一致
+                    // MV 入口固定在进度条上方，位置可在布局编辑器里微调
                     MVEntryButton()
+                        .modifier(Layoutable(part: .mvEntry, enabled: layoutMode, data: $capsuleLayoutData))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         .padding(.trailing, 26)
                         .padding(.bottom, deckReserve + 6)
@@ -416,7 +417,7 @@ struct PlayerView: View {
                 }
 
                 if !immersiveLyrics {
-                    controlDeck(bottomInset: geo.safeAreaInsets.bottom + 68, deckData: $capsuleLayoutData)
+                    controlDeck(bottomInset: playerSafeBottom(geo) + 68, deckData: $capsuleLayoutData)
                         .frame(maxWidth: .infinity)
                         .frame(maxHeight: .infinity, alignment: .bottom)
                         .zIndex(9)
@@ -424,12 +425,12 @@ struct PlayerView: View {
                     capsuleActionRow
                         .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, max(8, geo.safeAreaInsets.bottom + 4))
+                        .padding(.bottom, max(8, playerSafeBottom(geo) + 4))
                         .zIndex(20)
                 }
 
                 if showQuickDock {
-                    quickDockLayer(bottomInset: geo.safeAreaInsets.bottom)
+                    quickDockLayer(bottomInset: playerSafeBottom(geo))
                         .zIndex(45)
                 }
 
@@ -1395,7 +1396,7 @@ struct PlayerView: View {
 
                         content(geo: geo)
 
-                        controlDeck(bottomInset: geo.safeAreaInsets.bottom)
+                        controlDeck(bottomInset: playerSafeBottom(geo))
                             .frame(maxWidth: .infinity)
                             .frame(maxHeight: .infinity, alignment: .bottom)
 
@@ -1433,7 +1434,7 @@ struct PlayerView: View {
                         .foregroundStyle(palette.text)
                         .zIndex(10)
 
-                        controlDeck(bottomInset: geo.safeAreaInsets.bottom)
+                        controlDeck(bottomInset: playerSafeBottom(geo))
                             .frame(maxWidth: .infinity)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                             .zIndex(9)
@@ -1457,7 +1458,7 @@ struct PlayerView: View {
                         }
 
                         if showQuickDock {
-                            quickDockLayer(bottomInset: geo.safeAreaInsets.bottom)
+                            quickDockLayer(bottomInset: playerSafeBottom(geo))
                                 .zIndex(45)
                         }
                     }
@@ -1887,7 +1888,7 @@ struct PlayerView: View {
                     }
                     .padding(.horizontal, 34)
                     .padding(.top, 4)
-                    .padding(.bottom, geo.safeAreaInsets.bottom + 8)
+                    .padding(.bottom, playerSafeBottom(geo) + 8)
                 }
             }
         }
@@ -2557,6 +2558,32 @@ struct PlayerView: View {
 
     // MARK: - 顶栏（收起 / 状态 / 红心 / 队列）
 
+    /// 设备真实底部安全区（home 指示条高度）。
+    @MainActor
+    private var deviceSafeBottom: CGFloat {
+        let windows = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .flatMap { $0.windows }
+        if let inset = windows.first(where: { $0.isKeyWindow })?.safeAreaInsets.bottom, inset > 0 {
+            return inset
+        }
+        if let inset = windows.first?.safeAreaInsets.bottom, inset > 0 {
+            return inset
+        }
+        return layoutPreviewDevice == .iPhone ? 34 : 20
+    }
+
+    /// 预览和真机一致的关键：布局编辑里的画布读不到底部安全区，
+    /// 读不到就按设备真实安全区补齐，这样预览看到的位置就是实际播放的位置。
+    @MainActor
+    private func playerSafeBottom(_ geo: GeometryProxy) -> CGFloat {
+        let real = geo.safeAreaInsets.bottom
+        if real > 0 { return real }
+        // 只有布局编辑的预览画布会读不到安全区，这时按设备真实值补齐；
+        // 正常播放页保持原样，不动它的视觉。
+        return layoutMode ? deviceSafeBottom : 0
+    }
+
     @ViewBuilder
     private func headerBar(hideFavorite: Bool = false, showsMenu: Bool = true, onExpand: (() -> Void)? = nil) -> some View {
         HStack(spacing: 14) {
@@ -2781,6 +2808,7 @@ struct PlayerView: View {
         .animation(.easeInOut(duration: 0.22), value: showVinylQueue)
         .overlay(alignment: .bottomTrailing) {
             MVEntryButton()
+                .modifier(Layoutable(part: .mvEntry, enabled: layoutMode, data: $layoutData))
                 .padding(.trailing, 24)
                 .padding(.bottom, layoutRenderingStyle == .classic ? 286 : 8)
         }
@@ -2840,7 +2868,7 @@ struct PlayerView: View {
 
             Spacer(minLength: 0)
         }
-        .padding(.bottom, deckInset + geo.safeAreaInsets.bottom)
+        .padding(.bottom, deckInset + playerSafeBottom(geo))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
@@ -3486,7 +3514,7 @@ struct PlayerView: View {
                 Spacer(minLength: 0)
             }
         }
-        .padding(.bottom, deckInset + geo.safeAreaInsets.bottom)
+        .padding(.bottom, deckInset + playerSafeBottom(geo))
         .frame(
             maxWidth: .infinity,
             maxHeight: .infinity,
@@ -3647,7 +3675,7 @@ struct PlayerView: View {
 
             Spacer(minLength: 8)
         }
-        .padding(.bottom, deckInset + geo.safeAreaInsets.bottom)
+        .padding(.bottom, deckInset + playerSafeBottom(geo))
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .offset(x: swipeOffset)
         .opacity(1 - min(abs(swipeOffset) / 260, 0.35))
@@ -3911,7 +3939,7 @@ struct PlayerView: View {
                     }
                 }
             }
-            .padding(.bottom, deckInset + geo.safeAreaInsets.bottom)
+            .padding(.bottom, deckInset + playerSafeBottom(geo))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -4843,7 +4871,7 @@ struct PlayerView: View {
                             } else if layoutRenderingStyle == .vinyl {
                                 content(geo: previewGeometry)
                                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                                controlDeck(bottomInset: previewGeometry.safeAreaInsets.bottom)
+                                controlDeck(bottomInset: playerSafeBottom(previewGeometry))
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             } else if layoutRenderingStyle == .capsule {
                                 capsulePlayerScene
@@ -4854,7 +4882,7 @@ struct PlayerView: View {
                                     content(geo: previewGeometry)
                                 }
                                 .foregroundStyle(palette.text)
-                                controlDeck(bottomInset: previewGeometry.safeAreaInsets.bottom)
+                                controlDeck(bottomInset: playerSafeBottom(previewGeometry))
                                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             }
                         }

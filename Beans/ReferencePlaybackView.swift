@@ -165,6 +165,7 @@ struct ReferencePlaybackView: View {
                     .animation(.easeInOut(duration: 0.22), value: showQueue)
                     .overlay(alignment: .bottomTrailing) {
                         MVEntryButton()
+                            .modifier(AppleMusicLayoutTransform(entry: layoutEntry(.mv)))
                             .padding(.trailing, 22)
                             .padding(.bottom, 6)
                     }
