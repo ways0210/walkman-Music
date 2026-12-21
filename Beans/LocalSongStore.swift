@@ -352,6 +352,11 @@ final class LocalSongStore: ObservableObject {
             let data = try Data(contentsOf: source)
             try data.write(to: temp, options: .atomic)
         }
+        // 磁盘上只留这一份：同名的旧音频（换了扩展名也算）全部清掉，本地文件夹里不会出现两首
+        let siblings = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        for file in siblings where (file as NSString).deletingPathExtension == base {
+            try? FileManager.default.removeItem(at: directory.appendingPathComponent(file))
+        }
         try? FileManager.default.removeItem(at: oldURL)
         try FileManager.default.moveItem(at: temp, to: target)
         if let index = items.firstIndex(where: { $0.id == item.id }) {
