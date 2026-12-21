@@ -39,7 +39,7 @@ struct PlayerQuickDock: View {
                     active: false,
                     enabled: portraitActive
                 ) {
-                    ToastCenter.shared.show("先打开「歌手写真」才能搜写真")
+                    onPortraitSearch()
                 }
             }
             .padding(.horizontal, 14)
@@ -77,7 +77,11 @@ struct PlayerQuickDock: View {
     ) -> some View {
         Button {
             BeansHaptics.tap()
-            action()
+            if enabled {
+                action()
+            } else {
+                ToastCenter.shared.show("先打开「歌手写真」才能搜写真")
+            }
         } label: {
             VStack(spacing: 6) {
                 Image(systemName: icon)
