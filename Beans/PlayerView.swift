@@ -439,9 +439,9 @@ struct PlayerView: View {
                     .padding(.bottom, deckReserve)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .foregroundStyle(palette.text)
-                    // 必须高于 MV 图层（21）和底部操作行（20）：
-                    // 否则歌名下面那排「音源/音质/倍速/主页」胶囊会点不动。
-                    .zIndex(30)
+                    // 只需高于 MV 图层即可：
+                    // 太高会把底部控制排整个盖住，随机/上一首/下一首/队列就点不动了。
+                    .zIndex(10)
                 }
 
                 if !showLyrics && !immersiveLyrics {
@@ -457,22 +457,22 @@ struct PlayerView: View {
                     }
                     .padding(.trailing, 26)
                     .padding(.bottom, deckReserve + 6)
-                    .zIndex(21)
+                    .zIndex(5)
                 }
 
                 if !immersiveLyrics {
-                    // 层级必须高于上面那层歌名/胶囊/歌词（zIndex 30），
-                    // 否则随机、上一首、下一首、队列四个按钮会被透明层盖住点不动。
+                    // 控制排必须压在所有内容之上，否则随机、上一首、下一首、队列
+                    // 会被上面那层的透明区域吃掉点击。
                     controlDeck(bottomInset: playerSafeBottom(geo) + 68, deckData: $capsuleLayoutData)
                         .frame(maxWidth: .infinity)
                         .frame(maxHeight: .infinity, alignment: .bottom)
-                        .zIndex(31)
+                        .zIndex(20)
 
                     capsuleActionRow
                         .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.bottom, max(8, playerSafeBottom(geo) + 4))
-                        .zIndex(20)
+                        .zIndex(18)
                 }
 
                 if showQuickDock {
@@ -501,39 +501,9 @@ struct PlayerView: View {
                     .zIndex(31)
                 }
             }
-            .contentShape(Rectangle())
-            // 注意：这里必须用 .gesture 而不是 .simultaneousGesture(including: .all)。
-            // simultaneousGesture 会和子视图抢手势判定，导致胶囊、播放、上下曲这些按钮
-            // 要么点不动，要么得点好几下才有反应。.gesture 优先级低于子视图按钮，只负责空白处滑动。
-            .gesture(capsuleSwipeCombinedGesture)
+            // 整页不要再挂任何拖拽手势：父级手势会跟按钮抢判定，
+            // 随机/上一首/下一首/队列就会出现“点了没反应”。滑动只在歌词区内部处理。
         }
-    }
-
-    /// 胶囊风格：左滑出完整歌词 / 右滑收回 / 上滑进评论，合成一个低优先级手势。
-    private var capsuleSwipeCombinedGesture: some Gesture {
-        DragGesture(minimumDistance: 32)
-            .onEnded { value in
-                let dx = value.translation.width
-                let dy = value.translation.height
-                // 竖直上滑 → 评论
-                if !showLyrics, !layoutMode, dy < -54, abs(dy) > abs(dx), song != nil {
-                    BeansHaptics.medium()
-                    showComments = true
-                    return
-                }
-                guard abs(dx) > abs(dy) * 1.8, abs(dy) < 60 else { return }
-                let startTop = value.startLocation.y < UIScreen.main.bounds.height * 0.58
-                if dx < -96, !showLyrics, startTop {
-                    BeansHaptics.select()
-                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
-                } else if dx > 96, showLyrics {
-                    BeansHaptics.tap()
-                    withAnimation(.easeInOut(duration: 0.24)) {
-                        showLyrics = false
-                        immersiveLyrics = false
-                    }
-                }
-            }
     }
 
     /// 写真模式全屏歌词顶部的歌名与四项胶囊，位置跟着歌词一起排。
@@ -750,6 +720,11 @@ struct PlayerView: View {
                     BeansHaptics.select()
                     closeQuickDock()
                     withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                },
+                onSwipeUp: {
+                    guard !layoutMode, song != nil else { return }
+                    BeansHaptics.medium()
+                    showComments = true
                 },
                 onHorizontalSwipe: { isLeft in
                     guard !layoutMode else { return }
@@ -4427,27 +4402,27 @@ struct PlayerView: View {
     }
 
     private func legacyDeckRow(appliesPortraitLayout: Bool = true) -> some View {
-        ZStack {
-            // 两侧对称：循环模式 / 播放列表
-            HStack {
-                modeButton(appliesPortraitLayout: appliesPortraitLayout)
-                Spacer(minLength: 0)
-                queueButton(appliesPortraitLayout: appliesPortraitLayout)
+        // 一行排开，不再用 ZStack 叠两层：
+        // 重叠布局里中央那组会把两侧按钮的可点区域压住，容易出现「点了没反应」。
+        HStack(spacing: 0) {
+            modeButton(appliesPortraitLayout: appliesPortraitLayout)
+            Spacer(minLength: 6)
+            deckButton(icon: "backward.fill", expand: false, part: .previous, appliesPortraitLayout: appliesPortraitLayout) {
+                BeansHaptics.tap()
+                player.previous()
             }
             .padding(.horizontal, 8)
-            // 中间主控制组：上一曲 / 播放暂停 / 下一曲 真正居中
-            HStack(spacing: 16) {
-                deckButton(icon: "backward.fill", expand: false, part: .previous, appliesPortraitLayout: appliesPortraitLayout) {
-                    BeansHaptics.tap()
-                    player.previous()
-                }
-                playButton(appliesPortraitLayout: appliesPortraitLayout)
-                deckButton(icon: "forward.fill", expand: false, part: .next, appliesPortraitLayout: appliesPortraitLayout) {
-                    BeansHaptics.tap()
-                    player.next()
-                }
+            playButton(appliesPortraitLayout: appliesPortraitLayout)
+                .padding(.horizontal, 8)
+            deckButton(icon: "forward.fill", expand: false, part: .next, appliesPortraitLayout: appliesPortraitLayout) {
+                BeansHaptics.tap()
+                player.next()
             }
+            .padding(.horizontal, 8)
+            Spacer(minLength: 6)
+            queueButton(appliesPortraitLayout: appliesPortraitLayout)
         }
+        .padding(.horizontal, 8)
     }
 
     private func appleMusicDeckRow(appliesPortraitLayout: Bool = true) -> some View {
@@ -6883,6 +6858,8 @@ struct LyricsSection: View {
     /// 在歌词区域左右滑动（true = 向左滑）。挂在内部拖动手势里判定，
     /// 这样不会被 ScrollView 自己的滚动手势吃掉。
     var onHorizontalSwipe: ((Bool) -> Void)? = nil
+    /// 在歌词区域向上滑（打开评论）
+    var onSwipeUp: (() -> Void)? = nil
     let onTapLine: (LyricLine) -> Void
 
     /// 长按歌词进入多选复制模式（可多选 / 全选复制）
@@ -7047,6 +7024,13 @@ struct LyricsSection: View {
                     .onEnded { value in
                         let dx = value.translation.width
                         let dy = value.translation.height
+                        if let onSwipeUp, dy < -54, abs(dy) > abs(dx) * 1.4 {
+                            resumeScrollTask?.cancel()
+                            isUserScrolling = false
+                            selectedLyricIndex = nil
+                            onSwipeUp()
+                            return
+                        }
                         if let onHorizontalSwipe, abs(dx) > 70, abs(dx) > abs(dy) * 1.6 {
                             resumeScrollTask?.cancel()
                             isUserScrolling = false
