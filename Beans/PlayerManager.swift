@@ -2518,9 +2518,11 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     /// 统一按当前歌曲平台重新解析第三方地址，失败重试时不跨平台匹配同名歌曲。
-    /// 第三方解析：不再一个平台一个平台排队等，而是「同一首歌在所有平台同时找，
-    /// 谁先给出能播的地址就用谁」。官方音源那套逻辑保持一致。
-    /// 音质先从设置里选的档开始，找不到就向下兼容一档再找一遍。
+    ///
+    /// 找源策略（按用户要求）：所有已启用的音源，同时向所有平台请求**同一种音质**，
+    /// 谁先返回能播的地址就用谁；这一档全平台都没有，才统一下降一档
+    /// （例如 320k → 128k）再让所有音源、所有平台重新并发出击。
+    /// 这样同一时间只赌一种音质，不会各源各档乱抢，找源更快也更可控。
     private func resolveThirdParty(
         song: Song,
         quality: ThirdPartyAudioQuality,
@@ -2533,44 +2535,27 @@ final class PlayerManager: NSObject, ObservableObject {
         default:
             break
         }
-        let budget = Date().addingTimeInterval(32)
-        let order = thirdPartyPlatformOrder(for: song.source)
-        let firstBatch = Array(order.prefix(3))
-        if let hit = await raceThirdPartyPlatforms(
-            song: song,
-            quality: quality,
-            strict: strict,
-            excludedHosts: excludedHosts,
-            platforms: firstBatch,
-            budget: budget
-        ) {
-            return hit
-        }
-        if let lower = loweredQuality(from: quality), Date() < budget {
-            PlaybackDiag.shared.log("第三方：\(quality.rawValue) 没有结果，降到 \(lower.rawValue) 再找一遍")
+        let budget = Date().addingTimeInterval(40)
+        let platforms = thirdPartyPlatformOrder(for: song.source)
+        var roundQuality: ThirdPartyAudioQuality? = quality
+        var roundIndex = 0
+        while let currentQuality = roundQuality, !Task.isCancelled {
+            guard budget.timeIntervalSinceNow > 2.5 else { break }
+            if roundIndex > 0 {
+                PlaybackDiag.shared.log("第三方：\(quality.rawValue) 全平台这一档都没结果，统一降到 \(currentQuality.rawValue) 再全员找一遍")
+            }
             if let hit = await raceThirdPartyPlatforms(
                 song: song,
-                quality: lower,
+                quality: currentQuality,
                 strict: strict,
                 excludedHosts: excludedHosts,
-                platforms: firstBatch,
+                platforms: platforms,
                 budget: budget
             ) {
                 return hit
             }
-        }
-        let rest = Array(order.dropFirst(3))
-        if !rest.isEmpty, Date() < budget {
-            if let hit = await raceThirdPartyPlatforms(
-                song: song,
-                quality: quality,
-                strict: strict,
-                excludedHosts: excludedHosts,
-                platforms: rest,
-                budget: budget
-            ) {
-                return hit
-            }
+            roundQuality = loweredQuality(from: currentQuality)
+            roundIndex += 1
         }
         return nil
     }
@@ -2615,7 +2600,8 @@ final class PlayerManager: NSObject, ObservableObject {
         let kugouID = song.kugouHash ?? song.kugouAlbumAudioId
         let secondsLeft = budget.timeIntervalSinceNow
         guard secondsLeft > 2 else { return nil }
-        let perPlatformTimeout = min(16, max(5, secondsLeft))
+        // 每一轮只赌一种音质，所以单个平台别拖太久，好赶紧降档重新并发。
+        let perPlatformTimeout = min(9, max(4, secondsLeft * 0.45))
         PlaybackDiag.shared.log(
             "第三方并发找人：\(name) 平台=\(platforms.map(\.rawValue).joined(separator: "/")) 音质=\(quality.rawValue)"
         )
