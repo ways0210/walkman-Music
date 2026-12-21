@@ -216,15 +216,31 @@ enum PlaybackSourcePreference: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .automatic: return "优先官方，失败后尝试已启用音源"
-        case .official: return "只使用当前平台官方播放地址"
-        case .thirdParty: return "只使用已启用的第三方音源"
+        case .automatic: return "官方和已启用音源同时请求，谁先返回用谁"
+        case .official: return "只用官方音源（优先已登录平台，酷狗有就用酷狗）"
+        case .thirdParty: return "不管哪个平台，一律只使用已启用的第三方音源"
         }
     }
 
     static var current: PlaybackSourcePreference {
         UserDefaults.standard.string(forKey: storageKey)
             .flatMap(PlaybackSourcePreference.init(rawValue:)) ?? .automatic
+    }
+
+    /// 有没有登录过任何一个平台账号。
+    /// 一个都没登录时官方音源基本拿不到可播地址，只允许用第三方。
+    static var anyAccountLoggedIn: Bool {
+        if UserDefaults.standard.data(forKey: "beans.user") != nil { return true }
+        if QQMusicAuth.shared.isLoggedIn { return true }
+        if KugouMusicAuth.shared.isLoggedIn { return true }
+        return false
+    }
+
+    /// 真正生效的偏好：没登录账号就别再坚持自动/官方
+    static var effective: PlaybackSourcePreference {
+        let value = current
+        if !anyAccountLoggedIn, value != .thirdParty { return .thirdParty }
+        return value
     }
 }
 

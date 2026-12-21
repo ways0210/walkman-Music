@@ -3038,13 +3038,47 @@ struct SettingsView: View {
                         Text("播放来源")
                             .font(BeansFont.appFont(14, .semibold))
                             .foregroundStyle(Color.beansLabel)
-                        Picker("播放来源", selection: $playbackSourcePreferenceRaw) {
+                        // 一个平台账号都没登录时，自动/官方根本拿不到可播地址，直接锁死在第三方
+                        let accountsReady = PlaybackSourcePreference.anyAccountLoggedIn
+                        // 没登录账号时，界面上把「第三方」当作当前选中，跟实际播放行为一致
+                        let activeRaw = accountsReady ? playbackSourcePreferenceRaw : PlaybackSourcePreference.thirdParty.rawValue
+                        HStack(spacing: 6) {
                             ForEach(PlaybackSourcePreference.allCases) { preference in
-                                Text(preference.title).tag(preference.rawValue)
+                                let isSelected = activeRaw == preference.rawValue
+                                let isBlocked = !accountsReady && preference != .thirdParty
+                                Button {
+                                    guard !isBlocked else {
+                                        BeansHaptics.tap()
+                                        return
+                                    }
+                                    BeansHaptics.select()
+                                    playbackSourcePreferenceRaw = preference.rawValue
+                                } label: {
+                                    Text(preference.title)
+                                        .font(BeansFont.appFont(13, .semibold))
+                                        .foregroundStyle(
+                                            isBlocked
+                                            ? Color.beansComment.opacity(0.45)
+                                            : (isSelected ? Color.beansAmber : Color.beansLabel)
+                                        )
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 9)
+                                        .background(
+                                            (isSelected ? Color.beansAmber.opacity(0.16) : Color.primary.opacity(0.05)),
+                                            in: RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .strokeBorder(isSelected ? Color.beansAmber.opacity(0.5) : .clear, lineWidth: 1)
+                                        )
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .pickerStyle(.segmented)
-                        Text((PlaybackSourcePreference(rawValue: playbackSourcePreferenceRaw) ?? .automatic).detail)
+                        Text(accountsReady
+                             ? (PlaybackSourcePreference(rawValue: playbackSourcePreferenceRaw) ?? .automatic).detail
+                             : "还没登录任何平台账号，只能用第三方音源；登录后自动/官方才可选")
                             .font(BeansFont.appFont(11))
                             .foregroundStyle(Color.beansComment)
                     }

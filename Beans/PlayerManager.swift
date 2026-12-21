@@ -462,6 +462,66 @@ final class PlayerManager: NSObject, ObservableObject {
         return nil
     }
 
+    /// 自动模式：官方和第三方同时开工，谁先拿到能播的地址就用谁，避免点了歌一直转圈。
+    private func raceOfficialAndThirdParty(
+        song: Song,
+        quality: BeansAudioQuality,
+        thirdPartyQuality: ThirdPartyAudioQuality,
+        strict: Bool
+    ) async -> OfficialResolution {
+        final class RaceBox: @unchecked Sendable {
+            var official: OfficialResolution?
+            var third: UnblockService.Resolved?
+        }
+        let box = RaceBox()
+        Task { [weak self] in
+            guard let self else { return }
+            // 官方这一路：登录了酷狗就先试酷狗同款，没有再问本平台官方
+            if let crossURL = await self.resolveKugouCrossPlatformURL(for: song, quality: quality) {
+                var quick = OfficialResolution()
+                quick.url = crossURL
+                box.official = quick
+                return
+            }
+            let value = await self.resolveOfficial(
+                song: song,
+                quality: quality,
+                thirdPartyQuality: thirdPartyQuality,
+                enableUnblock: false,
+                strict: strict
+            )
+            box.official = value
+        }
+        Task { [weak self] in
+            guard let self else { return }
+            let value = await self.resolveThirdParty(song: song, quality: thirdPartyQuality, strict: strict)
+            box.third = value
+        }
+
+        var deadline = Date().addingTimeInterval(12)
+        while Date() < deadline {
+            if let official = box.official {
+                if let url = official.url, !url.isEmpty { return official }
+                if let third = box.third {
+                    var result = official
+                    result.third = third
+                    return result
+                }
+                // 官方这条线没戏了，第三方不用再等满 12 秒
+                deadline = min(deadline, Date().addingTimeInterval(6))
+            } else if let third = box.third {
+                var result = OfficialResolution()
+                result.third = third
+                return result
+            }
+            if box.official != nil, box.third != nil { break }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+        }
+        var result = box.official ?? OfficialResolution()
+        if let third = box.third { result.third = third }
+        return result
+    }
+
     private struct ThirdPartyVIPNotice {
         let songKey: String
         let message: String
@@ -1212,7 +1272,7 @@ final class PlayerManager: NSObject, ObservableObject {
             var resolvedThirdParty: UnblockService.Resolved?
             var qqOfficialBR: String?
             var attemptedQQOfficialBRs: [String] = []
-            let sourcePreference = PlaybackSourcePreference.current
+            let sourcePreference = PlaybackSourcePreference.effective
             // 只用官方时不触发第三方解析；只用第三方时完全跳过官方地址请求。
             let enableUnblock = externalSourcesEnabled && sourcePreference != .official
             let strictUnlock = shouldLockOfficialOnly(song)
@@ -1255,40 +1315,55 @@ final class PlayerManager: NSObject, ObservableObject {
                             strict: strictUnlock
                         )
                     }
-                } else {
-                    // 自动：官方最多等 5 秒；指定官方：不设限、失败也不换第三方
-                    let officialTimeout: Double? = (sourcePreference == .automatic) ? 5 : nil
-                    let official = await resolveOfficialWithTimeout(
-                        song: song,
-                        quality: quality,
-                        thirdPartyQuality: thirdPartyQuality,
-                        enableUnblock: enableUnblock,
-                        strict: strictUnlock,
-                        timeout: officialTimeout
-                    )
-                    if let official {
-                        urlString = official.url
-                        resolvedThirdParty = official.third
-                        qqOfficialBR = official.br
-                        attemptedQQOfficialBRs = official.attemptedBRs
-                        if sourcePreference == .automatic,
-                           urlString == nil,
-                           resolvedThirdParty == nil,
-                           enableUnblock {
-                            PlaybackDiag.shared.log("官方音源没拿到地址，改走第三方音源")
-                            resolvedThirdParty = await resolveThirdParty(
-                                song: song,
-                                quality: thirdPartyQuality,
-                                strict: strictUnlock
-                            )
-                        }
-                    } else if sourcePreference == .automatic, enableUnblock {
-                        PlaybackDiag.shared.log("官方音源 5 秒内没有结果，改走第三方音源")
-                        resolvedThirdParty = await resolveThirdParty(
+                } else if sourcePreference == .official {
+                    // 指定官方：登录了酷狗就先看酷狗有没有这首歌，没有再走本平台官方
+                    urlString = await resolveKugouCrossPlatformURL(for: song, quality: quality)
+                    if urlString != nil {
+                        PlaybackDiag.shared.log("官方模式：改用酷狗官方地址播放：\(song.name)")
+                    } else {
+                        let official = await resolveOfficialWithTimeout(
                             song: song,
-                            quality: thirdPartyQuality,
+                            quality: quality,
+                            thirdPartyQuality: thirdPartyQuality,
+                            enableUnblock: enableUnblock,
+                            strict: strictUnlock,
+                            timeout: nil
+                        )
+                        if let official {
+                            urlString = official.url
+                            resolvedThirdParty = official.third
+                            qqOfficialBR = official.br
+                            attemptedQQOfficialBRs = official.attemptedBRs
+                        }
+                    }
+                } else {
+                    // 自动：官方和所有已启用的第三方音源同时开工，谁先拿到能播的地址就用谁
+                    if enableUnblock {
+                        let raced = await raceOfficialAndThirdParty(
+                            song: song,
+                            quality: quality,
+                            thirdPartyQuality: thirdPartyQuality,
                             strict: strictUnlock
                         )
+                        urlString = raced.url
+                        resolvedThirdParty = raced.third
+                        qqOfficialBR = raced.br
+                        attemptedQQOfficialBRs = raced.attemptedBRs
+                    } else {
+                        let official = await resolveOfficialWithTimeout(
+                            song: song,
+                            quality: quality,
+                            thirdPartyQuality: thirdPartyQuality,
+                            enableUnblock: false,
+                            strict: strictUnlock,
+                            timeout: 8
+                        )
+                        if let official {
+                            urlString = official.url
+                            resolvedThirdParty = official.third
+                            qqOfficialBR = official.br
+                            attemptedQQOfficialBRs = official.attemptedBRs
+                        }
                     }
                 }
                 if urlString != nil || resolvedThirdParty != nil { break }
@@ -1364,7 +1439,7 @@ final class PlayerManager: NSObject, ObservableObject {
         let enabled = defaults.object(forKey: "beans.preload.enabled") as? Bool ?? true
         guard enabled,
               externalSourcesEnabled,
-              PlaybackSourcePreference.current != .official else { return }
+              PlaybackSourcePreference.effective != .official else { return }
         let count = min(max(defaults.object(forKey: "beans.preload.count") as? Int ?? 3, 1), 5)
         let interval = min(max(defaults.object(forKey: "beans.preload.interval") as? Int ?? 3, 1), 10)
         let delay = min(max(defaults.object(forKey: "beans.preload.delay") as? Int ?? 6, 3), 20)
@@ -1401,7 +1476,7 @@ final class PlayerManager: NSObject, ObservableObject {
 
     private func prefetchNextThirdPartyIfNeeded(currentWasThirdParty: Bool, song: Song? = nil) {
         guard externalSourcesEnabled,
-              PlaybackSourcePreference.current != .official,
+              PlaybackSourcePreference.effective != .official,
               playMode != .repeatOne,
               currentWasThirdParty || song?.isVIP == true,
               let nextSong = nextSongForPrefetch else { return }
@@ -1568,7 +1643,7 @@ final class PlayerManager: NSObject, ObservableObject {
     private func retryKugouAtStandardIfNeeded(error _: Error?) -> Bool {
         guard let song = currentSong,
               song.source == .kugou,
-              PlaybackSourcePreference.current != .thirdParty,
+              PlaybackSourcePreference.effective != .thirdParty,
               NetworkAudioQuality.officialPreferred != .standard,
               kugouStandardFallbackSongKey != song.identityKey else { return false }
         kugouStandardFallbackSongKey = song.identityKey
@@ -1579,7 +1654,7 @@ final class PlayerManager: NSObject, ObservableObject {
 
     @discardableResult
     private func retryThirdPartyIfNeeded(excludingHost: String? = nil) -> Bool {
-        guard PlaybackSourcePreference.current != .official else { return false }
+        guard PlaybackSourcePreference.effective != .official else { return false }
         guard let song = currentSong,
               externalSourcesEnabled else { return false }
         if playbackRecoveryInFlightSongKey == song.identityKey {
@@ -1652,7 +1727,7 @@ final class PlayerManager: NSObject, ObservableObject {
     private func retryQQOfficialIfNeeded() -> Bool {
         guard let song = currentSong,
               song.source == .qq,
-              PlaybackSourcePreference.current != .thirdParty,
+              PlaybackSourcePreference.effective != .thirdParty,
               let qqMid = song.qqMid,
               !qqMid.isEmpty else { return false }
         if playbackRecoveryInFlightSongKey == song.identityKey {
@@ -1706,7 +1781,7 @@ final class PlayerManager: NSObject, ObservableObject {
         guard let song = currentSong,
               song.localFilePath == nil,
               song.source != .qq,
-              PlaybackSourcePreference.current != .official,
+              PlaybackSourcePreference.effective != .official,
               externalSourcesEnabled,
               officialThirdPartyFallbackSongKey != song.identityKey else { return false }
         if playbackRecoveryInFlightSongKey == song.identityKey { return true }
@@ -2160,7 +2235,7 @@ final class PlayerManager: NSObject, ObservableObject {
     @discardableResult
     private func attemptCrossPlatformFallbackIfNeeded(for song: Song, reason: String) -> Bool {
         // 指定「官方」或「第三方」时都不跨平台乱换，只有自动模式才找别的平台
-        guard PlaybackSourcePreference.current == .automatic else { return false }
+        guard PlaybackSourcePreference.effective == .automatic else { return false }
         // General Bilibili videos are not music catalog recordings; searching
         // other platforms by a video's title/UP name can play unrelated content.
         guard song.source != .bilibili, song.source != .webdav else { return false }
