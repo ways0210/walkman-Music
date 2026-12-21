@@ -503,6 +503,16 @@ struct PlayerView: View {
             }
             // 整页不要再挂任何拖拽手势：父级手势会跟按钮抢判定，
             // 随机/上一首/下一首/队列就会出现“点了没反应”。滑动只在歌词区内部处理。
+            .onAppear { resetLyricsPageOnStyleEntry() }
+            .onChange(of: coverPlayerStyleRaw) { _ in resetLyricsPageOnStyleEntry() }
+        }
+    }
+
+    /// 进入/切换播放器风格时，别让播放页还停在上一次的全屏歌词里
+    private func resetLyricsPageOnStyleEntry() {
+        if showLyrics || immersiveLyrics {
+            showLyrics = false
+            immersiveLyrics = false
         }
     }
 
@@ -545,7 +555,26 @@ struct PlayerView: View {
                 blurAmount: CGFloat(lyricBlurAmount),
                 lyricOffset: CGFloat(lyricOffset),
                 // 全屏歌词里轻点不弹小窗，也不冒播放键；只有长按滑动才露出来
-                onTapLyric: {}
+                onTapLyric: {},
+                onHorizontalSwipe: { isLeft in
+                    guard !layoutMode else { return }
+                    if !isLeft {
+                        // 右滑：退出全屏歌词，回到封面/控制排
+                        BeansHaptics.tap()
+                        withAnimation(.easeInOut(duration: 0.24)) {
+                            showLyrics = false
+                            immersiveLyrics = false
+                        }
+                    } else if !immersiveLyrics {
+                        BeansHaptics.select()
+                        withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = true }
+                    }
+                },
+                onSwipeUp: {
+                    guard !layoutMode, song != nil else { return }
+                    BeansHaptics.medium()
+                    showComments = true
+                }
             ) { line in
                 BeansHaptics.tap()
                 seekToLyric(line)
