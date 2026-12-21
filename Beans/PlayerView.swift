@@ -224,6 +224,9 @@ struct PlayerView: View {
     @AppStorage("beans.lyricTiltY") private var lyricTiltY = 0
     /// 歌词进度偏移（秒）：歌词与音频不同步时手动校正，正数提前、负数延后
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
+    /// 歌词快慢是「一首歌一份」，切歌时把这首歌上次调的值读回来
+    @State private var lyricOffsetSongKey = ""
+    @State private var lyricOffsetLoading = false
     /// 歌词界面自定义背景
     @AppStorage("beans.lyricBackground.image") private var lyricBackgroundImagePath = ""
     @AppStorage("beans.lyricBackground.blur") private var lyricBackgroundBlur = 12.0
@@ -1870,6 +1873,14 @@ struct PlayerView: View {
         .task(id: artistPortraitTaskKey) {
             await loadArtistPortrait()
         }
+        .onAppear { syncLyricOffsetForSong() }
+        .onChange(of: player.currentSong?.identityKey) { _, _ in
+            syncLyricOffsetForSong()
+        }
+        .onChange(of: lyricOffset) { _, newValue in
+            guard !lyricOffsetLoading, !lyricOffsetSongKey.isEmpty else { return }
+            LyricOffsetStore.set(newValue, forKey: lyricOffsetSongKey)
+        }
     }
 
     // MARK: - iPad 横屏歌词
@@ -3240,9 +3251,12 @@ struct PlayerView: View {
         let isSelected = vinylSelectedLyricIndex == index || (vinylIsDraggingLyrics && isFocused)
         let visualFocus = isFocused || isSelected
         let isActive = vinylCurrentLyricIndex == index
+        let translationOnly = LyricTranslationService.isEnabled && LyricTranslationService.mode == .translationOnly
+        let hasTranslationLine = line.translation?.isEmpty == false
+        let mainText = (translationOnly && hasTranslationLine) ? (line.translation ?? line.text) : line.text
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(line.text.isEmpty ? " " : line.text)
+                Text(mainText.isEmpty ? " " : mainText)
                     .font(BeansFont.appFont(visualFocus ? 27 : 23, visualFocus ? .bold : .semibold))
                     .foregroundStyle(albumTitleForeground)
                     .opacity(visualFocus ? 1 : 0.36)
@@ -3265,7 +3279,7 @@ struct PlayerView: View {
                     .buttonStyle(.plain)
                 }
             }
-            if visualFocus, let translation = line.translation, !translation.isEmpty {
+            if visualFocus, !translationOnly, let translation = line.translation, !translation.isEmpty {
                 Text(translation)
                     .font(BeansFont.appFont(15, .medium))
                     .foregroundStyle(albumArtistForeground.opacity(0.68))
@@ -5876,7 +5890,6 @@ struct PlayerView: View {
                 .foregroundStyle(palette.text)
             layoutDebugSlider("歌词字号", valueText: "\(lyricFontSize) pt", value: Binding(get: { CGFloat(lyricFontSize) }, set: { lyricFontSize = Int($0) }), range: 12...28, step: 1)
             layoutDebugSlider("歌词行距", valueText: "\(lyricLineSpacing) pt", value: Binding(get: { CGFloat(lyricLineSpacing) }, set: { lyricLineSpacing = Int($0) }), range: 14...40, step: 1)
-            layoutDebugToggle("显示歌词翻译", isOn: $lyricTranslation)
         }
     }
 
@@ -6200,6 +6213,30 @@ struct PlayerView: View {
     }
 
     private func loadLyrics() async {
+        await loadRawLyrics()
+        await attachTranslationIfNeeded()
+    }
+
+    /// 字面歌词拿到之后，按需补一层翻译（网易云 tlyric 优先，找不到再机翻）
+    private func attachTranslationIfNeeded() async {
+        guard let song, !lyrics.isEmpty else { return }
+        guard LyricTranslationService.isEnabled else { return }
+        guard !LyricTranslationService.hasTranslation(lyrics) else { return }
+        guard LyricTranslationService.needsTranslation(lyrics) else { return }
+        let identity = song.identityKey
+        var copy = lyrics
+        await LyricTranslationService.attachTranslation(
+            to: &copy,
+            song: song,
+            cacheKey: lyricCacheKey(for: song)
+        )
+        guard self.song?.identityKey == identity, copy != lyrics else { return }
+        if copy.contains(where: { $0.translation?.isEmpty == false }) {
+            lyrics = copy
+        }
+    }
+
+    private func loadRawLyrics() async {
         guard let song else { return }
         let identity = song.identityKey
         func apply(_ parsed: [LyricLine]) {
@@ -6320,15 +6357,18 @@ struct PlayerView: View {
         guard !parsed.isEmpty else { return }
         lyrics = parsed
         if let song {
+            let key = lyricCacheKey(for: song)
             LyricsCache.shared.save(
                 lyric: hit.lrc,
                 translation: nil,
                 wordTiming: hit.wordRaw,
                 wordFormat: hit.wordFormat,
-                for: lyricCacheKey(for: song)
+                for: key
             )
+            LyricTranslationService.clearMiss(key)
         }
         ToastCenter.shared.show("已换成 \(hit.platform) 的歌词")
+        Task { await attachTranslationIfNeeded() }
     }
 
     /// 一次性提取当前封面主色，带动整个播放器配色动态变化（失败时保持主题回退色，不影响任何功能）
@@ -7027,11 +7067,14 @@ struct LyricsSection: View {
         let glowColor = glowColorOverride ?? (gradientStart ?? accent)
 
         let lineFont: Font = BeansFont.appFont(size)
-        // 翻译行只展示在当前视觉焦点行下方。
-        let translationText = (isCurrent && showTranslation) ? line.translation : nil
+        // 翻译行只展示在当前视觉焦点行下方；选了「只显示翻译」就直接用译文当主行
+        let translationOnly = showTranslation && LyricTranslationService.mode == .translationOnly
+        let hasTranslationLine = line.translation?.isEmpty == false
+        let mainText = (translationOnly && hasTranslationLine) ? (line.translation ?? line.text) : line.text
+        let translationText = (isCurrent && showTranslation && !translationOnly) ? line.translation : nil
 
         return VStack(alignment: alignment == .leading ? .leading : .center, spacing: 3) {
-            Text(line.text.isEmpty ? " " : line.text)
+            Text(mainText.isEmpty ? " " : mainText)
                 .font(lineFont)
                 .foregroundStyle(lineStyle)
                 .opacity(max(opacity, 0.15))
@@ -7298,6 +7341,9 @@ struct PlayerSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("beans.playerSettings.playbackExpanded") private var playbackExpanded = false
     @AppStorage("beans.playerSettings.lyricEffectExpanded") private var lyricEffectExpanded = false
+    @AppStorage("beans.playerSettings.lyricTranslationExpanded") private var lyricTranslationExpanded = false
+    @AppStorage(LyricTranslationService.targetKey) private var lyricTranslationTarget = LyricTranslationTarget.system.rawValue
+    @AppStorage(LyricTranslationService.modeKey) private var lyricTranslationMode = LyricTranslationMode.bilingual.rawValue
     @AppStorage("beans.playerSettings.coverExpanded") private var coverExpanded = true
     @AppStorage("beans.playerSettings.appleMusicExpanded") private var appleMusicExpanded = false
     @State private var showLyricBackgroundPicker = false
@@ -7890,6 +7936,65 @@ struct PlayerSettingsSheet: View {
         }
     }
 
+    /// 歌词翻译：默认收起，点开才看得见具体选项
+    private var lyricTranslationGroup: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.88)) {
+                    lyricTranslationExpanded.toggle()
+                }
+                BeansHaptics.select()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("歌词翻译")
+                        .font(BeansFont.appFont(13, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer()
+                    Text(lyricTranslation ? "开" : "关")
+                        .font(BeansFont.appFont(11, .medium))
+                        .foregroundStyle(Color.beansComment)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.beansComment)
+                        .rotationEffect(.degrees(lyricTranslationExpanded ? 0 : -90))
+                }
+                .frame(minHeight: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if lyricTranslationExpanded {
+                settingToggle("打开歌词翻译", isOn: $lyricTranslation,
+                              caption: "外文歌自动翻成系统语言；中文系统翻成中文，英文系统翻成英文")
+                if lyricTranslation {
+                    Picker("翻成哪种语言", selection: $lyricTranslationTarget) {
+                        ForEach(LyricTranslationTarget.allCases) { target in
+                            Text(LocalizedStringKey(target.title)).tag(target.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .font(BeansFont.appFont(12))
+                    Picker("翻译怎么显示", selection: $lyricTranslationMode) {
+                        ForEach(LyricTranslationMode.allCases) { mode in
+                            Text(LocalizedStringKey(mode.title)).tag(mode.rawValue)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .font(BeansFont.appFont(12))
+                }
+            }
+        }
+    }
+
+    private func syncLyricOffsetForSong() {
+        let key = LyricOffsetStore.key(for: player.currentSong)
+        guard key != lyricOffsetSongKey else { return }
+        lyricOffsetLoading = true
+        lyricOffsetSongKey = key
+        lyricOffset = key.isEmpty ? 0 : LyricOffsetStore.offset(forKey: key)
+        lyricOffsetLoading = false
+    }
+
     private var lyricOffsetText: String {
         if abs(lyricOffset) < 0.05 { return "同步" }
         return lyricOffset > 0 ? String(format: "提前 %.1f 秒", lyricOffset) : String(format: "延后 %.1f 秒", abs(lyricOffset))
@@ -7912,6 +8017,8 @@ struct PlayerSettingsSheet: View {
     /// 歌词效果卡片：模糊 / 发光 / 渐变预设 / 配色
     private var lyricEffectCard: some View {
         settingCard("歌词效果", isExpanded: $lyricEffectExpanded) {
+            lyricTranslationGroup
+            Divider().opacity(0.5)
             settingSlider("歌词快慢", valueText: lyricOffsetText) {
                 Slider(value: $lyricOffset, in: -30...30, step: 0.1)
                     .tint(Color.beansAmber)

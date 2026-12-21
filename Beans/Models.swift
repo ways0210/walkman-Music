@@ -783,14 +783,28 @@ enum LyricParser {
         parse(raw, translationRaw: translationRaw, wordRaw: nil, wordFormat: nil)
     }
 
-    private static func mergeTranslation(_ lines: inout [LyricLine], raw: String?) {
+    /// 把翻译按时间戳对到原歌词行上。容差放到 0.8 秒，
+    /// 因为平台给的翻译时间戳常和原歌词差零点几秒，卡太紧会大段对不上。
+    static func mergeTranslation(_ lines: inout [LyricLine], raw: String?) {
         guard let raw, !raw.isEmpty else { return }
         let trans = parseCore(raw, offset: declaredOffsetSeconds(in: raw))
+        guard !trans.isEmpty else { return }
+        var used = Set<Int>()
         for i in lines.indices {
-            if let match = trans.min(by: { abs($0.time - lines[i].time) < abs($1.time - lines[i].time) }),
-               abs(match.time - lines[i].time) < 0.35, !match.text.isEmpty {
-                lines[i].translation = match.text
+            guard lines[i].translation?.isEmpty != false else { continue }
+            var bestIndex: Int?
+            var bestGap = Double.greatestFiniteMagnitude
+            for (index, item) in trans.enumerated() where !used.contains(index) {
+                guard !item.text.isEmpty else { continue }
+                let gap = abs(item.time - lines[i].time)
+                if gap < bestGap {
+                    bestGap = gap
+                    bestIndex = index
+                }
             }
+            guard let bestIndex, bestGap < 0.8 else { continue }
+            used.insert(bestIndex)
+            lines[i].translation = trans[bestIndex].text
         }
     }
 

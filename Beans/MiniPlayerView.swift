@@ -19,7 +19,10 @@ struct MiniPlayerView: View {
     var presentation: Presentation = .dock
     var transitionNamespace: Namespace.ID?
     @State private var miniLyrics: [LyricLine] = []
-    @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
+    /// 歌词快慢按单曲记，跟着当前这首歌走
+    private var lyricOffset: Double {
+        LyricOffsetStore.offset(for: player.currentSong)
+    }
 
     private var currentLyricLine: LyricLine? {
         guard !miniLyrics.isEmpty else { return nil }
