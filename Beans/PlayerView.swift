@@ -1427,7 +1427,7 @@ struct PlayerView: View {
                             .ignoresSafeArea()
 
                         VStack(spacing: 0) {
-                            headerBar(onExpand: { expandToFullLyrics() })
+                            headerBar(hideFavorite: true, showsMenu: false)
                             content(geo: geo)
                         }
                         .foregroundStyle(palette.text)
@@ -1702,20 +1702,9 @@ struct PlayerView: View {
             .environmentObject(theme)
         }
         .sheet(isPresented: $showStyleSwitcher) {
-            PlayerStyleSwitcherSheet(
-                onOpenLayoutEditor: {
-                    showStyleSwitcher = false
-                    layoutMode = true
-                },
-                onOpenFullSettings: {
-                    showStyleSwitcher = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        showPlayerSettings = true
-                    }
-                }
-            )
-            .environmentObject(theme)
-            .environmentObject(player)
+            PlayerSettingsSheet(layoutMode: $layoutMode, focus: .style)
+                .environmentObject(theme)
+                .environmentObject(player)
         }
         .sheet(isPresented: $showLyricSettings) {
             PlayerSettingsSheet(layoutMode: $layoutMode, focus: .lyric)
@@ -2569,7 +2558,7 @@ struct PlayerView: View {
     // MARK: - 顶栏（收起 / 状态 / 红心 / 队列）
 
     @ViewBuilder
-    private func headerBar(hideFavorite: Bool = false, onExpand: (() -> Void)? = nil) -> some View {
+    private func headerBar(hideFavorite: Bool = false, showsMenu: Bool = true, onExpand: (() -> Void)? = nil) -> some View {
         HStack(spacing: 14) {
             Button {
                 BeansHaptics.tap()
@@ -2605,7 +2594,9 @@ struct PlayerView: View {
                 .modifier(Layoutable(part: .topFavorite, enabled: false, data: $layoutData))
                 }
 
-                if let onExpand {
+                if !showsMenu {
+                    EmptyView()
+                } else if let onExpand {
                     Button {
                         onExpand()
                     } label: {
@@ -2791,7 +2782,7 @@ struct PlayerView: View {
         .overlay(alignment: .bottomTrailing) {
             MVEntryButton()
                 .padding(.trailing, 24)
-                .padding(.bottom, layoutRenderingStyle == .classic ? 210 : 8)
+                .padding(.bottom, layoutRenderingStyle == .classic ? 286 : 8)
         }
     }
 
@@ -3491,10 +3482,16 @@ struct PlayerView: View {
             lyricPreviewBox
                 .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $layoutData))
 
-            Spacer(minLength: 0)
+            if !artistBackdropActive {
+                Spacer(minLength: 0)
+            }
         }
         .padding(.bottom, deckInset + geo.safeAreaInsets.bottom)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(
+            maxWidth: .infinity,
+            maxHeight: .infinity,
+            alignment: artistBackdropActive ? .bottom : .center
+        )
         // 左右滑动切歌：左滑下一首、右滑上一首，仅响应横向手势。
         // 使用 .gesture 与封面点击互斥：拖动时不会误触点击封面。
         .offset(x: swipeOffset)
