@@ -1825,47 +1825,70 @@ struct SearchView: View {
     }
 
     /// 关键词搜 MV：网易云官方 MV 库优先，再补 B 站
+    /// 视频搜索永远走 B 站（能直链播放）为主、网易云官方 MV 为辅，
+    /// 和上方选的音源平台完全无关：音乐才按平台走，视频只认能播的来源。
     private func searchMVResults(keyword: String) async -> [BiliMV] {
-        var list: [BiliMV] = []
-        if let hits = try? await NetEaseAPI.shared.searchMVs(keyword: keyword, limit: 30) {
+        let blocked = ["翻唱", "伴奏", "remix", "dj", "ktv", "鬼畜", "混剪", "片段", "教学", "舞蹈", "reaction"]
+        var bili: [BiliMV] = []
+        var seenTitles = Set<String>()
+
+        func appendBili(_ raw: [[String: Any]]) {
+            for dict in raw {
+                guard let bvid = dict["bvid"] as? String, !bvid.isEmpty else { continue }
+                let rawTitle = (dict["title"] as? String) ?? ""
+                let title = rawTitle
+                    .replacingOccurrences(of: "<em class=\"keyword\">", with: "")
+                    .replacingOccurrences(of: "</em>", with: "")
+                guard !title.isEmpty else { continue }
+                let lowered = title.lowercased()
+                guard !blocked.contains(where: { lowered.contains($0) }) else { continue }
+                let key = BiliMVMatcher.normalize(title)
+                guard !key.isEmpty, !seenTitles.contains(key) else { continue }
+                seenTitles.insert(key)
+                bili.append(BiliMV(
+                    bvid: bvid,
+                    title: title,
+                    author: (dict["author"] as? String) ?? "",
+                    cover: dict["pic"] as? String,
+                    durationSeconds: Self.parseMVSeconds(dict["duration"] as? String ?? ""),
+                    playCount: (dict["play"] as? Int) ?? 0,
+                    score: 80
+                ))
+            }
+        }
+
+        // B 站最多拉两页，够铺满一屏还保持干净
+        for page in 1...2 {
+            let raw = await BiliMVClient.shared.search(keyword: "\(keyword) MV", page: page)
+            if raw.isEmpty { break }
+            appendBili(raw)
+        }
+        if bili.isEmpty {
+            appendBili(await BiliMVClient.shared.search(keyword: keyword))
+        }
+
+        // 网易云官方 MV 作为补充，排在 B 站后面；播放时取不到直链会自动回 B 站找
+        var netease: [BiliMV] = []
+        if let hits = try? await NetEaseAPI.shared.searchMVs(keyword: keyword, limit: 20) {
             for item in hits {
-                list.append(BiliMV(
+                let key = BiliMVMatcher.normalize(item.name)
+                guard !key.isEmpty, !seenTitles.contains(key) else { continue }
+                seenTitles.insert(key)
+                netease.append(BiliMV(
                     bvid: "",
                     title: item.name,
                     author: item.artist,
                     cover: item.cover?.absoluteString,
                     durationSeconds: item.duration,
                     playCount: 0,
-                    score: 100,
+                    score: 60,
                     neteaseId: item.id,
                     platform: "netease",
                     fallbackBvid: nil
                 ))
             }
         }
-        let blocked = ["翻唱", "伴奏", "remix", "dj", "ktv", "鬼畜", "混剪", "片段", "教学", "舞蹈", "reaction"]
-        let raw = await BiliMVClient.shared.search(keyword: "\(keyword) MV")
-        for dict in raw {
-            guard let bvid = dict["bvid"] as? String, !bvid.isEmpty else { continue }
-            let rawTitle = (dict["title"] as? String) ?? ""
-            let title = rawTitle
-                .replacingOccurrences(of: "<em class=\"keyword\">", with: "")
-                .replacingOccurrences(of: "</em>", with: "")
-            guard !title.isEmpty else { continue }
-            let lowered = title.lowercased()
-            guard !blocked.contains(where: { lowered.contains($0) }) else { continue }
-            guard !list.contains(where: { $0.title == title }) else { continue }
-            list.append(BiliMV(
-                bvid: bvid,
-                title: title,
-                author: (dict["author"] as? String) ?? "",
-                cover: dict["pic"] as? String,
-                durationSeconds: Self.parseMVSeconds(dict["duration"] as? String ?? ""),
-                playCount: (dict["play"] as? Int) ?? 0,
-                score: 80
-            ))
-        }
-        return list
+        return bili + netease
     }
 
     private static func parseMVSeconds(_ text: String) -> Int {
