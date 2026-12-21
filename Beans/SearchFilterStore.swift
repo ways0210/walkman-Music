@@ -6,7 +6,7 @@ final class SearchFilterStore: ObservableObject {
     static let shared = SearchFilterStore()
 
     static let allProviderKeys = ["聚合", "网易云音乐", "QQ音乐", "酷狗音乐", "酷我音乐"]
-    static let allTypeKeys = ["综合", "单曲", "歌手", "专辑", "歌单"]
+    static let allTypeKeys = ["综合", "单曲", "歌手", "专辑", "歌单", "MV视频"]
 
     @Published private(set) var providerOrder: [String]
     @Published private(set) var hiddenProviders: Set<String>

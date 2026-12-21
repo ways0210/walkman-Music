@@ -45,6 +45,8 @@ struct MVEntryButton: View {
 /// 全屏 MV 页：黑底、等比铺满、控件少量，退出后音乐接着放。
 struct MVPlayerScreen: View {
     let mv: BiliMV
+    /// 搜索页传来的连播队列（含起点）；为空就按单条播放
+    var queue: [BiliMV] = []
     @EnvironmentObject private var player: PlayerManager
     @Environment(\.dismiss) private var dismiss
     @StateObject private var model = MVPlaybackModel()
@@ -71,6 +73,38 @@ struct MVPlayerScreen: View {
     @State private var badgeDragging = false
     @State private var badgeAnchor: CGPoint = .zero
     @State private var lastOrientationToggleAt = Date.distantPast
+    @State private var playIndex = 0
+    @State private var closedByUser = false
+
+    private var currentMV: BiliMV {
+        queue.indices.contains(playIndex) ? queue[playIndex] : mv
+    }
+
+    /// 手动关掉：连播就地停止，不再往后放
+    private func closePlayer() {
+        closedByUser = true
+        dismiss()
+    }
+
+    /// 一条放完：队列里还有就接着放下一个，放完最后一条再退出
+    private func advanceOrDismiss() {
+        guard !closedByUser else { return }
+        guard queue.count > 1, playIndex + 1 < queue.count else {
+            dismiss()
+            return
+        }
+        playIndex += 1
+        let next = currentMV
+        model.progress = 0
+        model.duration = 0
+        danmaku.reset(at: 0)
+        Task {
+            await model.load(mv: next)
+            if model.cid > 0 {
+                await danmaku.load(cid: model.cid)
+            }
+        }
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -104,7 +138,7 @@ struct MVPlayerScreen: View {
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
                     Button {
-                        dismiss()
+                        closePlayer()
                     } label: {
                         Text("关闭")
                             .font(.system(size: 14, weight: .semibold))
@@ -153,8 +187,8 @@ struct MVPlayerScreen: View {
                 wasMusicPlaying = true
                 player.togglePlayPause()
             }
-            model.onFinished = { dismiss() }
-            await model.load(mv: mv)
+            model.onFinished = { advanceOrDismiss() }
+            await model.load(mv: currentMV)
             if model.cid > 0 {
                 await danmaku.load(cid: model.cid)
             }
@@ -188,7 +222,7 @@ struct MVPlayerScreen: View {
             HStack {
                 Button {
                     BeansHaptics.tap()
-                    dismiss()
+                    closePlayer()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.system(size: 13, weight: .bold))

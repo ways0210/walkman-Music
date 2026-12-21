@@ -95,8 +95,15 @@ enum SearchResultType: String, CaseIterable, Identifiable, Hashable {
     case artist = "歌手"
     case album = "专辑"
     case playlist = "歌单"
+    case mv = "MV视频"
 
     var id: String { rawValue }
+}
+
+struct MVSearchPlayQueue: Identifiable {
+    let id = UUID()
+    let items: [BiliMV]
+    let startIndex: Int
 }
 
 private struct SearchResultCacheKey: Hashable {
@@ -292,6 +299,8 @@ struct SearchView: View {
     @State private var artistResults: [Artist] = []
     @State private var albumResults: [Album] = []
     @State private var playlistResults: [Playlist] = []
+    @State private var mvResults: [BiliMV] = []
+    @State private var mvQueue: MVSearchPlayQueue?
     @State private var hotWords: [String] = []
     @State private var hotWordsCache: [SearchCatalogProvider: [String]] = [:]
     @State private var searchResultCache: [SearchResultCacheKey: SearchResultCacheEntry] = [:]
@@ -441,6 +450,15 @@ struct SearchView: View {
         .sheet(isPresented: $showBatchDownload) {
             BatchDownloadSheet(songs: songResults, title: "下载搜索结果")
                 .environmentObject(theme)
+        }
+        .fullScreenCover(item: $mvQueue) { queue in
+            if queue.items.indices.contains(queue.startIndex) {
+                MVPlayerScreen(
+                    mv: queue.items[queue.startIndex],
+                    queue: Array(queue.items[queue.startIndex...])
+                )
+                .environmentObject(player)
+            }
         }
         .sheet(item: $selectedDownloadSong) { song in
             BatchDownloadSheet(songs: [song], title: "下载歌曲")
@@ -845,6 +863,7 @@ struct SearchView: View {
             case .artist: artistResultsArea
             case .album: albumResultsArea
             case .playlist: playlistResultsArea
+            case .mv: mvResultsArea
             }
         }
     }
@@ -866,6 +885,7 @@ struct SearchView: View {
         case .artist: return artistResults.isEmpty
         case .album: return albumResults.isEmpty
         case .playlist: return playlistResults.isEmpty
+        case .mv: return mvResults.isEmpty
         }
     }
 
@@ -1389,6 +1409,7 @@ struct SearchView: View {
                 case .artist: artistResults = []
                 case .album: albumResults = []
                 case .playlist: playlistResults = []
+                case .mv: mvResults = []
                 }
             }
             defer {
@@ -1490,6 +1511,14 @@ struct SearchView: View {
                         artistResults = artists
                         searchResultCache[cacheKey] = SearchResultCacheEntry(songs: [], artists: artists, albums: [], playlists: [])
                     }
+                case .mv:
+                    let mvs = await searchMVResults(keyword: trimmed)
+                    guard !Task.isCancelled, searchRequestID == requestID else { return }
+                    await MainActor.run {
+                        guard searchRequestID == requestID else { return }
+                        mvResults = mvs
+                        if !mvs.isEmpty { BeansHaptics.success() }
+                    }
                 case .album:
                     let albums = await catalogAlbums(keyword: trimmed, provider: selectedProvider, limit: 100)
                     guard !Task.isCancelled, searchRequestID == requestID else { return }
@@ -1513,6 +1542,7 @@ struct SearchView: View {
                     case .artist: return artistResults.count
                     case .album: return albumResults.count
                     case .playlist: return playlistResults.count
+                    case .mv: return mvResults.count
                     }
                 }
                 _ = count
@@ -1617,6 +1647,7 @@ struct SearchView: View {
         case .artist: return !entry.artists.isEmpty
         case .album: return !entry.albums.isEmpty
         case .playlist: return !entry.playlists.isEmpty
+        case .mv: return false
         }
     }
 
@@ -1700,6 +1731,150 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    // MARK: - MV 视频结果
+
+    private var mvResultsArea: some View {
+        Group {
+            if let errorMessage, mvResults.isEmpty {
+                ErrorStateView(message: errorMessage) { submitSearch() }
+            } else if searching && mvResults.isEmpty {
+                searchResultsLoadingState
+            } else if mvResults.isEmpty {
+                EmptyStateView(icon: "play.rectangle", text: "没搜到相关的 MV 视频")
+            } else {
+                LazyVStack(spacing: 10) {
+                    ForEach(Array(mvResults.enumerated()), id: \.element.id) { index, item in
+                        mvResultRow(item) {
+                            mvQueue = MVSearchPlayQueue(items: mvResults, startIndex: index)
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .padding(.bottom, 180)
+                .overlay(alignment: .top) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Color.beansAmber)
+                        .padding(.top, 4)
+                        .opacity(searching ? 1 : 0)
+                }
+            }
+        }
+    }
+
+    private func mvResultRow(_ item: BiliMV, onPlay: @escaping () -> Void) -> some View {
+        Button {
+            BeansHaptics.tap()
+            onPlay()
+        } label: {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.beansComment.opacity(0.10))
+                    if let url = item.coverURL {
+                        AsyncImage(url: url) { image in
+                            image.resizable().scaledToFill()
+                        } placeholder: {
+                            ProgressView().controlSize(.small)
+                        }
+                    } else {
+                        Image(systemName: "play.rectangle")
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(7)
+                        .background(.black.opacity(0.42), in: Circle())
+                }
+                .frame(width: 108, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.title)
+                        .font(BeansFont.appFont(14, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    Text(item.author)
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                        .lineLimit(1)
+                    HStack(spacing: 8) {
+                        if item.durationSeconds > 0 {
+                            Text(beansTimeString(Double(item.durationSeconds)))
+                        }
+                        if item.playCount > 0 {
+                            Text("\(item.playCount) 播放")
+                        }
+                        Text(item.isNetease ? "官方 MV" : "B 站")
+                    }
+                    .font(BeansFont.appFont(10))
+                    .foregroundStyle(Color.beansComment.opacity(0.8))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+            .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 关键词搜 MV：网易云官方 MV 库优先，再补 B 站
+    private func searchMVResults(keyword: String) async -> [BiliMV] {
+        var list: [BiliMV] = []
+        if let hits = try? await NetEaseAPI.shared.searchMVs(keyword: keyword, limit: 30) {
+            for item in hits {
+                list.append(BiliMV(
+                    bvid: "",
+                    title: item.name,
+                    author: item.artist,
+                    cover: item.cover?.absoluteString,
+                    durationSeconds: item.duration,
+                    playCount: 0,
+                    score: 100,
+                    neteaseId: item.id,
+                    platform: "netease",
+                    fallbackBvid: nil
+                ))
+            }
+        }
+        let blocked = ["翻唱", "伴奏", "remix", "dj", "ktv", "鬼畜", "混剪", "片段", "教学", "舞蹈", "reaction"]
+        let raw = await BiliMVClient.shared.search(keyword: "\(keyword) MV")
+        for dict in raw {
+            guard let bvid = dict["bvid"] as? String, !bvid.isEmpty else { continue }
+            let rawTitle = (dict["title"] as? String) ?? ""
+            let title = rawTitle
+                .replacingOccurrences(of: "<em class=\"keyword\">", with: "")
+                .replacingOccurrences(of: "</em>", with: "")
+            guard !title.isEmpty else { continue }
+            let lowered = title.lowercased()
+            guard !blocked.contains(where: { lowered.contains($0) }) else { continue }
+            guard !list.contains(where: { $0.title == title }) else { continue }
+            list.append(BiliMV(
+                bvid: bvid,
+                title: title,
+                author: (dict["author"] as? String) ?? "",
+                cover: dict["pic"] as? String,
+                durationSeconds: Self.parseMVSeconds(dict["duration"] as? String ?? ""),
+                playCount: (dict["play"] as? Int) ?? 0,
+                score: 80
+            ))
+        }
+        return list
+    }
+
+    private static func parseMVSeconds(_ text: String) -> Int {
+        let parts = text.split(separator: ":")
+        if parts.count == 2, let m = Int(parts[0]), let s = Int(parts[1]) { return m * 60 + s }
+        if parts.count == 3, let h = Int(parts[0]), let m = Int(parts[1]), let s = Int(parts[2]) {
+            return h * 3600 + m * 60 + s
+        }
+        return 0
     }
 
     private func deduplicatedSongs(_ songs: [Song]) -> [Song] {
