@@ -633,11 +633,24 @@ struct PlayerView: View {
     @ViewBuilder
     private func capsuleLyricBlock(height: CGFloat) -> some View {
         if lyrics.isEmpty {
+            // 没歌词时这块也得能点：轻点照样弹小窗，长按照样进半屏歌词
             Text("暂无歌词")
                 .font(BeansFont.appFont(12))
                 .foregroundStyle(palette.secondary.opacity(0.7))
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !layoutMode else { return }
+                    BeansHaptics.tap()
+                    toggleQuickDock()
+                }
+                .onLongPressGesture(minimumDuration: 0.38) {
+                    guard !layoutMode else { return }
+                    BeansHaptics.select()
+                    closeQuickDock()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                }
         } else {
             LyricsSection(
                 lyrics: lyrics,
