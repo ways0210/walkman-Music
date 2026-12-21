@@ -461,10 +461,12 @@ struct PlayerView: View {
                 }
 
                 if !immersiveLyrics {
+                    // 层级必须高于上面那层歌名/胶囊/歌词（zIndex 30），
+                    // 否则随机、上一首、下一首、队列四个按钮会被透明层盖住点不动。
                     controlDeck(bottomInset: playerSafeBottom(geo) + 68, deckData: $capsuleLayoutData)
                         .frame(maxWidth: .infinity)
                         .frame(maxHeight: .infinity, alignment: .bottom)
-                        .zIndex(9)
+                        .zIndex(31)
 
                     capsuleActionRow
                         .modifier(Layoutable(part: .capsuleActions, enabled: layoutMode, data: $capsuleLayoutData))
@@ -525,27 +527,6 @@ struct PlayerView: View {
                     BeansHaptics.select()
                     withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
                 } else if dx > 96, showLyrics {
-                    BeansHaptics.tap()
-                    withAnimation(.easeInOut(duration: 0.24)) {
-                        showLyrics = false
-                        immersiveLyrics = false
-                    }
-                }
-            }
-    }
-
-    /// 歌词栏里的左右滑：只认明显的横向拖动，不和上下滚动抢。
-    private var capsuleLyricsHorizontalSwipe: some Gesture {
-        DragGesture(minimumDistance: 26)
-            .onEnded { value in
-                guard !layoutMode else { return }
-                let dx = value.translation.width
-                let dy = value.translation.height
-                guard abs(dx) > 70, abs(dx) > abs(dy) * 1.6 else { return }
-                if dx < 0, !showLyrics {
-                    BeansHaptics.select()
-                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
-                } else if dx > 0, showLyrics {
                     BeansHaptics.tap()
                     withAnimation(.easeInOut(duration: 0.24)) {
                         showLyrics = false
@@ -769,6 +750,19 @@ struct PlayerView: View {
                     BeansHaptics.select()
                     closeQuickDock()
                     withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                },
+                onHorizontalSwipe: { isLeft in
+                    guard !layoutMode else { return }
+                    if isLeft, !showLyrics {
+                        BeansHaptics.select()
+                        withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                    } else if !isLeft, showLyrics {
+                        BeansHaptics.tap()
+                        withAnimation(.easeInOut(duration: 0.24)) {
+                            showLyrics = false
+                            immersiveLyrics = false
+                        }
+                    }
                 }
             ) { line in
                 BeansHaptics.tap()
@@ -778,9 +772,6 @@ struct PlayerView: View {
             .clipped()
             .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $capsuleLayoutData))
             .contentShape(Rectangle())
-            // 歌词自己是可上下滚的 ScrollView，纵向手势会被它吃掉；
-            // 这里单独挂一个只认横向的拖动，左右滑照样能进/退全屏歌词。
-            .simultaneousGesture(capsuleLyricsHorizontalSwipe)
         }
     }
 
@@ -6889,6 +6880,9 @@ struct LyricsSection: View {
     var onTapLyric: (() -> Void)? = nil
     /// 长按歌词（不传就还是老逻辑：进多选复制）
     var onLongPressAction: (() -> Void)? = nil
+    /// 在歌词区域左右滑动（true = 向左滑）。挂在内部拖动手势里判定，
+    /// 这样不会被 ScrollView 自己的滚动手势吃掉。
+    var onHorizontalSwipe: ((Bool) -> Void)? = nil
     let onTapLine: (LyricLine) -> Void
 
     /// 长按歌词进入多选复制模式（可多选 / 全选复制）
@@ -7050,7 +7044,16 @@ struct LyricsSection: View {
                         isUserScrolling = true
                         resumeScrollTask?.cancel()
                     }
-                    .onEnded { _ in
+                    .onEnded { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        if let onHorizontalSwipe, abs(dx) > 70, abs(dx) > abs(dy) * 1.6 {
+                            resumeScrollTask?.cancel()
+                            isUserScrolling = false
+                            selectedLyricIndex = nil
+                            onHorizontalSwipe(dx < 0)
+                            return
+                        }
                         resumeScrollTask?.cancel()
                         let selectedIndex = focusedIndex
                         if let selectedIndex {
