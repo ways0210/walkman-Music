@@ -3053,6 +3053,9 @@ struct SettingsView: View {
                                     }
                                     BeansHaptics.select()
                                     playbackSourcePreferenceRaw = preference.rawValue
+                                    // 当场按新设置重新解析当前这首，不然会以为设置没生效
+                                    player.reloadCurrentForSettingsChange()
+                                    ToastCenter.shared.show("播放来源已改为「\(preference.title)」，正在重新加载当前歌曲")
                                 } label: {
                                     Text(preference.title)
                                         .font(BeansFont.appFont(13, .semibold))

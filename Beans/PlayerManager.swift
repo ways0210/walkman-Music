@@ -989,6 +989,16 @@ final class PlayerManager: NSObject, ObservableObject {
         loadCurrent()
     }
 
+    /// 用户改了「播放来源 / 音质」设置后，立刻按新设置重新解析当前歌曲，
+    /// 并且接着原来的进度放，不用手动切歌才发现设置生效了。
+    func reloadCurrentForSettingsChange() {
+        guard ensurePlaybackAllowed(), currentSong != nil else { return }
+        let keepProgress = progress
+        loadFailed = false
+        resetCrossPlatformFallbackState()
+        loadCurrent(resumeAt: keepProgress)
+    }
+
     /// 删除单条播放历史（含持久化）
     func removeHistory(at offsets: IndexSet) {
         for index in offsets.sorted(by: >) {
@@ -1290,9 +1300,33 @@ final class PlayerManager: NSObject, ObservableObject {
         // 之前听过并且缓存还在：直接播本地缓存文件，不用再找音源
         let audioCacheKey = AudioPlaybackCache.key(song: song, variant: AudioPlaybackCache.variantTag())
         if let cachedAudio = AudioPlaybackCache.cachedFile(key: audioCacheKey) {
-            setupPlayer(url: cachedAudio, resumeAt: initialProgress, autoplay: autoplay)
-            prefetchNextThirdPartyIfNeeded(currentWasThirdParty: false, song: song)
-            return
+            let cachedOrigin = AudioPlaybackCache.origin(key: audioCacheKey)
+            // 用户要求「一律走第三方」时，官方拉下来的缓存不能再冒充第三方用；
+            // 老版本没有来源标记的缓存也一并跳过，重新按第三方解析。
+            let usableCache: Bool
+            switch (PlaybackSourcePreference.effective, cachedOrigin) {
+            case (.thirdParty, .official), (.thirdParty, .unknown):
+                usableCache = false
+            default:
+                usableCache = true
+            }
+            if usableCache {
+                switch cachedOrigin {
+                case .thirdParty(let name):
+                    setupPlayer(
+                        url: cachedAudio,
+                        resumeAt: initialProgress,
+                        autoplay: autoplay,
+                        isThirdParty: true,
+                        sourceName: name
+                    )
+                    prefetchNextThirdPartyIfNeeded(currentWasThirdParty: true, song: song)
+                default:
+                    setupPlayer(url: cachedAudio, resumeAt: initialProgress, autoplay: autoplay)
+                    prefetchNextThirdPartyIfNeeded(currentWasThirdParty: false, song: song)
+                }
+                return
+            }
         }
 
         Task {
@@ -1413,7 +1447,11 @@ final class PlayerManager: NSObject, ObservableObject {
                 }
                 // 边听边把音频存一份到缓存，下次切回来直接播本地文件
                 Task.detached(priority: .utility) {
-                    await AudioPlaybackCache.store(remote: resolved.url, key: audioCacheKey)
+                    await AudioPlaybackCache.store(
+                        remote: resolved.url,
+                        key: audioCacheKey,
+                        origin: .thirdParty(resolved.sourceTitle)
+                    )
                 }
                 return
             }
@@ -1447,7 +1485,7 @@ final class PlayerManager: NSObject, ObservableObject {
                 self.prefetchNextThirdPartyIfNeeded(currentWasThirdParty: false, song: song)
             }
             Task.detached(priority: .utility) {
-                await AudioPlaybackCache.store(remote: url, key: audioCacheKey)
+                await AudioPlaybackCache.store(remote: url, key: audioCacheKey, origin: .official)
             }
         }
     }

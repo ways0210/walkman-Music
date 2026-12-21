@@ -33,6 +33,45 @@ enum AudioPlaybackCache {
         return SHA256.hash(data: Data(raw.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    /// 这份缓存是从哪儿来的：官方地址，还是某个第三方音源。
+    /// 选「第三方」的时候如果缓存是官方拉下来的，就不能拿它冒充第三方。
+    enum Origin: Equatable {
+        case official
+        case thirdParty(String)
+        case unknown
+
+        var tag: String {
+            switch self {
+            case .official: return "official"
+            case .thirdParty(let name): return "third:" + name
+            case .unknown: return ""
+            }
+        }
+
+        init(tag: String) {
+            if tag == "official" {
+                self = .official
+            } else if tag.hasPrefix("third:") {
+                self = .thirdParty(String(tag.dropFirst("third:".count)))
+            } else {
+                self = .unknown
+            }
+        }
+    }
+
+    static func origin(key: String) -> Origin {
+        let file = directory.appendingPathComponent(key).appendingPathExtension("origin")
+        guard let text = try? String(contentsOf: file, encoding: .utf8) else { return .unknown }
+        return Origin(tag: text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    static func writeOrigin(_ origin: Origin, key: String) {
+        let dir = directory
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent(key).appendingPathExtension("origin")
+        try? origin.tag.write(to: file, atomically: true, encoding: .utf8)
+    }
+
     static func cachedFile(key: String) -> URL? {
         if let file = findFile(key: key, in: directory) { return file }
         // 老版本的缓存：命中就搬到新目录，之后就一直能用
@@ -64,11 +103,14 @@ enum AudioPlaybackCache {
     }
 
     /// 后台把远程音频抓下来存成本地文件，失败就悄悄放弃。
-    static func store(remote: URL, key: String) async {
+    static func store(remote: URL, key: String, origin: Origin = .unknown) async {
         let dir = directory
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            if cachedFile(key: key) != nil { return }
+            if cachedFile(key: key) != nil {
+                if origin != .unknown { writeOrigin(origin, key: key) }
+                return
+            }
             let rawExt = remote.pathExtension.lowercased()
             let ext = ["mp3", "m4a", "aac", "flac", "wav", "ogg"].contains(rawExt) ? rawExt : "mp3"
             let target = dir.appendingPathComponent(key).appendingPathExtension(ext)
@@ -97,6 +139,7 @@ enum AudioPlaybackCache {
                 try? FileManager.default.removeItem(at: target)
             }
             try FileManager.default.moveItem(at: temp, to: target)
+            if origin != .unknown { writeOrigin(origin, key: key) }
         } catch {
             return
         }
@@ -106,5 +149,7 @@ enum AudioPlaybackCache {
         if let file = cachedFile(key: key) {
             try? FileManager.default.removeItem(at: file)
         }
+        let originFile = directory.appendingPathComponent(key).appendingPathExtension("origin")
+        try? FileManager.default.removeItem(at: originFile)
     }
 }
