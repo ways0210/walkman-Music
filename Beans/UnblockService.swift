@@ -722,7 +722,11 @@ enum UnblockService {
                     // 320k 以下基本都能放，直接交给播放器，省掉这次往返。
                     let needsProbe = [ThirdPartyAudioQuality.flac, .flac24bit, .hires, .atmos, .atmosPlus, .master]
                         .contains(resolved.quality)
-                    if !needsProbe || await isObviouslyPlayable(resolved.url) {
+                    var playable = true
+                    if needsProbe {
+                        playable = await isObviouslyPlayable(resolved.url)
+                    }
+                    if playable {
                         return resolved
                     }
                     PlaybackDiag.shared.log("音源「\(source.name)」的 \(quality) 地址打不开，降到下一档")
