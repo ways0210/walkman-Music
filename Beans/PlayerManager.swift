@@ -1332,6 +1332,9 @@ final class PlayerManager: NSObject, ObservableObject {
                     prefetchNextThirdPartyIfNeeded(currentWasThirdParty: true, song: song)
                 default:
                     setupPlayer(url: cachedAudio, resumeAt: initialProgress, autoplay: autoplay)
+                    // 播的是存好的本地文件，胶囊上就写「本地缓存」，
+                    // 别再让人以为是现拉的官方地址，白怀疑设置没生效。
+                    activeSourceName = "本地缓存"
                     prefetchNextThirdPartyIfNeeded(currentWasThirdParty: false, song: song)
                 }
                 return
