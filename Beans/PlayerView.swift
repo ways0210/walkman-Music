@@ -87,6 +87,8 @@ struct PlayerView: View {
     @State private var showLyricSearch = false
     /// 底部小窗（轻点歌词弹出的那排小方块按钮）
     @State private var showQuickDock = false
+    @State private var showStyleSwitcher = false
+    @State private var showLyricSettings = false
 
     private var backdropMode: PlayerBackdropMode {
         PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover
@@ -548,7 +550,6 @@ struct PlayerView: View {
             PlayerQuickDock(
                 showsCoverItem: showsCoverItem,
                 backdropMode: backdropMode,
-                textColor: palette.text,
                 accentColor: controlAccent,
                 bottomInset: bottomInset,
                 onCover: {
@@ -570,6 +571,14 @@ struct PlayerView: View {
                 onPortraitSearch: {
                     closeQuickDock()
                     showPortraitSearch = true
+                },
+                onPlayerStyle: {
+                    closeQuickDock()
+                    showStyleSwitcher = true
+                },
+                onLyricSettings: {
+                    closeQuickDock()
+                    showLyricSettings = true
                 }
             )
             .transition(.move(edge: .bottom))
@@ -1331,6 +1340,12 @@ struct PlayerView: View {
                         },
                         onPortraitSearch: {
                             showPortraitSearch = true
+                        },
+                        onPlayerStyle: {
+                            showStyleSwitcher = true
+                        },
+                        onLyricSettings: {
+                            showLyricSettings = true
                         }
                     )
 
@@ -1703,6 +1718,27 @@ struct PlayerView: View {
                 }
             )
             .environmentObject(theme)
+        }
+        .sheet(isPresented: $showStyleSwitcher) {
+            PlayerStyleSwitcherSheet(
+                onOpenLayoutEditor: {
+                    showStyleSwitcher = false
+                    layoutMode = true
+                },
+                onOpenFullSettings: {
+                    showStyleSwitcher = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        showPlayerSettings = true
+                    }
+                }
+            )
+            .environmentObject(theme)
+            .environmentObject(player)
+        }
+        .sheet(isPresented: $showLyricSettings) {
+            PlayerSettingsSheet(layoutMode: $layoutMode, focus: .lyric)
+                .environmentObject(theme)
+                .environmentObject(player)
         }
         .sheet(isPresented: $showLyricSearch) {
             LyricSearchSheet(
@@ -2574,14 +2610,6 @@ struct PlayerView: View {
 
                 Menu {
                     Button("添加到本地歌单") { showAddToLocalPlaylist = true }
-                    Button("播放器设置") { openPlayerSettings() }
-                    Divider()
-                    Button {
-                        showLyricSearch = true
-                        BeansHaptics.tap()
-                    } label: {
-                        Label("搜索歌词", systemImage: "text.magnifyingglass")
-                    }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 17, weight: .semibold))
@@ -2747,7 +2775,7 @@ struct PlayerView: View {
         .overlay(alignment: .bottomTrailing) {
             MVEntryButton()
                 .padding(.trailing, 24)
-                .padding(.bottom, 8)
+                .padding(.bottom, layoutRenderingStyle == .classic ? 210 : 8)
         }
     }
 
@@ -7106,6 +7134,13 @@ struct LyricPreset {
 
 // MARK: - 播放器设置（更多菜单 → 播放器设置：全局播放行为与播放器风格入口）
 
+/// 设置面板显示范围：从播放页小窗进来只看某一类
+enum PlayerSettingsFocus {
+    case all
+    case style
+    case lyric
+}
+
 struct PlayerSettingsSheet: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
@@ -7169,8 +7204,12 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.playerSettings.appleMusicExpanded") private var appleMusicExpanded = false
     @State private var showLyricBackgroundPicker = false
 
-    init(layoutMode: Binding<Bool>, onDismiss: (() -> Void)? = nil) {
+    /// 只显示某一类设置：从播放页小窗进来时用
+    let focus: PlayerSettingsFocus
+
+    init(layoutMode: Binding<Bool>, focus: PlayerSettingsFocus = .all, onDismiss: (() -> Void)? = nil) {
         self._layoutMode = layoutMode
+        self.focus = focus
         self.onDismiss = onDismiss
     }
 
@@ -7442,23 +7481,39 @@ struct PlayerSettingsSheet: View {
         BeansNavigationStack {
             ScrollView {
                 LazyVStack(spacing: 12) {
-                    NavigationLink {
-                        FoliaSettingsView()
-                    } label: {
-                        HStack {
-                            Label("Folia 歌词与液态设置", systemImage: "sparkles")
-                            Spacer()
-                            Image(systemName: "chevron.right")
+                    if focus != .style {
+                        NavigationLink {
+                            FoliaSettingsView()
+                        } label: {
+                            HStack {
+                                Label("Folia 歌词与液态设置", systemImage: "sparkles")
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                            }
+                            .font(BeansFont.appFont(14, .semibold))
+                            .padding(14)
+                            .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 14)) }
                         }
-                        .font(BeansFont.appFont(14, .semibold))
-                        .padding(14)
-                        .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 14)) }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    layoutCard
-                    controlsColorCard
-                    lyricEffectCard
-                    coverCard
+                    if focus != .lyric {
+                        layoutCard
+                        controlsColorCard
+                    }
+                    if focus != .style {
+                        lyricEffectCard
+                    }
+                    if focus != .lyric {
+                        coverCard
+                    }
+                }
+                .onAppear {
+                    if focus == .lyric, !lyricEffectExpanded {
+                        lyricEffectExpanded = true
+                    }
+                    if focus == .style, !coverExpanded {
+                        coverExpanded = true
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 16)

@@ -60,6 +60,8 @@ struct ReferencePlaybackView: View {
     let onArtist: () -> Void
     let onLyricSearch: () -> Void
     let onPortraitSearch: () -> Void
+    let onPlayerStyle: () -> Void
+    let onLyricSettings: () -> Void
 
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
     @AppStorage("beans.appleMusic.showVolume") private var showVolumeControl = false
@@ -98,7 +100,9 @@ struct ReferencePlaybackView: View {
         onPlayerSettings: @escaping () -> Void,
         onArtist: @escaping () -> Void = {},
         onLyricSearch: @escaping () -> Void = {},
-        onPortraitSearch: @escaping () -> Void = {}
+        onPortraitSearch: @escaping () -> Void = {},
+        onPlayerStyle: @escaping () -> Void = {},
+        onLyricSettings: @escaping () -> Void = {}
     ) {
         self.song = song
         self.lyrics = lyrics
@@ -113,6 +117,8 @@ struct ReferencePlaybackView: View {
         self.onArtist = onArtist
         self.onLyricSearch = onLyricSearch
         self.onPortraitSearch = onPortraitSearch
+        self.onPlayerStyle = onPlayerStyle
+        self.onLyricSettings = onLyricSettings
     }
 
     private func layoutEntry(_ part: AppleMusicLayoutPart) -> PlayerLayoutEntry {
@@ -334,7 +340,6 @@ struct ReferencePlaybackView: View {
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
                 }
-                Button("播放器设置", action: onPlayerSettings)
                 Button("软件音量") {
                     showSoftwareVolume = true
                 }
@@ -477,7 +482,6 @@ struct ReferencePlaybackView: View {
                     if downloadFeatureUnlocked {
                         Button("下载歌曲", action: onDownload)
                     }
-                    Button("播放器设置", action: onPlayerSettings)
                     Button("软件音量") {
                         showSoftwareVolume = true
                     }
@@ -578,7 +582,6 @@ struct ReferencePlaybackView: View {
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
                 }
-                Button("播放器设置", action: onPlayerSettings)
                 Button("软件音量") {
                     showSoftwareVolume = true
                 }
@@ -804,7 +807,6 @@ struct ReferencePlaybackView: View {
             PlayerQuickDock(
                 showsCoverItem: false,
                 backdropMode: PlayerBackdropMode(rawValue: backdropModeRaw) ?? .cover,
-                textColor: primaryColor,
                 accentColor: accentColor,
                 bottomInset: bottomInset,
                 onArtist: {
@@ -819,6 +821,14 @@ struct ReferencePlaybackView: View {
                 onPortraitSearch: {
                     withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
                     onPortraitSearch()
+                },
+                onPlayerStyle: {
+                    withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+                    onPlayerStyle()
+                },
+                onLyricSettings: {
+                    withAnimation(.easeInOut(duration: 0.2)) { showQuickDock = false }
+                    onLyricSettings()
                 }
             )
             .transition(.move(edge: .bottom))
