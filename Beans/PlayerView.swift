@@ -88,6 +88,7 @@ struct PlayerView: View {
     /// 底部小窗（轻点歌词弹出的那排小方块按钮）
     @State private var showQuickDock = false
     @State private var showStyleSwitcher = false
+    @State private var showFavoriteOptions = false
     @State private var showLyricSettings = false
 
     private var backdropMode: PlayerBackdropMode {
@@ -371,26 +372,7 @@ struct PlayerView: View {
                     // 左滑进来的完整歌词页（沉浸模式下只留歌词）
                     VStack(spacing: 0) {
                         if !immersiveLyrics {
-                            headerBar(hideFavorite: true)
-                            HStack {
-                                Spacer()
-                                VStack(spacing: 8) {
-                                    Button {
-                                        BeansHaptics.select()
-                                        withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = true }
-                                    } label: {
-                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundStyle(palette.text.opacity(0.75))
-                                            .padding(8)
-                                            .background(.ultraThinMaterial, in: Circle())
-                                    }
-                                    .buttonStyle(.plain)
-
-                                }
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, 2)
+                            headerBar(hideFavorite: true, onExpand: { expandToFullLyrics() })
                         }
                         capsuleFullLyrics
                             .padding(.horizontal, 24)
@@ -404,7 +386,7 @@ struct PlayerView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 } else {
                     VStack(spacing: 0) {
-                        headerBar(hideFavorite: true)
+                        headerBar(hideFavorite: true, onExpand: { expandToFullLyrics() })
                         if artistBackdropActive {
                             // 写真模式半屏歌词：歌名/胶囊贴着进度条站，别顶在最上面
                             Spacer(minLength: 0)
@@ -703,8 +685,8 @@ struct PlayerView: View {
                 title: "喜欢",
                 active: isFavorite
             ) {
-                guard let song else { return }
-                toggleLocalFavorite(song)
+                guard song != nil else { return }
+                showFavoriteOptions = true
             }
             if downloadFeatureUnlocked {
                 capsuleActionButton(icon: "arrow.down.circle", title: "下载", active: false) {
@@ -753,8 +735,8 @@ struct PlayerView: View {
                 title: "喜欢",
                 active: classicFavoriteActive
             ) {
-                guard let song else { return }
-                toggleLocalFavorite(song)
+                guard song != nil else { return }
+                showFavoriteOptions = true
             }
             if downloadFeatureUnlocked {
                 capsuleActionButton(icon: "arrow.down.circle", title: "下载", active: false) {
@@ -1445,7 +1427,7 @@ struct PlayerView: View {
                             .ignoresSafeArea()
 
                         VStack(spacing: 0) {
-                            headerBar()
+                            headerBar(onExpand: { expandToFullLyrics() })
                             content(geo: geo)
                         }
                         .foregroundStyle(palette.text)
@@ -1771,6 +1753,23 @@ struct PlayerView: View {
         }
         .overlay(alignment: .top) {
             ToastView(center: ToastCenter.shared, placement: .top)
+        }
+        .confirmationDialog("收藏", isPresented: $showFavoriteOptions, titleVisibility: .hidden) {
+            if let song {
+                if localLibrary.containsSong(song) {
+                    Button("取消收藏", role: .destructive) {
+                        toggleLocalFavorite(song)
+                    }
+                } else {
+                    Button("收藏") {
+                        toggleLocalFavorite(song)
+                    }
+                }
+                Button("添加到本地歌单") {
+                    showAddToLocalPlaylist = true
+                }
+            }
+            Button("取消", role: .cancel) {}
         }
         // The record player uses a dark presentation surface by design, but its
         // child sheets must continue to follow the app's selected appearance.
@@ -2570,7 +2569,7 @@ struct PlayerView: View {
     // MARK: - 顶栏（收起 / 状态 / 红心 / 队列）
 
     @ViewBuilder
-    private func headerBar(hideFavorite: Bool = false) -> some View {
+    private func headerBar(hideFavorite: Bool = false, onExpand: (() -> Void)? = nil) -> some View {
         HStack(spacing: 14) {
             Button {
                 BeansHaptics.tap()
@@ -2593,9 +2592,7 @@ struct PlayerView: View {
                 if !hideFavorite {
                 Button {
                     BeansHaptics.tap()
-                    if let song {
-                        toggleLocalFavorite(song)
-                    }
+                    showFavoriteOptions = true
                 } label: {
                     FavoriteHeartView(mark: favoriteMark(for: song), size: 15, inactiveColor: playerButtonText)
                         .frame(width: 38, height: 38)
@@ -2608,19 +2605,38 @@ struct PlayerView: View {
                 .modifier(Layoutable(part: .topFavorite, enabled: false, data: $layoutData))
                 }
 
-                Menu {
-                    Button("添加到本地歌单") { showAddToLocalPlaylist = true }
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(playerButtonText)
-                        .frame(width: 38, height: 38)
-                        .background {
-                            playerButtonSurface(size: 38)
-                        }
-                        .clipShape(Circle())
+                if let onExpand {
+                    Button {
+                        onExpand()
+                    } label: {
+                        Image(systemName: immersiveLyrics
+                              ? "arrow.down.right.and.arrow.up.left"
+                              : "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(playerButtonText)
+                            .frame(width: 38, height: 38)
+                            .background {
+                                playerButtonSurface(size: 38)
+                            }
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(GlassPressButtonStyle())
+                    .accessibilityLabel(showLyrics ? "全屏歌词" : "看歌词")
+                } else {
+                    Menu {
+                        Button("添加到本地歌单") { showAddToLocalPlaylist = true }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(playerButtonText)
+                            .frame(width: 38, height: 38)
+                            .background {
+                                playerButtonSurface(size: 38)
+                            }
+                            .clipShape(Circle())
+                    }
+                    .buttonStyle(GlassPressButtonStyle())
                 }
-                .buttonStyle(GlassPressButtonStyle())
             }
         }
         .padding(.horizontal, 20)
@@ -6044,6 +6060,18 @@ struct PlayerView: View {
         capsuleLayoutSnapshot = nil
         appleLayoutSnapshot = nil
         layoutMode = false
+    }
+
+    /// 右上角放大按钮：先进歌词页，再点进沉浸，沉浸里再点退回来
+    private func expandToFullLyrics() {
+        BeansHaptics.select()
+        if !showLyrics {
+            withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+        } else if !immersiveLyrics {
+            withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = true }
+        } else {
+            withAnimation(.easeInOut(duration: 0.24)) { immersiveLyrics = false }
+        }
     }
 
     private func toggleLyrics() {

@@ -18,6 +18,7 @@ struct ReferencePlaybackView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
     @AppStorage(PlayerBackdropSettings.key) private var backdropModeRaw = PlayerBackdropMode.cover.rawValue
+    @State private var showFavoriteOptions = false
     @AppStorage("beans.lyricColor") private var userLyricColorRaw = "accent"
     @AppStorage("beans.lyricGradMode") private var lyricGradMode = 0
     @AppStorage("beans.lyricGradientOn") private var lyricGradOn = true
@@ -204,6 +205,23 @@ struct ReferencePlaybackView: View {
             BeansSoftwareVolumeSheetHost()
                 .environmentObject(player)
         }
+        .confirmationDialog("收藏", isPresented: $showFavoriteOptions, titleVisibility: .hidden) {
+            if let song {
+                if localLibrary.containsSong(song) {
+                    Button("取消收藏", role: .destructive) {
+                        onFavorite()
+                    }
+                } else {
+                    Button("收藏") {
+                        onFavorite()
+                    }
+                }
+                Button("添加到本地歌单") {
+                    onAddToLocalPlaylist()
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
     }
 
     @ViewBuilder
@@ -214,7 +232,7 @@ struct ReferencePlaybackView: View {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
 
-            if PlayerBackdropMode(rawValue: backdropModeRaw) == .artist {
+            if PlayerBackdropMode(rawValue: backdropModeRaw) == .artist, showLyrics {
                 ArtistPortraitBackdropView()
                     .ignoresSafeArea()
             } else if syncWallpaper, theme.wallpaperShowsInPlayer, let image = theme.customBackgroundImage(for: colorScheme) {
@@ -335,7 +353,6 @@ struct ReferencePlaybackView: View {
             favoriteActionButton()
             Menu {
                 Button("定时关闭", action: onSleepTimer)
-                Button("添加到本地歌单", action: onAddToLocalPlaylist)
                 customCoverMenuItems(includeChange: false)
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
@@ -477,7 +494,6 @@ struct ReferencePlaybackView: View {
                 favoriteActionButton()
                 Menu {
                     Button("定时关闭", action: onSleepTimer)
-                    Button("添加到本地歌单", action: onAddToLocalPlaylist)
                     customCoverMenuItems(includeChange: false)
                     if downloadFeatureUnlocked {
                         Button("下载歌曲", action: onDownload)
@@ -577,7 +593,6 @@ struct ReferencePlaybackView: View {
                 }
                 Divider()
                 Button("定时关闭", action: onSleepTimer)
-                Button("添加到本地歌单", action: onAddToLocalPlaylist)
                 customCoverMenuItems(includeChange: false)
                 if downloadFeatureUnlocked {
                     Button("下载歌曲", action: onDownload)
@@ -938,7 +953,7 @@ struct ReferencePlaybackView: View {
     private func favoriteActionButton() -> some View {
         Button {
             BeansHaptics.tap()
-            onFavorite()
+            showFavoriteOptions = true
         } label: {
             FavoriteHeartView(
                 mark: favoriteMark,
