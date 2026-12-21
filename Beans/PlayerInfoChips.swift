@@ -63,7 +63,7 @@ struct PlayerInfoChips: View {
                                 .fill(accentColor)
                                 .frame(width: 5, height: 5)
                         }
-                        Text(beansCompactSourceTitle(player.activeSourceName ?? "官方音源"))
+                        Text(player.isResolvingSource ? "找源中" : beansCompactSourceTitle(player.activeSourceName ?? "官方音源"))
                             .lineLimit(1)
                         Image(systemName: "chevron.up.chevron.down")
                             .font(.system(size: 7, weight: .semibold))

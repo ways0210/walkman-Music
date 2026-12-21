@@ -353,7 +353,7 @@ struct PlayerView: View {
                     Circle()
                         .fill(controlAccent)
                         .frame(width: 5, height: 5)
-                    Text(compactSourceTitle(player.activeSourceName ?? "官方音源"))
+                    Text(player.isResolvingSource ? "找源中" : compactSourceTitle(player.activeSourceName ?? "官方音源"))
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Image(systemName: "chevron.up.chevron.down")

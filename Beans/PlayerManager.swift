@@ -254,6 +254,8 @@ final class PlayerManager: NSObject, ObservableObject {
     private let autoSkipOnFailureKey = "beans.playback.autoSkipOnFailure"
     static let autoCrossPlatformFallbackKey = "beans.playback.autoCrossPlatformFallback"
     static let playbackSourcePreferenceKey = PlaybackSourcePreference.storageKey
+    /// 「严格第三方」：不听官方拉下来的本地缓存，每次都重新去第三方找源（会更慢）
+    static let strictThirdPartyCacheKey = "beans.playback.strictThirdPartyCache"
     static let listeningDurationKey = "beans.playback.listeningDuration.v1"
     private static let listeningPlayCountOffsetKey = "beans.playback.listeningPlayCountOffset.v1"
     private let autoResumeLastPlaybackKey = "beans.playback.autoResumeLast"
@@ -1307,12 +1309,13 @@ final class PlayerManager: NSObject, ObservableObject {
         let audioCacheKey = AudioPlaybackCache.key(song: song, variant: AudioPlaybackCache.variantTag())
         if let cachedAudio = AudioPlaybackCache.cachedFile(key: audioCacheKey) {
             let cachedOrigin = AudioPlaybackCache.origin(key: audioCacheKey)
-            // 用户要求「一律走第三方」时，官方拉下来的缓存不能再冒充第三方用；
-            // 老版本没有来源标记的缓存也一并跳过，重新按第三方解析。
+            // 速度优先：只要是这首歌的缓存就直接播，秒开。
+            // 只有用户手动打开「严格第三方」时，才介意这份缓存是不是官方拉下来的。
+            let strictThirdParty = UserDefaults.standard.bool(forKey: PlayerManager.strictThirdPartyCacheKey)
             let usableCache: Bool
             switch (PlaybackSourcePreference.effective, cachedOrigin) {
             case (.thirdParty, .official), (.thirdParty, .unknown):
-                usableCache = false
+                usableCache = !strictThirdParty
             default:
                 usableCache = true
             }
@@ -1547,10 +1550,10 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     private func prefetchNextThirdPartyIfNeeded(currentWasThirdParty: Bool, song: Song? = nil) {
+        // 只要是「自动/第三方」模式就提前把下一首找好，切歌时能直接命中，不用现等。
         guard externalSourcesEnabled,
               PlaybackSourcePreference.effective != .official,
               playMode != .repeatOne,
-              currentWasThirdParty || song?.isVIP == true,
               let nextSong = nextSongForPrefetch else { return }
 
         thirdPartyPrefetchTask?.cancel()
@@ -2535,9 +2538,16 @@ final class PlayerManager: NSObject, ObservableObject {
         default:
             break
         }
-        let budget = Date().addingTimeInterval(40)
+        // 速度优先：档位只走「用户选的档 → 320k → 128k」这三步，
+        // 不再一档一档磨，避免选了个冷门高档后干等几十秒。
+        let budget = Date().addingTimeInterval(24)
         let platforms = thirdPartyPlatformOrder(for: song.source)
-        var roundQuality: ThirdPartyAudioQuality? = quality
+        var qualityLadder: [ThirdPartyAudioQuality] = [quality]
+        for fallback in [ThirdPartyAudioQuality.kb320, .kb128] where !qualityLadder.contains(fallback) {
+            qualityLadder.append(fallback)
+        }
+        var ladderIndex = 0
+        var roundQuality: ThirdPartyAudioQuality? = qualityLadder.first
         var roundIndex = 0
         while let currentQuality = roundQuality, !Task.isCancelled {
             guard budget.timeIntervalSinceNow > 2.5 else { break }
@@ -2554,7 +2564,8 @@ final class PlayerManager: NSObject, ObservableObject {
             ) {
                 return hit
             }
-            roundQuality = loweredQuality(from: currentQuality)
+            ladderIndex += 1
+            roundQuality = ladderIndex < qualityLadder.count ? qualityLadder[ladderIndex] : nil
             roundIndex += 1
         }
         return nil
@@ -2601,7 +2612,7 @@ final class PlayerManager: NSObject, ObservableObject {
         let secondsLeft = budget.timeIntervalSinceNow
         guard secondsLeft > 2 else { return nil }
         // 每一轮只赌一种音质，所以单个平台别拖太久，好赶紧降档重新并发。
-        let perPlatformTimeout = min(9, max(4, secondsLeft * 0.45))
+        let perPlatformTimeout = min(7, max(3.5, secondsLeft * 0.5))
         PlaybackDiag.shared.log(
             "第三方并发找人：\(name) 平台=\(platforms.map(\.rawValue).joined(separator: "/")) 音质=\(quality.rawValue)"
         )

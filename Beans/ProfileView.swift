@@ -2184,6 +2184,7 @@ struct SettingsView: View {
     @AppStorage("beans.audioQuality") private var playbackAudioQualityRaw = BeansAudioQuality.hires.rawValue
     @AppStorage(PlayerManager.autoCrossPlatformFallbackKey) private var autoCrossPlatformFallback = true
     @AppStorage(PlayerManager.playbackSourcePreferenceKey) private var playbackSourcePreferenceRaw = PlaybackSourcePreference.automatic.rawValue
+    @AppStorage(PlayerManager.strictThirdPartyCacheKey) private var strictThirdPartyCache = false
     @AppStorage(NetworkAudioQuality.connectionAwareKey) private var connectionAwareQuality = false
     @AppStorage(NetworkAudioQuality.wifiOfficialKey) private var wifiPlaybackAudioQualityRaw = BeansAudioQuality.hires.rawValue
     @AppStorage(NetworkAudioQuality.cellularOfficialKey) private var cellularPlaybackAudioQualityRaw = BeansAudioQuality.higher.rawValue
@@ -3084,6 +3085,20 @@ struct SettingsView: View {
                              : "还没登录任何平台账号，只能用第三方音源；登录后自动/官方才可选")
                             .font(BeansFont.appFont(11))
                             .foregroundStyle(Color.beansComment)
+
+                        // 速度优先：听过的歌直接播本地缓存。
+                        // 打开「严格第三方」后，官方缓存也会被丢掉重新找源，会明显变慢。
+                        Toggle(isOn: $strictThirdPartyCache) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("严格按第三方，不用官方缓存")
+                                    .font(BeansFont.appFont(13, .semibold))
+                                    .foregroundStyle(Color.beansLabel)
+                                Text("关掉（推荐）：听过的歌秒开；打开：每次都会重新去第三方找源，比较慢")
+                                    .font(BeansFont.appFont(11))
+                                    .foregroundStyle(Color.beansComment)
+                            }
+                        }
+                        .tint(Color.beansAmber)
                     }
 
                     Divider().overlay(Color.beansComment.opacity(0.15))
