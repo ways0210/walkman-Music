@@ -534,6 +534,27 @@ struct PlayerView: View {
             }
     }
 
+    /// 歌词栏里的左右滑：只认明显的横向拖动，不和上下滚动抢。
+    private var capsuleLyricsHorizontalSwipe: some Gesture {
+        DragGesture(minimumDistance: 26)
+            .onEnded { value in
+                guard !layoutMode else { return }
+                let dx = value.translation.width
+                let dy = value.translation.height
+                guard abs(dx) > 70, abs(dx) > abs(dy) * 1.6 else { return }
+                if dx < 0, !showLyrics {
+                    BeansHaptics.select()
+                    withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
+                } else if dx > 0, showLyrics {
+                    BeansHaptics.tap()
+                    withAnimation(.easeInOut(duration: 0.24)) {
+                        showLyrics = false
+                        immersiveLyrics = false
+                    }
+                }
+            }
+    }
+
     /// 写真模式全屏歌词顶部的歌名与四项胶囊，位置跟着歌词一起排。
     private var artistLyricsHeader: some View {
         VStack(spacing: 6) {
@@ -757,6 +778,9 @@ struct PlayerView: View {
             .clipped()
             .modifier(Layoutable(part: .previewLyric, enabled: layoutMode, data: $capsuleLayoutData))
             .contentShape(Rectangle())
+            // 歌词自己是可上下滚的 ScrollView，纵向手势会被它吃掉；
+            // 这里单独挂一个只认横向的拖动，左右滑照样能进/退全屏歌词。
+            .simultaneousGesture(capsuleLyricsHorizontalSwipe)
         }
     }
 
