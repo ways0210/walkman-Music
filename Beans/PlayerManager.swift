@@ -215,7 +215,13 @@ final class PlayerManager: NSObject, ObservableObject {
 
     /// 播放页胶囊显示的音质文案；官方直连时显示"标准"。
     var currentQualityLabel: String {
-        activeThirdPartyQuality?.displayName ?? "标准"
+        if let actual = activeThirdPartyQuality { return actual.displayName }
+        // 官方地址在播、或者还没解析完的时候，不能一律写「标准」，
+        // 否则用户选了无损也一直显示标准，看着像设置没生效。
+        if PlaybackSourcePreference.effective == .official {
+            return NetworkAudioQuality.officialPreferred.displayName
+        }
+        return NetworkAudioQuality.thirdPartyPreferred.displayName
     }
     /// 记录 QQ 官方 vkey 已经尝试过的 BR，官方地址实际打不开时继续换档位。
     private var attemptedQQOfficialBRsBySong: [String: Set<String>] = [:]
