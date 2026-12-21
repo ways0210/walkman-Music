@@ -7334,7 +7334,7 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.lyricTiltY") private var lyricTiltY = 0
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
     @AppStorage("beans.lyricTranslation") private var lyricTranslation = true
-    @AppStorage("beans.lyricBackground.image") private var lyricBackgroundImagePath = """"
+    @AppStorage("beans.lyricBackground.image") private var lyricBackgroundImagePath = ""
     @AppStorage("beans.lyricBackground.blur") private var lyricBackgroundBlur = 12.0
     @AppStorage("beans.lyricBackground.syncCover") private var lyricBackgroundSyncCover = false
     @AppStorage("beans.audio.mixothers.v1") private var mixesWithOthers = false
