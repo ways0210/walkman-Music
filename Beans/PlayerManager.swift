@@ -2474,6 +2474,9 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     /// 统一按当前歌曲平台重新解析第三方地址，失败重试时不跨平台匹配同名歌曲。
+    /// 第三方解析：不再一个平台一个平台排队等，而是「同一首歌在所有平台同时找，
+    /// 谁先给出能播的地址就用谁」。官方音源那套逻辑保持一致。
+    /// 音质先从设置里选的档开始，找不到就向下兼容一档再找一遍。
     private func resolveThirdParty(
         song: Song,
         quality: ThirdPartyAudioQuality,
@@ -2481,51 +2484,141 @@ final class PlayerManager: NSObject, ObservableObject {
         excludedHosts: Set<String> = []
     ) async -> UnblockService.Resolved? {
         switch song.source {
-        case .netease:
-            return await UnblockService.resolve(
-                name: song.name,
-                artists: song.artists,
-                neteaseID: song.id,
-                songSource: .netease,
-                quality: quality,
-                strict: strict,
-                excludedHosts: excludedHosts
-            )
-        case .qq:
-            return await qqFallback(
+        case .qishui, .bilibili, .webdav:
+            return nil
+        default:
+            break
+        }
+        let budget = Date().addingTimeInterval(32)
+        let order = thirdPartyPlatformOrder(for: song.source)
+        let firstBatch = Array(order.prefix(3))
+        if let hit = await raceThirdPartyPlatforms(
+            song: song,
+            quality: quality,
+            strict: strict,
+            excludedHosts: excludedHosts,
+            platforms: firstBatch,
+            budget: budget
+        ) {
+            return hit
+        }
+        if let lower = loweredQuality(from: quality), Date() < budget {
+            PlaybackDiag.shared.log("第三方：\(quality.rawValue) 没有结果，降到 \(lower.rawValue) 再找一遍")
+            if let hit = await raceThirdPartyPlatforms(
                 song: song,
-                quality: NetworkAudioQuality.officialPreferred,
-                thirdPartyQuality: quality,
-                enableUnblock: true,
+                quality: lower,
                 strict: strict,
-                excludedHosts: excludedHosts
-            ).1
-        case .kugou:
-            let kugouID = song.kugouHash ?? song.kugouAlbumAudioId
-            guard let kugouID, !kugouID.isEmpty else { return nil }
-            return await UnblockService.resolve(
-                name: song.name,
-                artists: song.artists,
-                neteaseID: 0,
-                songSource: .kugou,
-                kugouID: kugouID,
-                quality: quality,
-                excludedHosts: excludedHosts
-            )
-        case .kuwo, .migu:
-            return await UnblockService.resolve(
-                name: song.name,
-                artists: song.artists,
-                neteaseID: song.id,
-                songSource: song.source,
+                excludedHosts: excludedHosts,
+                platforms: firstBatch,
+                budget: budget
+            ) {
+                return hit
+            }
+        }
+        let rest = Array(order.dropFirst(3))
+        if !rest.isEmpty, Date() < budget {
+            if let hit = await raceThirdPartyPlatforms(
+                song: song,
                 quality: quality,
                 strict: strict,
-                excludedHosts: excludedHosts
-            )
-        case .qishui:
+                excludedHosts: excludedHosts,
+                platforms: rest,
+                budget: budget
+            ) {
+                return hit
+            }
+        }
+        return nil
+    }
+
+    /// 第三方找歌的平台顺序：先点的那首歌所在平台，再补其它大平台。
+    private func thirdPartyPlatformOrder(for source: SongSource) -> [SongSource] {
+        var order: [SongSource] = [source]
+        for platform in [SongSource.netease, .kugou, .qq, .kuwo] where !order.contains(platform) {
+            order.append(platform)
+        }
+        return order
+    }
+
+    /// 音质向下兼容：这一档拿不到就试低一档，别直接判定播不了。
+    private func loweredQuality(from quality: ThirdPartyAudioQuality) -> ThirdPartyAudioQuality? {
+        switch quality {
+        case .master: return .hires
+        case .atmosPlus: return .atmos
+        case .atmos: return .flac24bit
+        case .hires: return .flac24bit
+        case .flac24bit: return .flac
+        case .flac: return .kb320
+        case .kb320: return .kb128
+        case .kb128: return nil
+        }
+    }
+
+    private func raceThirdPartyPlatforms(
+        song: Song,
+        quality: ThirdPartyAudioQuality,
+        strict: Bool,
+        excludedHosts: Set<String>,
+        platforms: [SongSource],
+        budget: Date
+    ) async -> UnblockService.Resolved? {
+        guard !platforms.isEmpty else { return nil }
+        let name = song.name
+        let artists = song.artists
+        let neteaseID = song.id
+        let qqMid = song.qqMid
+        let qqMediaMid = song.qqMediaMid
+        let kugouID = song.kugouHash ?? song.kugouAlbumAudioId
+        let secondsLeft = budget.timeIntervalSinceNow
+        guard secondsLeft > 2 else { return nil }
+        let perPlatformTimeout = min(16, max(5, secondsLeft))
+        PlaybackDiag.shared.log(
+            "第三方并发找人：\(name) 平台=\(platforms.map(\.rawValue).joined(separator: "/")) 音质=\(quality.rawValue)"
+        )
+        return await withTaskGroup(of: UnblockService.Resolved?.self) { group in
+            for platform in platforms {
+                group.addTask {
+                    await PlayerManager.raceTimeout(seconds: perPlatformTimeout) {
+                        await UnblockService.resolve(
+                            name: name,
+                            artists: artists,
+                            neteaseID: platform == .netease ? neteaseID : 0,
+                            songSource: platform,
+                            qqMid: platform == .qq ? qqMid : nil,
+                            qqMediaMid: platform == .qq ? qqMediaMid : nil,
+                            kugouID: platform == .kugou ? kugouID : nil,
+                            quality: quality,
+                            strict: strict,
+                            excludedHosts: excludedHosts,
+                            allowPlatformFallback: false,
+                            platforms: [platform]
+                        )
+                    }
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
             return nil
-        case .bilibili, .webdav:
-            return nil
+        }
+    }
+
+    private static func raceTimeout(
+        seconds: Double,
+        operation: @escaping @Sendable () async -> UnblockService.Resolved?
+    ) async -> UnblockService.Resolved? {
+        await withTaskGroup(of: UnblockService.Resolved?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
     }
 
