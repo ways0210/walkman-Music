@@ -302,6 +302,125 @@ final class PlayerManager: NSObject, ObservableObject {
         UnblockSourceStore.shared.sources.contains(where: \.enabled)
     }
 
+    /// 一次官方解析的结果
+    private struct OfficialResolution {
+        var url: String?
+        var third: UnblockService.Resolved?
+        var br: String?
+        var attemptedBRs: [String] = []
+    }
+
+    private final class OfficialResolutionBox: @unchecked Sendable {
+        var value: OfficialResolution?
+        var finished = false
+    }
+
+    /// 官方地址解析（不含第三方选择逻辑）
+    private func resolveOfficial(
+        song: Song,
+        quality: BeansAudioQuality,
+        thirdPartyQuality: ThirdPartyAudioQuality,
+        enableUnblock: Bool,
+        strict: Bool
+    ) async -> OfficialResolution {
+        var result = OfficialResolution()
+        if song.source == .kugou {
+            result.url = try? await KugouMusicAPI.shared.songURL(song: song, quality: quality)
+            if result.url == nil {
+                result.third = await kugouFallback(
+                    song: song,
+                    thirdPartyQuality: thirdPartyQuality,
+                    enableUnblock: enableUnblock
+                )
+            }
+        } else if song.source == .qq, let mid = song.qqMid {
+            let officialResult = try? await QQMusicAPI.shared.songURLResult(
+                songmid: mid,
+                mediaMid: song.qqMediaMid,
+                quality: quality
+            )
+            result.url = officialResult?.url
+            result.br = officialResult?.br
+            result.attemptedBRs = officialResult?.attemptedBRs ?? []
+            if result.url == nil {
+                let pair = await qqFallback(
+                    song: song,
+                    quality: quality,
+                    thirdPartyQuality: thirdPartyQuality,
+                    enableUnblock: enableUnblock,
+                    strict: strict
+                )
+                result.url = pair.0
+                result.third = pair.1
+            }
+        } else if song.source == .netease {
+            let pair = await neteaseResolve(
+                song: song,
+                quality: quality,
+                thirdPartyQuality: thirdPartyQuality,
+                enableUnblock: enableUnblock,
+                strict: strict
+            )
+            result.url = pair.0
+            result.third = pair.1
+        } else if song.source == .qishui {
+            if enableUnblock {
+                result.third = await resolveThirdParty(
+                    song: song,
+                    quality: thirdPartyQuality,
+                    strict: strict
+                )
+            }
+        } else {
+            result.third = await resolveThirdParty(
+                song: song,
+                quality: thirdPartyQuality,
+                strict: strict
+            )
+        }
+        return result
+    }
+
+    /// 自动模式给官方地址一个限时：超时没结果就当官方不可用，交给第三方
+    private func resolveOfficialWithTimeout(
+        song: Song,
+        quality: BeansAudioQuality,
+        thirdPartyQuality: ThirdPartyAudioQuality,
+        enableUnblock: Bool,
+        strict: Bool,
+        timeout: Double?
+    ) async -> OfficialResolution? {
+        guard let timeout else {
+            return await resolveOfficial(
+                song: song,
+                quality: quality,
+                thirdPartyQuality: thirdPartyQuality,
+                enableUnblock: enableUnblock,
+                strict: strict
+            )
+        }
+        let box = OfficialResolutionBox()
+        Task { [weak self] in
+            guard let self else { return }
+            let value = await self.resolveOfficial(
+                song: song,
+                quality: quality,
+                thirdPartyQuality: thirdPartyQuality,
+                enableUnblock: enableUnblock,
+                strict: strict
+            )
+            box.value = value
+            box.finished = true
+        }
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if box.finished { return box.value }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        if box.finished { return box.value }
+        return nil
+    }
+
     private struct ThirdPartyVIPNotice {
         let songKey: String
         let message: String
@@ -1052,60 +1171,47 @@ final class PlayerManager: NSObject, ObservableObject {
                 attemptedQQOfficialBRs = []
                 guard generation == self.loadGeneration else { return }
                 if sourcePreference == .thirdParty {
+                    // 指定第三方：完全不碰官方地址
                     resolvedThirdParty = await resolveThirdParty(
                         song: song,
                         quality: thirdPartyQuality,
                         strict: strictUnlock
                     )
-                } else if song.source == .kugou {
-                    urlString = try? await KugouMusicAPI.shared.songURL(song: song, quality: quality)
-                    if urlString == nil {
-                        resolvedThirdParty = await kugouFallback(
-                            song: song,
-                            thirdPartyQuality: thirdPartyQuality,
-                            enableUnblock: enableUnblock
-                        )
-                    }
-                } else if song.source == .qq, let mid = song.qqMid {
-                    let officialResult = try? await QQMusicAPI.shared.songURLResult(
-                        songmid: mid,
-                        mediaMid: song.qqMediaMid,
-                        quality: quality
-                    )
-                    urlString = officialResult?.url
-                    qqOfficialBR = officialResult?.br
-                    attemptedQQOfficialBRs = officialResult?.attemptedBRs ?? []
-                    if urlString == nil {
-                        (urlString, resolvedThirdParty) = await qqFallback(
-                            song: song,
-                            quality: quality,
-                            thirdPartyQuality: thirdPartyQuality,
-                            enableUnblock: enableUnblock,
-                            strict: strictUnlock
-                        )
-                    }
-                } else if song.source == .netease {
-                    (urlString, resolvedThirdParty) = await neteaseResolve(
+                } else {
+                    // 自动：官方最多等 5 秒；指定官方：不设限、失败也不换第三方
+                    let officialTimeout: Double? = (sourcePreference == .automatic) ? 5 : nil
+                    let official = await resolveOfficialWithTimeout(
                         song: song,
                         quality: quality,
                         thirdPartyQuality: thirdPartyQuality,
                         enableUnblock: enableUnblock,
-                        strict: strictUnlock
+                        strict: strictUnlock,
+                        timeout: officialTimeout
                     )
-                } else if song.source == .qishui {
-                    if enableUnblock {
+                    if let official {
+                        urlString = official.url
+                        resolvedThirdParty = official.third
+                        qqOfficialBR = official.br
+                        attemptedQQOfficialBRs = official.attemptedBRs
+                        if sourcePreference == .automatic,
+                           urlString == nil,
+                           resolvedThirdParty == nil,
+                           enableUnblock {
+                            PlaybackDiag.shared.log("官方音源没拿到地址，改走第三方音源")
+                            resolvedThirdParty = await resolveThirdParty(
+                                song: song,
+                                quality: thirdPartyQuality,
+                                strict: strictUnlock
+                            )
+                        }
+                    } else if sourcePreference == .automatic, enableUnblock {
+                        PlaybackDiag.shared.log("官方音源 5 秒内没有结果，改走第三方音源")
                         resolvedThirdParty = await resolveThirdParty(
                             song: song,
                             quality: thirdPartyQuality,
                             strict: strictUnlock
                         )
                     }
-                } else {
-                    resolvedThirdParty = await resolveThirdParty(
-                        song: song,
-                        quality: thirdPartyQuality,
-                        strict: strictUnlock
-                    )
                 }
                 if urlString != nil || resolvedThirdParty != nil { break }
             }
@@ -1178,7 +1284,9 @@ final class PlayerManager: NSObject, ObservableObject {
         upcomingPreloadTask = nil
         let defaults = UserDefaults.standard
         let enabled = defaults.object(forKey: "beans.preload.enabled") as? Bool ?? true
-        guard enabled, externalSourcesEnabled else { return }
+        guard enabled,
+              externalSourcesEnabled,
+              PlaybackSourcePreference.current != .official else { return }
         let count = min(max(defaults.object(forKey: "beans.preload.count") as? Int ?? 3, 1), 5)
         let interval = min(max(defaults.object(forKey: "beans.preload.interval") as? Int ?? 3, 1), 10)
         let delay = min(max(defaults.object(forKey: "beans.preload.delay") as? Int ?? 6, 3), 20)
@@ -1215,6 +1323,7 @@ final class PlayerManager: NSObject, ObservableObject {
 
     private func prefetchNextThirdPartyIfNeeded(currentWasThirdParty: Bool, song: Song? = nil) {
         guard externalSourcesEnabled,
+              PlaybackSourcePreference.current != .official,
               playMode != .repeatOne,
               currentWasThirdParty || song?.isVIP == true,
               let nextSong = nextSongForPrefetch else { return }
@@ -1392,6 +1501,7 @@ final class PlayerManager: NSObject, ObservableObject {
 
     @discardableResult
     private func retryThirdPartyIfNeeded(excludingHost: String? = nil) -> Bool {
+        guard PlaybackSourcePreference.current != .official else { return false }
         guard let song = currentSong,
               externalSourcesEnabled else { return false }
         if playbackRecoveryInFlightSongKey == song.identityKey {
@@ -1916,6 +2026,8 @@ final class PlayerManager: NSObject, ObservableObject {
     /// 这样会优先遵循用户的官方/第三方播放来源设置；只接受标题、歌手和时长均匹配的结果，避免播放到翻唱或不同版本。
     @discardableResult
     private func attemptCrossPlatformFallbackIfNeeded(for song: Song, reason: String) -> Bool {
+        // 指定「官方」或「第三方」时都不跨平台乱换，只有自动模式才找别的平台
+        guard PlaybackSourcePreference.current == .automatic else { return false }
         // General Bilibili videos are not music catalog recordings; searching
         // other platforms by a video's title/UP name can play unrelated content.
         guard song.source != .bilibili, song.source != .webdav else { return false }
