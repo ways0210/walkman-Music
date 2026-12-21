@@ -1843,6 +1843,14 @@ struct PlayerView: View {
         }
         // The record player uses a dark presentation surface by design, but its
         // child sheets must continue to follow the app's selected appearance.
+        .onChange(of: coverPlayerStyleRaw) { _ in
+            // 换播放器风格时把临时状态清干净，否则可能还停在上一套界面的状态里，看着像没切换
+            showLyrics = false
+            immersiveLyrics = false
+            showQuickDock = false
+            layoutMode = false
+            showPlayerSettings = false
+        }
         .preferredColorScheme(selectedThemeMode.colorScheme)
     }
 
@@ -6969,6 +6977,17 @@ struct LyricsSection: View {
             .offset(x: offsetX)
             .coordinateSpace(name: "beansLyricsViewport")
             .beansScrollIndicatorsHidden()
+            .background {
+                // SwiftUI 的拖动手势在 ScrollView 里会被滚动手势吃掉，
+                // 所以左右/上滑改成直接挂在底层 UIScrollView 上的系统识别器。
+                if onHorizontalSwipe != nil || onSwipeUp != nil {
+                    LyricsSwipeCatcher(
+                        onSwipeLeft: { onHorizontalSwipe?(true) },
+                        onSwipeRight: { onHorizontalSwipe?(false) },
+                        onSwipeUp: { onSwipeUp?() }
+                    )
+                }
+            }
             .modifier(BeansLyricTilt(tilt: tilt, tiltY: tiltY))
             // 上下渐隐遮罩：歌词接近顶部或底部时自然淡出。
             .mask(
@@ -7610,6 +7629,7 @@ struct PlayerSettingsSheet: View {
                 Button {
                     coverPlayerStyleRaw = style.rawValue
                     BeansHaptics.select()
+                    ToastCenter.shared.show("已切换到「\(style.title)」，回到播放页就能看到")
                 } label: {
                     HStack(spacing: 10) {
                         Image(systemName: style.icon)
