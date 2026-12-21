@@ -6,61 +6,57 @@ enum PlayerScreenAwake {
     static let storageKey = "beans.player.keepScreenOn"
 }
 
+/// 直接开关系统的自动锁屏计时器。
+/// 之前用「引用计数 + 异步设置」的写法，偶尔会算错数导致没锁住，这里改成只记一个状态。
 final class PlayerScreenAwakeCenter {
     static let shared = PlayerScreenAwakeCenter()
 
-    private var holders = 0
-    private let lock = NSLock()
+    private var active = false
 
-    private func apply(_ disabled: Bool) {
-        DispatchQueue.main.async {
-            guard UIApplication.shared.isIdleTimerDisabled != disabled else { return }
-            UIApplication.shared.isIdleTimerDisabled = disabled
+    /// 立刻生效（调用方都在主线程）
+    func setActive(_ enabled: Bool) {
+        guard active != enabled else { return }
+        active = enabled
+        apply(enabled)
+    }
+
+    /// 强制重设一次，用于回到前台等场景
+    func refresh() {
+        apply(active)
+    }
+
+    private func apply(_ enabled: Bool) {
+        let work = {
+            if UIApplication.shared.isIdleTimerDisabled != enabled {
+                UIApplication.shared.isIdleTimerDisabled = enabled
+            }
         }
-    }
-
-    func begin() {
-        lock.lock()
-        holders += 1
-        let active = holders > 0
-        lock.unlock()
-        if active { apply(true) }
-    }
-
-    func end() {
-        lock.lock()
-        holders = max(0, holders - 1)
-        let active = holders > 0
-        lock.unlock()
-        if !active { apply(false) }
+        if Thread.isMainThread {
+            work()
+        } else {
+            DispatchQueue.main.async(execute: work)
+        }
     }
 }
 
 /// 挂在播放页最外层即可，所有播放器风格通用。
 struct PlayerScreenAwakeModifier: ViewModifier {
     @AppStorage(PlayerScreenAwake.storageKey) private var keepOn = true
-    @State private var holding = false
+    @Environment(\.scenePhase) private var scenePhase
 
     func body(content: Content) -> some View {
         content
-            .onAppear { sync(keepOn) }
-            .onDisappear { release() }
-            .onChange(of: keepOn) { value in sync(value) }
-    }
-
-    private func sync(_ enabled: Bool) {
-        if enabled, !holding {
-            holding = true
-            PlayerScreenAwakeCenter.shared.begin()
-        } else if !enabled, holding {
-            holding = false
-            PlayerScreenAwakeCenter.shared.end()
-        }
-    }
-
-    private func release() {
-        guard holding else { return }
-        holding = false
-        PlayerScreenAwakeCenter.shared.end()
+            .onAppear { PlayerScreenAwakeCenter.shared.setActive(keepOn) }
+            .onDisappear { PlayerScreenAwakeCenter.shared.setActive(false) }
+            .onChange(of: keepOn) { value in
+                PlayerScreenAwakeCenter.shared.setActive(value)
+            }
+            .onChange(of: scenePhase) { phase in
+                // 从后台回来时系统会把 idleTimer 复位，回来要重新打开
+                if phase == .active, keepOn {
+                    PlayerScreenAwakeCenter.shared.setActive(true)
+                    PlayerScreenAwakeCenter.shared.refresh()
+                }
+            }
     }
 }

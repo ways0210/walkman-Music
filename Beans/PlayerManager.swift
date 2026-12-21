@@ -669,9 +669,9 @@ final class PlayerManager: NSObject, ObservableObject {
         guard ensurePlaybackAllowed() else { return }
         let safeIndex = min(max(index, 0), songs.count - 1)
         let target = songs[safeIndex]
-        // 点的是正在放的这一首：只把队列换成新列表，音乐继续放，别从 0 秒重来
-        if player != nil, currentSong?.identityKey == target.identityKey {
-            let keepPlaying = isPlaying
+        // 点的是正在放的这一首：只把队列换成新列表，音乐继续放，别从 0 秒重来。
+        // 各入口（本地歌曲/搜索/歌单/排行榜/收藏）都走这里，判定统一。
+        if player != nil, isSameTrack(currentSong, target) {
             queue = songs
             currentIndex = safeIndex
             buildPlayOrder()
@@ -680,13 +680,32 @@ final class PlayerManager: NSObject, ObservableObject {
             } else {
                 orderPosition = safeIndex
             }
-            isPlaying = keepPlaying
             savePersistedPlaybackState()
             return
         }
         queue = songs
         buildPlayOrder()
         jumpToOrderPosition(safeIndex)
+    }
+
+    /// 是不是同一首歌。除了 id 完全一致，还兜一层「同平台同名同歌手同时长」，
+    /// 因为不同列表每次刷新拿到的 id 偶尔会变，那样会被当成新歌从头播。
+    private func isSameTrack(_ current: Song?, _ target: Song) -> Bool {
+        guard let current else { return false }
+        if current.identityKey == target.identityKey { return true }
+        if let a = current.localFilePath, !a.isEmpty,
+           let b = target.localFilePath, !b.isEmpty, a == b { return true }
+        guard current.source == target.source else { return false }
+        let nameA = DownloadedLibraryIndex.normalize(current.name)
+        let nameB = DownloadedLibraryIndex.normalize(target.name)
+        guard !nameA.isEmpty, nameA == nameB else { return false }
+        let artistA = DownloadedLibraryIndex.normalize(DownloadedLibraryIndex.primaryArtist(current.artists))
+        let artistB = DownloadedLibraryIndex.normalize(DownloadedLibraryIndex.primaryArtist(target.artists))
+        guard !artistA.isEmpty, artistA == artistB else { return false }
+        if current.duration > 1, target.duration > 1, abs(current.duration - target.duration) > 5 {
+            return false
+        }
+        return true
     }
 
     /// 追加后台继续加载的私人漫游歌曲，不打断当前歌曲或重置播放位置。
