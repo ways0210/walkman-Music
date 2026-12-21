@@ -439,17 +439,25 @@ struct PlayerView: View {
                     .padding(.bottom, deckReserve)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .foregroundStyle(palette.text)
-                    .zIndex(10)
+                    // 必须高于 MV 图层（21）和底部操作行（20）：
+                    // 否则歌名下面那排「音源/音质/倍速/主页」胶囊会点不动。
+                    .zIndex(30)
                 }
 
                 if !showLyrics && !immersiveLyrics {
-                    // MV 入口固定在进度条上方，位置可在布局编辑器里微调
-                    MVEntryButton()
-                        .modifier(Layoutable(part: .mvEntry, enabled: layoutMode, data: $capsuleLayoutData))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .padding(.trailing, 26)
-                        .padding(.bottom, deckReserve + 6)
-                        .zIndex(21)
+                    // MV 入口固定在进度条上方，位置可在布局编辑器里微调。
+                    // 只让按钮本身占位，不要再套满屏 frame，免得把上面那排胶囊盖住。
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            MVEntryButton()
+                                .modifier(Layoutable(part: .mvEntry, enabled: layoutMode, data: $capsuleLayoutData))
+                        }
+                    }
+                    .padding(.trailing, 26)
+                    .padding(.bottom, deckReserve + 6)
+                    .zIndex(21)
                 }
 
                 if !immersiveLyrics {
@@ -7353,7 +7361,6 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.playerSettings.playbackExpanded") private var playbackExpanded = false
     @AppStorage("beans.playerSettings.lyricEffectExpanded") private var lyricEffectExpanded = false
     @AppStorage("beans.playerSettings.lyricTranslationExpanded") private var lyricTranslationExpanded = false
-    @AppStorage(LyricTranslationService.targetKey) private var lyricTranslationTarget = LyricTranslationTarget.system.rawValue
     @AppStorage(LyricTranslationService.modeKey) private var lyricTranslationMode = LyricTranslationMode.bilingual.rawValue
     @AppStorage("beans.playerSettings.coverExpanded") private var coverExpanded = true
     @AppStorage("beans.playerSettings.appleMusicExpanded") private var appleMusicExpanded = false
@@ -7976,15 +7983,8 @@ struct PlayerSettingsSheet: View {
 
             if lyricTranslationExpanded {
                 settingToggle("打开歌词翻译", isOn: $lyricTranslation,
-                              caption: "外文歌自动翻成系统语言；中文系统翻成中文，英文系统翻成英文")
+                              caption: "外文歌自动翻成手机系统语言（中文系统翻中文、英文系统翻英文）")
                 if lyricTranslation {
-                    Picker("翻成哪种语言", selection: $lyricTranslationTarget) {
-                        ForEach(LyricTranslationTarget.allCases) { target in
-                            Text(LocalizedStringKey(target.title)).tag(target.rawValue)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .font(BeansFont.appFont(12))
                     Picker("翻译怎么显示", selection: $lyricTranslationMode) {
                         ForEach(LyricTranslationMode.allCases) { mode in
                             Text(LocalizedStringKey(mode.title)).tag(mode.rawValue)

@@ -58,34 +58,46 @@ enum LyricTranslationService {
         return LyricTranslationMode(rawValue: raw) ?? .bilingual
     }
 
-    /// 系统语言是英文就翻成英文，其它一律当中文
+    /// 系统语言是英文就翻成英文，其它一律当中文。
+    /// 依次看：系统语言偏好 → App 当前本地化 → App 内语言设置（读不到系统时才用它）。
     static var systemTarget: LyricTranslationTarget {
-        let code = Locale.current.language.languageCode?.identifier.lowercased() ?? "zh"
+        var candidates: [String] = Locale.preferredLanguages.map { $0.lowercased() }
+        if let first = Bundle.main.preferredLocalizations.first { candidates.append(first.lowercased()) }
+        if let code = Locale.current.language.languageCode?.identifier { candidates.append(code.lowercased()) }
+        let appLanguage = (UserDefaults.standard.string(forKey: "beans.language") ?? "").lowercased()
+        if !appLanguage.isEmpty { candidates.append(appLanguage) }
+        let code = candidates.first(where: { !$0.isEmpty }) ?? "zh"
         return code.hasPrefix("en") ? .english : .chinese
     }
 
+    /// 目标语言固定跟着手机系统走（不能读到时按 App 内语言兜底），不再让用户手选
     static var effectiveTarget: LyricTranslationTarget {
-        let chosen = target
-        guard chosen == .system else { return chosen }
-        return systemTarget
+        systemTarget
     }
 
-    /// 这段歌词还需不需要翻：已经是目标语言就跳过
+    /// 这段歌词还需不需要翻：已经是目标语言就跳过。
+    /// 注意不能只看「中文字占比」—— 日文歌里汉字很少、假名一大片，
+    /// 老算法会把日语歌当成中文歌直接跳过，这就是以前只有酷狗/网易云（自带翻译）能翻的原因。
     static func needsTranslation(_ lines: [LyricLine]) -> Bool {
-        let sample = lines.prefix(50).map(\.text).joined(separator: " ")
+        let sample = lines.prefix(60).map(\.text).joined(separator: " ")
         guard !sample.isEmpty else { return false }
-        let scalars = sample.unicodeScalars
-        let chinese = scalars.filter { (0x4E00...0x9FFF).contains($0.value) }.count
+        let scalars = Array(sample.unicodeScalars)
+        let chinese = scalars.filter { (0x4E00...0x9FFF).contains($0.value) || (0x3400...0x4DBF).contains($0.value) }.count
+        let kana = scalars.filter { (0x3040...0x30FF).contains($0.value) }.count
+        let hangul = scalars.filter { (0xAC00...0xD7AF).contains($0.value) || (0x1100...0x11FF).contains($0.value) }.count
         let latin = scalars.filter { CharacterSet.letters.contains($0) && $0.value < 0x2E80 }.count
-        guard chinese + latin > 0 else { return false }
+        let cjkPunctOrDigit = scalars.filter { CharacterSet.decimalDigits.contains($0) }.count
+        let meaningful = chinese + kana + hangul + latin + cjkPunctOrDigit
+        guard meaningful > 0 else { return false }
 
         switch effectiveTarget {
         case .chinese, .system:
-            // 中文占比已经过半，说明本来就是中文歌
-            return Double(chinese) / Double(chinese + latin) < 0.5
+            // 有假名 / 韩文，基本一定是外语歌
+            if kana > 0 || hangul > 0 { return true }
+            // 纯中文歌汉字占比很高；夹杂大量外文（≥20%）也要翻
+            return Double(chinese) / Double(meaningful) < 0.8
         case .english:
-            // 有中文就翻，纯英文不翻
-            return chinese > 0
+            return chinese > 0 || kana > 0 || hangul > 0
         }
     }
 
@@ -149,33 +161,71 @@ enum LyricTranslationService {
     // MARK: - 网易云
 
     private static func neteaseTranslation(song: Song) async -> String? {
-        if song.source == .netease {
-            if let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: song.id),
-               let tlyric = result.tlyric, !tlyric.isEmpty {
-                return tlyric
-            }
-            return nil
+        if song.source == .netease,
+           let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: song.id),
+           let tlyric = result.tlyric, !tlyric.isEmpty {
+            return tlyric
         }
-        let keyword = "\(song.name) \(primaryArtist(song.artists))".trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty,
-              let list = try? await NetEaseAPI.shared.search(keyword: keyword, limit: 12) else { return nil }
-        let targetName = normalized(song.name)
-        let targetArtist = normalized(primaryArtist(song.artists))
-        let best = list.max { lhs, rhs in
-            score(lhs, name: targetName, artist: targetArtist) < score(rhs, name: targetName, artist: targetArtist)
-        }
-        guard let best, score(best, name: targetName, artist: targetArtist) >= 4 else { return nil }
+        guard let best = await bestNetEaseMatch(song: song) else { return nil }
         guard let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: best.id),
               let tlyric = result.tlyric, !tlyric.isEmpty else { return nil }
         return tlyric
     }
 
-    private static func score(_ song: Song, name: String, artist: String) -> Int {
+    /// 跨平台找网易云同款：换几种关键词多搜几次，命中率比只搜一次高很多。
+    private static func bestNetEaseMatch(song: Song) async -> Song? {
+        let artist = primaryArtist(song.artists)
+        let cleanName = cleanedTitle(song.name)
+        var keywords: [String] = []
+        for candidate in [
+            "\(song.name) \(artist)",
+            "\(cleanName) \(artist)",
+            cleanName,
+            song.name
+        ] where !candidate.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if !keywords.contains(candidate) { keywords.append(candidate) }
+        }
+
+        let targetName = normalized(cleanName)
+        let targetArtist = normalized(artist)
+        var best: Song?
+        var bestScore = 0
+        for keyword in keywords.prefix(3) {
+            guard let list = try? await NetEaseAPI.shared.search(keyword: keyword, limit: 15),
+                  !list.isEmpty else { continue }
+            for candidate in list {
+                let value = score(candidate, name: targetName, artist: targetArtist, duration: song.duration)
+                if value > bestScore {
+                    bestScore = value
+                    best = candidate
+                }
+            }
+            if bestScore >= 8 { break }
+        }
+        guard bestScore >= 4 else { return nil }
+        return best
+    }
+
+    /// 去掉「(Live)」「【】」「feat.」这类尾巴，搜索时更容易命中
+    private static func cleanedTitle(_ raw: String) -> String {
+        var text = raw
+        for pattern in [#"\s*[\(\（\[【].*?[\)\）\]】]"#, #"\s*[-–—]\s*(Live|Remix|伴奏|Instrumental).*$"#] {
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) {
+                let range = NSRange(text.startIndex..., in: text)
+                text = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+            }
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func score(_ song: Song, name: String, artist: String, duration: Double = 0) -> Int {
         var value = 0
         let songName = normalized(song.name)
         if songName == name { value += 6 }
         else if songName.contains(name) || name.contains(songName) { value += 3 }
         if normalized(primaryArtist(song.artists)) == artist { value += 4 }
+        else if !artist.isEmpty, normalized(song.artists).contains(artist) { value += 2 }
+        if duration > 1, abs(song.duration - duration) < 3 { value += 2 }
         return value
     }
 
@@ -193,20 +243,96 @@ enum LyricTranslationService {
     private static func machineTranslate(_ lines: inout [LyricLine], target: LyricTranslationTarget) async -> Bool {
         let candidates = lines.indices.filter { lines[$0].translation?.isEmpty != false }
         guard !candidates.isEmpty else { return false }
-        let limited = candidates.prefix(120)
+        let limited = candidates.prefix(80)
         let source = limited.map { lines[$0].text }.joined(separator: "\n")
         guard !source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
 
-        let targetCode = target == .english ? "en" : "zh-CN"
-        guard let translated = await googleTranslate(source, target: targetCode) else { return false }
+        let targetCode = target == .english ? "en" : "zh"
+        // 挨个试国内能通的接口：腾讯交互翻译 → 有道 → Google（境外兜底）
+        func usable(_ text: String?) -> Bool {
+            guard let text, !text.isEmpty else { return false }
+            return text.components(separatedBy: "\n").count == limited.count
+        }
+
+        var translated: String? = await tencentTranslate(source, target: targetCode)
+        if !usable(translated) {
+            translated = await youdaoTranslate(source, target: targetCode)
+        }
+        if !usable(translated) {
+            translated = await googleTranslate(source, target: target == .english ? "en" : "zh-CN")
+        }
+        guard usable(translated), let translated else { return false }
         let pieces = translated.components(separatedBy: "\n")
-        guard pieces.count == limited.count else { return false }
         for (offset, index) in limited.enumerated() {
             let text = pieces[offset].trimmingCharacters(in: .whitespacesAndNewlines)
             guard !text.isEmpty else { continue }
             lines[index].translation = text
         }
         return hasTranslation(lines)
+    }
+
+    /// 腾讯交互翻译：国内直连、不需要 key，一次能送多行
+    private static func tencentTranslate(_ text: String, target: String) async -> String? {
+        guard let url = URL(string: "https://transmart.qq.com/api/imt") else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        let body: [String: Any] = [
+            "header": [
+                "fn": "auto_translation",
+                "client_key": "browser-chrome-120.0.0-macOS-8f2b9b1e-1c2d-4b1a-9f13-6d0c1f2a3b4c"
+            ],
+            "type": "plain",
+            "model_category": "normal",
+            "source": ["lang": "auto", "text_list": lines],
+            "target": ["lang": target]
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpBody = data
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://transmart.qq.com/", forHTTPHeaderField: "Referer")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36", forHTTPHeaderField: "User-Agent")
+        guard let (raw, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let translated = json["auto_translation"] as? [String],
+              translated.count == lines.count else { return nil }
+        return translated.joined(separator: "\n")
+    }
+
+    /// 有道翻译老接口：同样国内直连，返回按行分段的数组
+    private static func youdaoTranslate(_ text: String, target: String) async -> String? {
+        guard let url = URL(string: "https://fanyi.youdao.com/translate") else { return nil }
+        let lines = text.components(separatedBy: "\n")
+        let type = target == "en" ? "AUTO" : "AUTO"
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        let encoded = lines.joined(separator: "\n")
+        var comps = URLComponents()
+        comps.queryItems = [
+            URLQueryItem(name: "doctype", value: "json"),
+            URLQueryItem(name: "type", value: type)
+        ]
+        if let query = comps.percentEncodedQuery {
+            request.url = URL(string: "https://fanyi.youdao.com/translate?\(query)")
+        }
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        request.setValue("https://fanyi.youdao.com/", forHTTPHeaderField: "Referer")
+        var allowed = CharacterSet.urlQueryAllowed
+        allowed.remove(charactersIn: "+&=%")
+        let bodyText = "i=" + (encoded.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")
+        request.httpBody = bodyText.data(using: .utf8)
+        guard let (raw, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+              let rows = json["translateResult"] as? [[[String: Any]]],
+              rows.count == lines.count else { return nil }
+        let translated = rows.map { segments in
+            segments.compactMap { $0["tgt"] as? String }.joined()
+        }
+        guard translated.contains(where: { !$0.isEmpty }) else { return nil }
+        return translated.joined(separator: "\n")
     }
 
     private static func googleTranslate(_ text: String, target: String) async -> String? {
@@ -235,27 +361,34 @@ enum LyricTranslationService {
 
     // MARK: - 查过没有的记录
 
+    /// 「这首没翻出来」的记录：只压 12 小时，过了还能再试，
+    /// 免得网络当时不通就一辈子没翻译。
+    private static let missRetryInterval: TimeInterval = 12 * 3600
+
     private static func didMiss(_ key: String) -> Bool {
         guard !key.isEmpty else { return false }
-        let set = Set(UserDefaults.standard.stringArray(forKey: missKey) ?? [])
-        return set.contains(key)
+        let map = UserDefaults.standard.dictionary(forKey: missKey) as? [String: Double] ?? [:]
+        guard let stamp = map[key] else { return false }
+        return Date().timeIntervalSince1970 - stamp < missRetryInterval
     }
 
     private static func markMiss(_ key: String) {
         guard !key.isEmpty else { return }
-        var set = Set(UserDefaults.standard.stringArray(forKey: missKey) ?? [])
-        guard !set.contains(key) else { return }
-        set.insert(key)
-        if set.count > 500 { set = Set(set.prefix(400)) }
-        UserDefaults.standard.set(Array(set), forKey: missKey)
+        var map = UserDefaults.standard.dictionary(forKey: missKey) as? [String: Double] ?? [:]
+        map[key] = Date().timeIntervalSince1970
+        if map.count > 600 {
+            let trimmed = map.sorted { $0.value > $1.value }.prefix(400)
+            map = Dictionary(uniqueKeysWithValues: trimmed.map { ($0.key, $0.value) })
+        }
+        UserDefaults.standard.set(map, forKey: missKey)
     }
 
     /// 用户手动搜到新歌词时清掉「没翻译」的标记，下次还能再试
     static func clearMiss(_ key: String) {
         guard !key.isEmpty else { return }
-        var set = Set(UserDefaults.standard.stringArray(forKey: missKey) ?? [])
-        guard set.remove(key) != nil else { return }
-        UserDefaults.standard.set(Array(set), forKey: missKey)
+        var map = UserDefaults.standard.dictionary(forKey: missKey) as? [String: Double] ?? [:]
+        guard map.removeValue(forKey: key) != nil else { return }
+        UserDefaults.standard.set(map, forKey: missKey)
     }
 }
 

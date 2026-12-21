@@ -221,6 +221,8 @@ final class PlayerManager: NSObject, ObservableObject {
     private var failureAutoSkipWorkItem: DispatchWorkItem?
     /// QQ 官方地址返回成功但实际不可播放时，只切换到第三方一次，避免官方/第三方之间循环。
     private var qqThirdPartyFallbackSongKey: String?
+    /// 官方地址卡住不出声时，同一首歌只自动换第三方一次。
+    private var officialThirdPartyFallbackSongKey: String?
     private var playbackConfirmationWorkItem: DispatchWorkItem?
     private var playbackStallWorkItem: DispatchWorkItem?
     /// 提前解析下一首第三方地址，切歌时直接命中 UnblockService 的短缓存。
@@ -300,6 +302,45 @@ final class PlayerManager: NSObject, ObservableObject {
     /// 只要存在启用的自定义音源，就允许官方地址失败后进行兜底解析。
     private var externalSourcesEnabled: Bool {
         UnblockSourceStore.shared.sources.contains(where: \.enabled)
+    }
+
+    /// 这个平台的「官方音源」到底能不能用。
+    /// 没登录的平台基本拿不到有效地址，只会一直转圈，所以干脆别试。
+    private func officialSourceAvailable(for source: SongSource) -> Bool {
+        switch source {
+        case .netease: return UserDefaults.standard.data(forKey: "beans.user") != nil
+        case .qq: return QQMusicAuth.shared.isLoggedIn
+        case .kugou: return KugouMusicAuth.shared.isLoggedIn
+        case .kuwo, .migu, .qishui, .bilibili, .webdav: return true
+        }
+    }
+
+    /// 当前歌不是酷狗的歌，但用户登录了酷狗：用「歌名 + 歌手」去酷狗找同款，
+    /// 找到就用酷狗官方地址，避免其它平台没登录时一直放不出来。
+    private func resolveKugouCrossPlatformURL(for song: Song, quality: BeansAudioQuality) async -> String? {
+        guard song.source != .kugou, KugouMusicAuth.shared.isLoggedIn else { return nil }
+        let artist = DownloadedLibraryIndex.primaryArtist(song.artists)
+        let keyword = "\(song.name) \(artist)".trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty,
+              let results = try? await KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: 12),
+              !results.isEmpty else { return nil }
+        let targetName = DownloadedLibraryIndex.normalize(song.name)
+        let targetArtist = DownloadedLibraryIndex.normalize(artist)
+
+        func scoreOf(_ candidate: Song) -> Int {
+            var value = 0
+            let name = DownloadedLibraryIndex.normalize(candidate.name)
+            if name == targetName { value += 6 }
+            else if name.contains(targetName) || targetName.contains(name) { value += 3 }
+            let artistName = DownloadedLibraryIndex.normalize(DownloadedLibraryIndex.primaryArtist(candidate.artists))
+            if artistName == targetArtist { value += 4 }
+            else if !targetArtist.isEmpty, artistName.contains(targetArtist) { value += 2 }
+            if song.duration > 1, abs(candidate.duration - song.duration) < 3 { value += 2 }
+            return value
+        }
+
+        guard let best = results.max(by: { scoreOf($0) < scoreOf($1) }), scoreOf(best) >= 4 else { return nil }
+        return try? await KugouMusicAPI.shared.songURL(song: best, quality: quality)
     }
 
     /// 一次官方解析的结果
@@ -1105,6 +1146,7 @@ final class PlayerManager: NSObject, ObservableObject {
         thirdPartyPrefetchTask?.cancel()
         thirdPartyPrefetchTask = nil
         qqThirdPartyFallbackSongKey = nil
+        officialThirdPartyFallbackSongKey = nil
         stopListeningSegment()
         flushListeningDuration()
         resetListeningProgress()
@@ -1176,8 +1218,11 @@ final class PlayerManager: NSObject, ObservableObject {
             let strictUnlock = shouldLockOfficialOnly(song)
             let quality = (forceKugouStandard && song.source == .kugou) ? .standard : NetworkAudioQuality.officialPreferred
             let thirdPartyQuality = NetworkAudioQuality.thirdPartyPreferred
+            // 这个平台的官方音源可用吗？没登录就直接走第三方，别干等着转圈。
+            let officialUsable = officialSourceAvailable(for: song.source)
+            let skipOfficial = !officialUsable && enableUnblock
             for attempt in 0..<2 {
-                PlaybackDiag.shared.log("点歌：\(song.name) - \(song.artists) 平台=\(song.source.rawValue) 第\(attempt + 1)次尝试")
+                PlaybackDiag.shared.log("点歌：\(song.name) - \(song.artists) 平台=\(song.source.rawValue) 第\(attempt + 1)次尝试\(officialUsable ? "" : "（该平台未登录，跳过官方音源）")")
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 800_000_000)
                     if Task.isCancelled { return }
@@ -1194,6 +1239,22 @@ final class PlayerManager: NSObject, ObservableObject {
                         quality: thirdPartyQuality,
                         strict: strictUnlock
                     )
+                } else if skipOfficial {
+                    // 当前平台没登录：先看酷狗有没有同款（走酷狗官方），没有再用第三方音源
+                    if song.source != .kugou {
+                        urlString = await resolveKugouCrossPlatformURL(for: song, quality: quality)
+                        if urlString != nil {
+                            PlaybackDiag.shared.log("官方平台未登录，改用酷狗官方地址播放：\(song.name)")
+                        }
+                    }
+                    if urlString == nil {
+                        PlaybackDiag.shared.log("官方平台未登录，直接走第三方音源：\(song.name)")
+                        resolvedThirdParty = await resolveThirdParty(
+                            song: song,
+                            quality: thirdPartyQuality,
+                            strict: strictUnlock
+                        )
+                    }
                 } else {
                     // 自动：官方最多等 5 秒；指定官方：不设限、失败也不换第三方
                     let officialTimeout: Double? = (sourcePreference == .automatic) ? 5 : nil
@@ -1639,6 +1700,60 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     @discardableResult
+    /// 官方地址卡住一直转圈：只要不是「只用官方」，就直接换第三方音源重播，
+    /// 不要一直干等。同一首歌只自动换一次，避免来回切。
+    private func fallbackOfficialToThirdPartyIfNeeded() -> Bool {
+        guard let song = currentSong,
+              song.localFilePath == nil,
+              song.source != .qq,
+              PlaybackSourcePreference.current != .official,
+              externalSourcesEnabled,
+              officialThirdPartyFallbackSongKey != song.identityKey else { return false }
+        if playbackRecoveryInFlightSongKey == song.identityKey { return true }
+
+        officialThirdPartyFallbackSongKey = song.identityKey
+        playbackRecoveryInFlightSongKey = song.identityKey
+        let generation = loadGeneration
+        let resume = progress
+        let strict = shouldLockOfficialOnly(song)
+        let thirdPartyQuality = NetworkAudioQuality.thirdPartyPreferred
+        PlaybackDiag.shared.log("官方地址长时间没出声，自动换第三方音源：\(song.name)")
+        Task {
+            let resolved = await self.resolveThirdParty(
+                song: song,
+                quality: thirdPartyQuality,
+                strict: strict
+            )
+            await MainActor.run {
+                guard generation == self.loadGeneration,
+                      self.currentSong?.identityKey == song.identityKey else {
+                    if self.playbackRecoveryInFlightSongKey == song.identityKey {
+                        self.playbackRecoveryInFlightSongKey = nil
+                    }
+                    return
+                }
+                self.playbackRecoveryInFlightSongKey = nil
+                if let resolved {
+                    let notice = self.thirdPartyVIPNotice(for: song, sourceTitle: resolved.sourceTitle)
+                    self.setupPlayer(
+                        url: resolved.url,
+                        thirdPartyVIPNotice: notice,
+                        resumeAt: resume,
+                        isThirdParty: true,
+                        thirdPartyQuality: resolved.quality,
+                        sourceName: resolved.sourceTitle
+                    )
+                } else {
+                    self.finishUnrecoverablePlaybackFailure(
+                        song: song,
+                        reason: "官方音源一直没响应，第三方也没解析到地址"
+                    )
+                }
+            }
+        }
+        return true
+    }
+
     private func fallbackQQToThirdPartyIfNeeded() -> Bool {
         guard let song = currentSong,
               song.source == .qq,
@@ -1842,6 +1957,7 @@ final class PlayerManager: NSObject, ObservableObject {
                                 if isThirdParty && self.retryThirdPartyIfNeeded(excludingHost: url.host) { return }
                         if !isThirdParty && self.retryQQOfficialIfNeeded() { return }
                         if !isThirdParty && self.fallbackQQToThirdPartyIfNeeded() { return }
+                        if !isThirdParty && self.fallbackOfficialToThirdPartyIfNeeded() { return }
                         if self.retryKugouAtStandardIfNeeded(error: item.error) { return }
                         self.finishUnrecoverablePlaybackFailure(
                             song: loadedSong,

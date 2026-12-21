@@ -15,6 +15,8 @@ struct PlayerInfoChips: View {
 
     @State private var showSourcePicker = false
     @State private var showArtistHome = false
+    @State private var showQualityPicker = false
+    @State private var showRatePicker = false
 
     private let rateOptions: [Double] = [0.75, 1.0, 1.25, 1.5, 2.0]
 
@@ -76,20 +78,10 @@ struct PlayerInfoChips: View {
                 .buttonStyle(.plain)
             }
 
-            Menu {
-                ForEach(qualityChoices, id: \.self) { quality in
-                    Button {
-                        BeansHaptics.select()
-                        NetworkAudioQuality.setThirdPartyPreferred(quality)
-                        player.applyPreferredQualityChange()
-                    } label: {
-                        if quality == preferredQuality {
-                            Label(quality.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(quality.displayName)
-                        }
-                    }
-                }
+            // 音质胶囊：用 Button + 底部选择器，避免 Menu 在某些页面层级里点不动
+            Button {
+                BeansHaptics.tap()
+                showQualityPicker = true
             } label: {
                 HStack(spacing: 4) {
                     Text(player.currentQualityLabel)
@@ -103,21 +95,13 @@ struct PlayerInfoChips: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
+                .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
 
-            Menu {
-                ForEach(rateOptions, id: \.self) { rate in
-                    Button {
-                        BeansHaptics.select()
-                        player.setRate(rate)
-                    } label: {
-                        if abs(rate - player.rate) < 0.001 {
-                            Label(beansRateLabel(rate), systemImage: "checkmark")
-                        } else {
-                            Text(beansRateLabel(rate))
-                        }
-                    }
-                }
+            Button {
+                BeansHaptics.tap()
+                showRatePicker = true
             } label: {
                 HStack(spacing: 4) {
                     Text(beansRateLabel(player.rate))
@@ -130,7 +114,9 @@ struct PlayerInfoChips: View {
                 .padding(.horizontal, 11)
                 .padding(.vertical, 6)
                 .background(.ultraThinMaterial, in: Capsule())
+                .contentShape(Capsule())
             }
+            .buttonStyle(.plain)
 
             if showsArtistChip, beansArtistName(for: player.currentSong) != nil {
                 Button {
@@ -163,6 +149,27 @@ struct PlayerInfoChips: View {
                 showSourcePicker = false
             }
             .presentationDetents([.medium, .large])
+        }
+        .confirmationDialog("选择音质", isPresented: $showQualityPicker, titleVisibility: .visible) {
+            ForEach(qualityChoices, id: \.self) { quality in
+                Button(quality == preferredQuality ? "✓ \(quality.displayName)" : quality.displayName) {
+                    BeansHaptics.select()
+                    NetworkAudioQuality.setThirdPartyPreferred(quality)
+                    player.applyPreferredQualityChange()
+                }
+            }
+            Button("取消", role: .cancel) {}
+        }
+        .confirmationDialog("播放速度", isPresented: $showRatePicker, titleVisibility: .visible) {
+            ForEach(rateOptions, id: \.self) { rate in
+                Button(abs(rate - player.rate) < 0.001
+                       ? "✓ \(beansRateLabel(rate))"
+                       : beansRateLabel(rate)) {
+                    BeansHaptics.select()
+                    player.setRate(rate)
+                }
+            }
+            Button("取消", role: .cancel) {}
         }
     }
 }
