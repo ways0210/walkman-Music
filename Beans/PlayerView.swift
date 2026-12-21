@@ -1844,14 +1844,18 @@ struct PlayerView: View {
         // The record player uses a dark presentation surface by design, but its
         // child sheets must continue to follow the app's selected appearance.
         .onChange(of: coverPlayerStyleRaw) { _ in
-            // 换播放器风格时把临时状态清干净，否则可能还停在上一套界面的状态里，看着像没切换
-            showLyrics = false
-            immersiveLyrics = false
-            showQuickDock = false
-            layoutMode = false
-            showPlayerSettings = false
+            resetPlayerTransientState()
         }
         .preferredColorScheme(selectedThemeMode.colorScheme)
+    }
+
+    /// 换播放器风格时把临时状态清干净，否则可能还停在上一套界面的状态里，看着像没切换
+    private func resetPlayerTransientState() {
+        showLyrics = false
+        immersiveLyrics = false
+        showQuickDock = false
+        layoutMode = false
+        showPlayerSettings = false
     }
 
     // MARK: - 背景（主题渐变兜底 + 封面毛玻璃 + 可读性遮罩）
