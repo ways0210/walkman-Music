@@ -53,6 +53,8 @@ enum TryListenCacheCleaner {
             }
         }
         try? manager.createDirectory(at: cachesDirectory, withIntermediateDirectories: true)
+        // 播放音频缓存现在放在 Application Support 里，手动/自动清理时也要一起清
+        try? manager.removeItem(at: AudioPlaybackCache.directory)
         UserDefaults.standard.set(Date(), forKey: lastCleanDefaultsKey)
         let after = currentSize()
         return max(0, before - after)

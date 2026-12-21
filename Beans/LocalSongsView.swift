@@ -464,14 +464,14 @@ struct LocalSongsView: View {
             return
         }
         let index = Int.random(in: 0..<remaining.count)
-        player.play(songs: remaining.map { store.song(for: $0) }, startAt: index)
+        player.play(songs: remaining.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
         ToastCenter.shared.show("原歌曲已删除，随机播放《\(remaining[index].title)》")
     }
 
     private func play(from index: Int) {
         let list = songs
         guard list.indices.contains(index) else { return }
-        player.play(songs: list.map { store.song(for: $0) }, startAt: index)
+        player.play(songs: list.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
         // 直接进正常播放页，返回时回到本地歌曲目录
         showPlayer = true
     }

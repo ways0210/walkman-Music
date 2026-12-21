@@ -447,6 +447,10 @@ struct RootView: View {
         .onChange(of: homeFrameMeterEnabled) { enabled in
             DeveloperFPSOverlayWindow.shared.setVisible(enabled)
         }
+        .onChange(of: player.playerPresentationRequest) { _ in
+            // 任何列表点歌都会走到这里：自动打开播放页，重复点同一首也只是把界面显示出来
+            if !showPlayer { showPlayer = true }
+        }
         .onChange(of: disclaimerAccepted) { accepted in
             // 首次进入不再自动弹「更新说明」，需要看的话去设置里手动打开。
             if accepted { ChangelogStore.markSeen() }

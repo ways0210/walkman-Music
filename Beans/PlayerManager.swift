@@ -205,6 +205,13 @@ final class PlayerManager: NSObject, ObservableObject {
     /// 记录已经交给 AVPlayer 的第三方音质，失败后选择下一个更低档位。
     private var attemptedThirdPartyQualitiesBySong: [String: Set<String>] = [:]
     @Published private(set) var activeThirdPartyQuality: ThirdPartyAudioQuality?
+    /// 用户主动点歌（任意列表）时自增，根视图收到后打开播放页；
+    /// 自动恢复、自动下一首不走这里，所以不会莫名弹出播放界面。
+    @Published private(set) var playerPresentationRequest = 0
+
+    func requestPlayerPresentation() {
+        playerPresentationRequest &+= 1
+    }
 
     /// 播放页胶囊显示的音质文案；官方直连时显示"标准"。
     var currentQualityLabel: String {
@@ -664,7 +671,7 @@ final class PlayerManager: NSObject, ObservableObject {
 
     // MARK: - 播放控制
 
-    func play(songs: [Song], startAt index: Int = 0) {
+    func play(songs: [Song], startAt index: Int = 0, presentPlayer: Bool = true) {
         guard !songs.isEmpty else { return }
         guard ensurePlaybackAllowed() else { return }
         let safeIndex = min(max(index, 0), songs.count - 1)
@@ -681,11 +688,13 @@ final class PlayerManager: NSObject, ObservableObject {
                 orderPosition = safeIndex
             }
             savePersistedPlaybackState()
+            if presentPlayer { requestPlayerPresentation() }
             return
         }
         queue = songs
         buildPlayOrder()
         jumpToOrderPosition(safeIndex)
+        if presentPlayer { requestPlayerPresentation() }
     }
 
     /// 是不是同一首歌。除了 id 完全一致，还兜一层「同平台同名同歌手同时长」，

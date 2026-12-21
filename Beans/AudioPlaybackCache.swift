@@ -3,21 +3,28 @@ import Foundation
 
 // MARK: - 播放音频缓存
 
-/// 听过的歌把音频存进 Library/Caches/BeansAudioCache，
-/// 下次切回来直接播本地文件，不用再找音源；「试听缓存清理」会把它一起清掉。
+/// 听过的歌把音频存进 Application Support/BeansAudioCache，
+/// 下次切回来（包括 App 被划掉重开）直接播本地文件，不用再找音源。
 enum AudioPlaybackCache {
+    /// 存在 Application Support 里，不再放 Library/Caches。
+    /// 放 Caches 的时候，App 被系统回收、或者用户点「试听缓存清理」，
+    /// 文件很容易就没了，重开 App 又得重新去找音源。
     static var directory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        return base.appendingPathComponent("BeansAudioCache", isDirectory: true)
+    }
+
+    /// 旧版本放在 Caches 里的缓存目录，读的时候顺手续一下，不让老文件白费。
+    private static var legacyDirectory: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("BeansAudioCache", isDirectory: true)
     }
 
-    /// 当前音源 / 音质偏好的标签，缓存键靠它区分，换了偏好不会串文件。
+    /// 缓存键只跟「这首歌 + 音频版本」有关。
+    /// 以前把音源偏好、官方/第三方音质都拼进键里，只要设置动一下，
+    /// 之前缓存好的文件就全部对不上号，看起来就像「根本没读缓存」。
     static func variantTag() -> String {
-        [
-            PlaybackSourcePreference.current.rawValue,
-            NetworkAudioQuality.officialPreferred.rawValue,
-            NetworkAudioQuality.thirdPartyPreferred.rawValue
-        ].joined(separator: "-")
+        "audio2"
     }
 
     /// 缓存键：歌曲身份 + 当前音质偏好，换音质不会拿错文件。
@@ -27,7 +34,20 @@ enum AudioPlaybackCache {
     }
 
     static func cachedFile(key: String) -> URL? {
-        let dir = directory
+        if let file = findFile(key: key, in: directory) { return file }
+        // 老版本的缓存：命中就搬到新目录，之后就一直能用
+        if let legacy = findFile(key: key, in: legacyDirectory) {
+            let target = directory.appendingPathComponent(legacy.lastPathComponent)
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            if (try? FileManager.default.moveItem(at: legacy, to: target)) != nil {
+                return target
+            }
+            return legacy
+        }
+        return nil
+    }
+
+    private static func findFile(key: String, in dir: URL) -> URL? {
         guard let files = try? FileManager.default.contentsOfDirectory(
             at: dir,
             includingPropertiesForKeys: [.fileSizeKey],
@@ -49,10 +69,19 @@ enum AudioPlaybackCache {
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             if cachedFile(key: key) != nil { return }
-            let ext = remote.pathExtension.isEmpty ? "mp3" : remote.pathExtension.lowercased()
+            let rawExt = remote.pathExtension.lowercased()
+            let ext = ["mp3", "m4a", "aac", "flac", "wav", "ogg"].contains(rawExt) ? rawExt : "mp3"
             let target = dir.appendingPathComponent(key).appendingPathExtension(ext)
             if FileManager.default.fileExists(atPath: target.path) { return }
-            let (temp, response) = try await URLSession.shared.download(from: remote)
+            // 很多音源 CDN 会看 UA，裸请求容易被当成爬虫直接返回 403，
+            // 那样缓存永远存不下来，重开 App 就只能重新解析。
+            var request = URLRequest(url: remote)
+            request.timeoutInterval = 30
+            request.setValue(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+                forHTTPHeaderField: "User-Agent"
+            )
+            let (temp, response) = try await URLSession.shared.download(for: request)
             if let http = response as? HTTPURLResponse, !(200..<300 ~= http.statusCode) {
                 try? FileManager.default.removeItem(at: temp)
                 return
