@@ -141,7 +141,8 @@ enum UnblockService {
                 return cached
             }
 
-            let remaining = min(25.0, max(6.0, deadline.timeIntervalSinceNow))
+            // 单个平台最多等这么久：脚本源再多接口，也别让一首歌卡到二十几秒
+            let remaining = min(9.0, max(5.0, deadline.timeIntervalSinceNow))
             let startedAt = Date()
             let resolved = await withTimeout(seconds: remaining) {
                 await resolveSources(

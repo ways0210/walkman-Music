@@ -236,8 +236,10 @@ final class BeansLXScriptBridge: NSObject, BeansLXScriptBridgeExports {
             "rawScript": script
         ]
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 8
-        config.timeoutIntervalForResource = 12
+        // 脚本内部要打的第三方接口，慢的大多本来就不通；
+        // 每个请求等太久只会把整首歌的解析拖成十几秒。
+        config.timeoutIntervalForRequest = 5
+        config.timeoutIntervalForResource = 7
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         session = URLSession(configuration: config)
     }
@@ -675,7 +677,7 @@ final class BeansLXScriptRuntime {
         }
     }
 
-    func invokeRequest(payload: [String: Any], timeout: TimeInterval = 12) -> Any? {
+    func invokeRequest(payload: [String: Any], timeout: TimeInterval = 6) -> Any? {
         let semaphore = DispatchSemaphore(value: 0)
         var result: Any?
         let resultLock = NSLock()

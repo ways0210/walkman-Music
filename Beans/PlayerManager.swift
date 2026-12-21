@@ -2557,8 +2557,13 @@ final class PlayerManager: NSObject, ObservableObject {
         }
         // 速度优先：档位只走「用户选的档 → 320k → 128k」这三步，
         // 不再一档一档磨，避免选了个冷门高档后干等几十秒。
-        let budget = Date().addingTimeInterval(24)
-        let platforms = thirdPartyPlatformOrder(for: song.source)
+        let budget = Date().addingTimeInterval(20)
+        let allPlatforms = thirdPartyPlatformOrder(for: song.source)
+        // 只有歌曲自己的平台才带现成 ID，跨平台基本全靠名字搜索，
+        // 而名字搜索正是那些聚合脚本最慢的地方（动辄十几秒）。
+        // 所以先让带 ID 的平台快速出手，没结果再全网按名字兜底。
+        let primaryPlatforms = allPlatforms.filter { hasPlatformIdentifier(song, $0) }
+        let fallbackPlatforms = allPlatforms.filter { !hasPlatformIdentifier(song, $0) }
         var qualityLadder: [ThirdPartyAudioQuality] = [quality]
         for fallback in [ThirdPartyAudioQuality.kb320, .kb128] where !qualityLadder.contains(fallback) {
             qualityLadder.append(fallback)
@@ -2576,8 +2581,20 @@ final class PlayerManager: NSObject, ObservableObject {
                 quality: currentQuality,
                 strict: strict,
                 excludedHosts: excludedHosts,
-                platforms: platforms,
-                budget: budget
+                platforms: primaryPlatforms,
+                budget: budget,
+                timeoutOverride: 6
+            ) {
+                return hit
+            }
+            if let hit = await raceThirdPartyPlatforms(
+                song: song,
+                quality: currentQuality,
+                strict: strict,
+                excludedHosts: excludedHosts,
+                platforms: fallbackPlatforms,
+                budget: budget,
+                timeoutOverride: 5
             ) {
                 return hit
             }
@@ -2611,13 +2628,29 @@ final class PlayerManager: NSObject, ObservableObject {
         }
     }
 
+    /// 这首歌在这个平台上有没有现成的 ID 可以直接定位。
+    private func hasPlatformIdentifier(_ song: Song, _ platform: SongSource) -> Bool {
+        switch platform {
+        case .netease:
+            return song.source == .netease && song.id > 0
+        case .qq:
+            return song.source == .qq && !(song.qqMid ?? "").isEmpty
+        case .kugou:
+            return song.source == .kugou
+                && !((song.kugouHash ?? song.kugouAlbumAudioId) ?? "").isEmpty
+        default:
+            return false
+        }
+    }
+
     private func raceThirdPartyPlatforms(
         song: Song,
         quality: ThirdPartyAudioQuality,
         strict: Bool,
         excludedHosts: Set<String>,
         platforms: [SongSource],
-        budget: Date
+        budget: Date,
+        timeoutOverride: Double? = nil
     ) async -> UnblockService.Resolved? {
         guard !platforms.isEmpty else { return nil }
         let name = song.name
@@ -2629,7 +2662,8 @@ final class PlayerManager: NSObject, ObservableObject {
         let secondsLeft = budget.timeIntervalSinceNow
         guard secondsLeft > 2 else { return nil }
         // 每一轮只赌一种音质，所以单个平台别拖太久，好赶紧降档重新并发。
-        let perPlatformTimeout = min(7, max(3.5, secondsLeft * 0.5))
+        let perPlatformTimeout = timeoutOverride.map { min($0, max(3, secondsLeft)) }
+            ?? min(7, max(3.5, secondsLeft * 0.5))
         PlaybackDiag.shared.log(
             "第三方并发找人：\(name) 平台=\(platforms.map(\.rawValue).joined(separator: "/")) 音质=\(quality.rawValue)"
         )
