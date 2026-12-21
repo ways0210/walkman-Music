@@ -1547,6 +1547,7 @@ struct PlayerView: View {
         .onDisappear {
             releasePlaybackRenderingSuppression()
         }
+        .modifier(PlayerScreenAwakeModifier())
         .task(id: song?.identityKey) {
             mvEntry.refresh(song: song)
         }
