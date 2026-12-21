@@ -97,6 +97,18 @@ final class ArtistPhotoLibrary: ObservableObject {
 
     // MARK: - 写入
 
+    /// 把已经下到本机的图存进相册库（网络搜来的写真走这里，之后能在「本地写真」里单独删）
+    @discardableResult
+    func add(fileURLs: [URL], artist: String) -> Int {
+        var images: [UIImage] = []
+        for url in fileURLs {
+            if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
+                images.append(image)
+            }
+        }
+        return add(images: images, artist: artist)
+    }
+
     /// 追加相册照片，最多补到 10 张，返回实际新增数量
     @discardableResult
     func add(images: [UIImage], artist: String) -> Int {

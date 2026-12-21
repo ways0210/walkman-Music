@@ -51,7 +51,8 @@ final class DownloadCenter: ObservableObject {
 
     /// 加入下载队列，马上返回；真实下载在后台跑，进度写进任务列表。
     func enqueue(song: Song, quality: DownloadQuality, destinationDirectory: URL? = nil) {
-        if DownloadedLibraryIndex.shared.hasDownload(song) {
+        let isLocalSongUpgrade = LocalSongDownloadBridge.hasReplaceRequest(title: song.name, artist: song.artists)
+        if !isLocalSongUpgrade, DownloadedLibraryIndex.shared.hasDownload(song) {
             ToastCenter.shared.show("《\(song.name)》已经下载过了，去「下载管理」删掉可以重下")
             return
         }
@@ -99,7 +100,19 @@ final class DownloadCenter: ObservableObject {
                         ? "已降级为 \(downloaded.actualQuality.displayName)"
                         : downloaded.actualQuality.displayName
                 }
-                ToastCenter.shared.show("下载完成：\(song.name)", duration: 2.6)
+                let takenOverByLocal = await LocalSongDownloadBridge.handleDownloadFinished(
+                    song: song,
+                    quality: downloaded.actualQuality,
+                    fileURL: downloaded.url
+                )
+                if takenOverByLocal {
+                    // 只用来提升本地歌曲音质：文件已经进本地曲库，不留在下载列表里
+                    try? FileManager.default.removeItem(at: downloaded.url)
+                    DownloadedLibraryIndex.shared.reload()
+                    self.update(id) { $0.detail = "已替换本地歌曲 \(downloaded.actualQuality.displayName)" }
+                } else {
+                    ToastCenter.shared.show("下载完成：\(song.name)", duration: 2.6)
+                }
                 BeansLogger.shared.log("队列下载完成：\(song.name)（\(downloaded.actualQuality.rawValue)）", level: .info)
             case .failure(let error):
                 self.update(id) {

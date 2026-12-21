@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 // MARK: - 本地歌曲的封面 / 歌词补齐
@@ -57,6 +58,37 @@ final class LocalSongMetaStore: ObservableObject {
         return cachedLyric(forPath: path)
     }
 
+    /// 音频文件里自带的歌词（MP3 的 USLT、M4A 的 ©lyr 等），本地歌曲优先用它
+    static func embeddedLyric(atPath path: String) async -> String? {
+        let url = URL(fileURLWithPath: path)
+        guard FileManager.default.fileExists(atPath: path) else { return nil }
+        let asset = AVURLAsset(url: url)
+        if let items = try? await asset.load(.metadata) {
+            if let found = await lyricText(in: items) { return found }
+        }
+        if let tracks = try? await asset.loadTracks(withMediaType: .audio) {
+            for track in tracks {
+                if let items = try? await track.load(.metadata), let found = await lyricText(in: items) {
+                    return found
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func lyricText(in items: [AVMetadataItem]) async -> String? {
+        for item in items {
+            let identifier = item.identifier
+            let isLyric = identifier == .id3MetadataUnsynchronizedLyric
+                || identifier == .iTunesMetadataLyrics
+            guard isLyric else { continue }
+            guard let value = try? await item.load(.stringValue) else { continue }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return nil
+    }
+
     private func performResolve(path: String, title: String, artist: String) async {
         let keyword = [title, artist]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -86,6 +118,8 @@ final class LocalSongMetaStore: ObservableObject {
         }
 
         guard let songID else { return }
+        // 文件自带歌词（或之前手动搜过并记住的）」就不再拿平台的覆盖
+        if cachedLyric(forPath: path) != nil { return }
         if let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: songID),
            let raw = result.lrc, !raw.isEmpty {
             LyricsCache.shared.save(

@@ -12,6 +12,44 @@ struct LocalSongItem: Identifiable, Codable, Hashable {
     var fileName: String
     var importedAt: Date
     var duration: Double
+    /// 音频实际码率（kbps），用来判断这首本地歌是 128k 还是 320k/无损
+    var bitrate: Int = 0
+
+    enum CodingKeys: String, CodingKey {
+        case id, title, artist, album, fileName, importedAt, duration, bitrate
+    }
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        artist: String,
+        album: String,
+        fileName: String,
+        importedAt: Date,
+        duration: Double,
+        bitrate: Int = 0
+    ) {
+        self.id = id
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.fileName = fileName
+        self.importedAt = importedAt
+        self.duration = duration
+        self.bitrate = bitrate
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? "未知歌曲"
+        artist = try c.decodeIfPresent(String.self, forKey: .artist) ?? ""
+        album = try c.decodeIfPresent(String.self, forKey: .album) ?? ""
+        fileName = try c.decodeIfPresent(String.self, forKey: .fileName) ?? ""
+        importedAt = try c.decodeIfPresent(Date.self, forKey: .importedAt) ?? .distantPast
+        duration = try c.decodeIfPresent(Double.self, forKey: .duration) ?? 0
+        bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? 0
+    }
 
     var displayArtist: String {
         artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "未知歌手" : artist
@@ -213,10 +251,115 @@ final class LocalSongStore: ObservableObject {
             album: album,
             fileName: target.lastPathComponent,
             importedAt: Date(),
-            duration: meta.duration
+            duration: meta.duration,
+            bitrate: meta.bitrate
         )
         items.append(item)
         return true
+    }
+
+    // MARK: - 音质查询 / 替换
+
+    func item(forFilePath path: String) -> LocalSongItem? {
+        let name = (path as NSString).lastPathComponent
+        guard !name.isEmpty else { return nil }
+        return items.first { $0.fileName == name }
+    }
+
+    func quality(of item: LocalSongItem) -> ThirdPartyAudioQuality {
+        let url = fileURL(for: item)
+        var kbps = item.bitrate
+        if kbps <= 0 {
+            // 老记录没存码率：按文件大小和时长粗算一下，够判断 128k / 320k / 无损了
+            let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+            let size = (attrs?[.size] as? Int64) ?? 0
+            if size > 0, item.duration > 0 {
+                kbps = Int(Double(size) * 8 / item.duration / 1000)
+            }
+        }
+        return Self.quality(forBitrate: kbps, fileURL: url)
+    }
+
+    enum ImportOutcome {
+        case added
+        case replaced
+        case skipped
+    }
+
+    /// 下载回来的文件写进本地歌曲：没有就新增，有同款且音质更高就原地替换，音质一样或更低就丢掉。
+    @MainActor
+    @discardableResult
+    func importOrReplace(source: URL, incomingQuality: ThirdPartyAudioQuality?) async throws -> ImportOutcome {
+        let meta = await Self.readMetadata(at: source)
+        let fallback = Self.parseName(source.lastPathComponent)
+        let title = Self.repairedEncoding(meta.title ?? fallback.title)
+        let artist = Self.repairedEncoding(meta.artist ?? fallback.artist)
+        let album = Self.repairedEncoding(meta.album ?? "")
+        let key = Self.dedupeKey(title: title, artist: artist)
+        let incoming = incomingQuality ?? Self.quality(forBitrate: meta.bitrate, fileURL: source)
+
+        if let existing = items.first(where: { Self.dedupeKey(title: $0.title, artist: $0.artist) == key }) {
+            let existingQuality = quality(of: existing)
+            guard Self.qualityRank(incoming) > Self.qualityRank(existingQuality) else {
+                return .skipped
+            }
+            try replaceAudio(of: existing, with: source, duration: meta.duration, bitrate: meta.bitrate)
+            return .replaced
+        }
+
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = uniqueURL(for: source.lastPathComponent)
+        if FileManager.default.fileExists(atPath: target.path) {
+            try FileManager.default.removeItem(at: target)
+        }
+        do {
+            try FileManager.default.copyItem(at: source, to: target)
+        } catch {
+            let data = try Data(contentsOf: source)
+            try data.write(to: target, options: .atomic)
+        }
+        items.append(
+            LocalSongItem(
+                title: title,
+                artist: artist,
+                album: album,
+                fileName: target.lastPathComponent,
+                importedAt: Date(),
+                duration: meta.duration,
+                bitrate: meta.bitrate
+            )
+        )
+        save()
+        return .added
+    }
+
+    /// 只换音频本体，歌名歌手和列表顺序都不动，所以不会多出第二首。
+    @MainActor
+    func replaceAudio(of item: LocalSongItem, with source: URL, duration: Double, bitrate: Int) throws {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let oldURL = fileURL(for: item)
+        let ext = source.pathExtension.isEmpty ? oldURL.pathExtension : source.pathExtension
+        let base = (item.fileName as NSString).deletingPathExtension
+        let target = directory.appendingPathComponent(ext.isEmpty ? base : "\(base).\(ext)")
+        if target != oldURL, FileManager.default.fileExists(atPath: target.path) {
+            try FileManager.default.removeItem(at: target)
+        }
+        let temp = directory.appendingPathComponent("\(base)-tmp.\(ext.isEmpty ? "m4a" : ext)")
+        try? FileManager.default.removeItem(at: temp)
+        do {
+            try FileManager.default.copyItem(at: source, to: temp)
+        } catch {
+            let data = try Data(contentsOf: source)
+            try data.write(to: temp, options: .atomic)
+        }
+        try? FileManager.default.removeItem(at: oldURL)
+        try FileManager.default.moveItem(at: temp, to: target)
+        if let index = items.firstIndex(where: { $0.id == item.id }) {
+            items[index].fileName = target.lastPathComponent
+            items[index].duration = duration > 0 ? duration : items[index].duration
+            items[index].bitrate = bitrate
+            save()
+        }
     }
 
     /// 判断重复用的键：歌名 + 歌手，忽略大小写、空格、常见符号差异。
@@ -377,7 +520,41 @@ final class LocalSongStore: ObservableObject {
         return (value.isEmpty ? "未知歌曲" : value, "")
     }
 
-    private static func readMetadata(at url: URL) async -> (title: String?, artist: String?, album: String?, duration: Double) {
+    /// 从文件里读出实际码率，用来判断本地歌是 128k 还是 320k/无损。
+    static func readBitrate(at url: URL) async -> Int {
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio),
+              let track = tracks.first else { return 0 }
+        if let rate = try? await track.load(.estimatedDataRate), rate.isFinite, rate > 0 {
+            return Int((rate / 1000).rounded())
+        }
+        return 0
+    }
+
+    /// 码率换算成音质档位，判断「比本地高还是低」全靠它。
+    static func quality(forBitrate kbps: Int, fileURL: URL? = nil) -> ThirdPartyAudioQuality {
+        if kbps >= 850 { return .flac }
+        if kbps >= 256 { return .kb320 }
+        if let fileURL, (fileURL.pathExtension.lowercased() == "flac" || fileURL.pathExtension.lowercased() == "wav") {
+            return .flac
+        }
+        return .kb128
+    }
+
+    /// 音质高低排序，数字越大音质越好。
+    static func qualityRank(_ quality: ThirdPartyAudioQuality) -> Int {
+        switch quality {
+        case .kb128: return 1
+        case .kb320: return 2
+        case .flac: return 3
+        case .flac24bit: return 4
+        case .hires: return 5
+        case .atmos, .atmosPlus: return 6
+        case .master: return 7
+        }
+    }
+
+    private static func readMetadata(at url: URL) async -> (title: String?, artist: String?, album: String?, duration: Double, bitrate: Int) {
         let asset = AVURLAsset(url: url)
         var title: String?
         var artist: String?
@@ -386,6 +563,13 @@ final class LocalSongStore: ObservableObject {
         if let value = try? await asset.load(.duration) {
             duration = CMTimeGetSeconds(value)
             if !duration.isFinite { duration = 0 }
+        }
+        var bitrate = 0
+        if let tracks = try? await asset.loadTracks(withMediaType: .audio),
+           let track = tracks.first,
+           let rate = try? await track.load(.estimatedDataRate),
+           rate.isFinite, rate > 0 {
+            bitrate = Int((rate / 1000).rounded())
         }
         if let metadata = try? await asset.load(.commonMetadata) {
             for item in metadata {
@@ -400,6 +584,6 @@ final class LocalSongStore: ObservableObject {
                 }
             }
         }
-        return (title, artist, album, duration)
+        return (title, artist, album, duration, bitrate)
     }
 }

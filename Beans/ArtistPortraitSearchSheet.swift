@@ -319,7 +319,7 @@ struct ArtistPortraitSearchSheet: View {
                     Button {
                         BeansHaptics.tap()
                         photoLibrary.delete(url)
-                        reloadLocal()
+                        syncAfterDelete()
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 19))
@@ -383,8 +383,8 @@ struct ArtistPortraitSearchSheet: View {
         let mixed = ArtistPortraitStore.shared.hasMixed(name: artistName)
         appliedMix = mixed
         if photos.isEmpty {
-            ArtistPortraitStore.shared.clearMixed(name: artistName)
-            appliedMix = false
+            // 只有一张本地写真都没有、也没应用过组合时才当做空的，别手动清掉用户选过的
+            appliedMix = mixed
             return
         }
         // 点过「应用」的不要被本地图覆盖掉
@@ -426,27 +426,56 @@ struct ArtistPortraitSearchSheet: View {
     /// 本地照片 + 选中的网络图合成一组（网络图先下到本机，断网也能用）
     private func applySelection() async {
         let remote = results.filter { selected.contains($0.absoluteString) }
-        guard !remote.isEmpty, !localPhotos.isEmpty else { return }
+        guard !remote.isEmpty else {
+            ToastCenter.shared.show("先点选想要的写真")
+            return
+        }
         applying = true
         let downloaded = await ArtistPortraitStore.shared.downloadPortraits(remote, name: artistName)
-        let pool = localPhotos + downloaded
+        // 网络图也进本地写真库：以后在「本地写真」里能看到、能单张删
+        ArtistPhotoLibrary.shared.add(fileURLs: downloaded, artist: artistName)
+        localPhotos = ArtistPhotoLibrary.shared.photos(for: artistName)
+        let pool = localPhotos.isEmpty ? downloaded : localPhotos
         ArtistPortraitStore.shared.setMixed(urls: pool, name: artistName)
         applying = false
         appliedMix = true
         onApplyRotation(pool)
         BeansHaptics.success()
-        ToastCenter.shared.show("已给 \(artistName) 用上 \(pool.count) 张，本地 \(localPhotos.count) 张 + 网络 \(downloaded.count) 张")
+        ToastCenter.shared.show("已给 \(artistName) 用上 \(pool.count) 张写真，会自动轮换")
     }
 
     private func downloadSelection() async {
         let urls = results.filter { selected.contains($0.absoluteString) }
-        guard urls.count >= 2 else { return }
+        guard !urls.isEmpty else {
+            ToastCenter.shared.show("先点选想要的写真")
+            return
+        }
         downloading = true
         let local = await ArtistPortraitStore.shared.downloadPortraits(urls, name: artistName)
+        ArtistPhotoLibrary.shared.add(fileURLs: local, artist: artistName)
+        localPhotos = ArtistPhotoLibrary.shared.photos(for: artistName)
+        let pool = localPhotos.isEmpty ? local : localPhotos
+        ArtistPortraitStore.shared.setMixed(urls: pool, name: artistName)
         downloading = false
-        onApplyRotation(local)
+        appliedMix = true
+        onApplyRotation(pool)
         BeansHaptics.success()
+        ToastCenter.shared.show("已存下 \(pool.count) 张写真并开始轮换")
         dismiss()
+    }
+
+    /// 删掉某张本地写真后，把轮换池同步成剩下的那些，播放页不会再去加载已删的图
+    private func syncAfterDelete() {
+        let photos = ArtistPhotoLibrary.shared.photos(for: artistName)
+        localPhotos = photos
+        if photos.isEmpty {
+            ArtistPortraitStore.shared.clearMixed(name: artistName)
+            appliedMix = false
+        } else {
+            ArtistPortraitStore.shared.setMixed(urls: photos, name: artistName)
+            appliedMix = true
+            onApplyRotation(photos)
+        }
     }
 }
 

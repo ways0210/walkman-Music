@@ -138,6 +138,10 @@ struct BatchDownloadSheet: View {
                 }
 
                 Section {
+                    LocalSongAutoImportToggle()
+                }
+
+                Section {
                     Button {
                         UserDefaults.standard.set(selectedQuality.rawValue, forKey: ThirdPartyAudioQuality.downloadStorageKey)
                         BeansHaptics.medium()

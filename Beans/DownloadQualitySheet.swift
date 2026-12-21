@@ -11,6 +11,7 @@ struct DownloadQualitySheet: View {
     @ObservedObject private var center = DownloadCenter.shared
     @ObservedObject private var library = DownloadedLibraryIndex.shared
     @State private var selected: DownloadQuality
+    @State private var resolvingLocal = false
 
     init(song: Song) {
         self.song = song
@@ -24,8 +25,35 @@ struct DownloadQualitySheet: View {
         _selected = State(initialValue: initial)
     }
 
+    /// 这歌现在占着什么音质：下载列表里下过的 + 本地歌曲里这一份的
     private var downloadedSet: Set<DownloadQuality> {
-        library.downloadedQualities(for: song)
+        var set = library.downloadedQualities(for: song)
+        // 本地歌曲：现在占着的音质以及更低的档位都算「已经有了」，再下没意义
+        if let localQuality {
+            let rank = LocalSongStore.qualityRank(localQuality)
+            for quality in DownloadQuality.allCases where LocalSongStore.qualityRank(quality) <= rank {
+                set.insert(quality)
+            }
+        }
+        return set
+    }
+
+    private var localItem: LocalSongItem? {
+        guard let path = song.localFilePath else { return nil }
+        return LocalSongStore.shared.item(forFilePath: path)
+    }
+
+    private var localQuality: DownloadQuality? {
+        guard let item = localItem else { return nil }
+        return LocalSongStore.shared.quality(of: item)
+    }
+
+    private var isLocalSong: Bool { song.localFilePath != nil }
+
+    /// 本地歌曲换音质：已经是这个档或更高就不用下了
+    private var selectedIsLocalDowngrade: Bool {
+        guard let localQuality else { return false }
+        return LocalSongStore.qualityRank(selected) <= LocalSongStore.qualityRank(localQuality)
     }
 
     private var selectedIsDownloaded: Bool {
@@ -53,11 +81,19 @@ struct DownloadQualitySheet: View {
                             }
                         }
                     }
-                    Text(downloadedSet.isEmpty
-                         ? "大小是按码率估的，实际以下载结果为准；音源没有该档位时会自动降到能用的音质。"
-                         : "灰色档位已经下过了，不用重复下；去「下载管理」删掉这首之后会恢复。")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
+                    if isLocalSong, let localQuality {
+                        Text("这首本地歌曲现在是 \(localQuality.displayName)。选更高的档位会直接替换本地文件，不会多出一首，也不会进「下载列表」。")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    } else {
+                        Text(downloadedSet.isEmpty
+                             ? "大小是按码率估的，实际以下载结果为准；音源没有该档位时会自动降到能用的音质。"
+                             : "灰色档位已经下过了，不用重复下；去「下载管理」删掉这首之后会恢复。")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    LocalSongAutoImportToggle()
+                        .padding(.top, 2)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
@@ -67,12 +103,15 @@ struct DownloadQualitySheet: View {
             Button {
                 guard !selectedIsDownloaded else { return }
                 BeansHaptics.medium()
-                center.enqueue(song: song, quality: selected)
-                dismiss()
+                startDownload()
             } label: {
                 HStack(spacing: 8) {
-                    Image(systemName: selectedIsDownloaded ? "checkmark.circle" : "arrow.down.circle")
-                    Text(selectedIsDownloaded ? "已下载 \(selected.displayName)" : "下载 \(selected.displayName)")
+                    if resolvingLocal {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: selectedIsDownloaded ? "checkmark.circle" : "arrow.down.circle")
+                    }
+                    Text(buttonTitle)
                 }
                 .font(BeansFont.appFont(15, .semibold))
                 .foregroundStyle(selectedIsDownloaded ? Color.beansComment : .white)
@@ -87,13 +126,50 @@ struct DownloadQualitySheet: View {
                 }
             }
             .buttonStyle(.plain)
-            .disabled(selectedIsDownloaded)
+            .disabled(selectedIsDownloaded || resolvingLocal)
             .padding(.horizontal, 20)
             .padding(.bottom, 18)
         }
         .background(Color.beansBackground.ignoresSafeArea())
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.hidden)
+    }
+
+    private var buttonTitle: String {
+        if selectedIsDownloaded { return "已下载 \(selected.displayName)" }
+        if isLocalSong {
+            if let localQuality {
+                return "换成本地 \(selected.displayName)（替换原文件）"
+            }
+            return "下载 \(selected.displayName)"
+        }
+        return "下载 \(selected.displayName)"
+    }
+
+    /// 本地歌曲没有平台 ID，先按歌名歌手找一条在线同款，再走普通下载流程，下完替换本地文件
+    private func startDownload() {
+        guard isLocalSong else {
+            center.enqueue(song: song, quality: selected)
+            dismiss()
+            return
+        }
+        guard let localItem else {
+            center.enqueue(song: song, quality: selected)
+            dismiss()
+            return
+        }
+        resolvingLocal = true
+        Task {
+            let online = await LocalSongUpgradeService.resolveOnlineSong(for: song)
+            resolvingLocal = false
+            guard let online else {
+                ToastCenter.shared.show("没找到这首的在线音源，换不了音质")
+                return
+            }
+            LocalSongDownloadBridge.requestReplace(title: localItem.title, artist: localItem.artist)
+            center.enqueue(song: online, quality: selected)
+            dismiss()
+        }
     }
 
     private var header: some View {

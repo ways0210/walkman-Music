@@ -725,7 +725,17 @@ final class BatchDownloadManager: ObservableObject {
                 switch result {
                 case .success(let downloaded):
                     self.succeededCount += 1
-                    self.downloadedFiles.append(downloaded.url)
+                    let takenOverByLocal = await LocalSongDownloadBridge.handleDownloadFinished(
+                        song: song,
+                        quality: downloaded.actualQuality,
+                        fileURL: downloaded.url
+                    )
+                    if takenOverByLocal {
+                        try? FileManager.default.removeItem(at: downloaded.url)
+                        DownloadedLibraryIndex.shared.reload()
+                    } else {
+                        self.downloadedFiles.append(downloaded.url)
+                    }
                 case .failure:
                     self.failedSongs.append(song.name)
                 }

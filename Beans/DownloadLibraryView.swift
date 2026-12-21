@@ -15,6 +15,8 @@ struct DownloadLibraryView: View {
     @StateObject private var downloadPolicy = DownloadPolicyStore.shared
     @ObservedObject private var center = DownloadCenter.shared
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
+    @State private var importingToLocal = false
+    @ObservedObject private var localStore = LocalSongStore.shared
 
     private var directory: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -58,6 +60,11 @@ struct DownloadLibraryView: View {
                             showExporter = true
                         } label: {
                             Label("全部导出", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            importToLocal(files)
+                        } label: {
+                            Label("全部导入本地歌曲", systemImage: "internaldrive")
                         }
                         Button {
                             UIPasteboard.general.string = directory.path
@@ -285,6 +292,16 @@ struct DownloadLibraryView: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(Color.beansAmber)
 
+                        Button {
+                            importToLocal(files)
+                        } label: {
+                            Label(importingToLocal ? "导入中…" : "全部导入本地", systemImage: "internaldrive")
+                                .font(BeansFont.appFont(12, .semibold))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.beansAmber)
+                        .disabled(importingToLocal)
+
                         Spacer()
 
                         Button {
@@ -334,9 +351,20 @@ struct DownloadLibraryView: View {
                     .font(BeansFont.appFont(14, .medium))
                     .foregroundStyle(Color.beansLabel)
                     .lineLimit(1)
-                Text(fileSubtitle(url))
-                    .font(BeansFont.appFont(11))
-                    .foregroundStyle(Color.beansComment)
+                HStack(spacing: 6) {
+                    Text(fileSubtitle(url))
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                        .lineLimit(1)
+                    if isInLocalSongs(url) {
+                        Text("已在本地")
+                            .font(BeansFont.appFont(10, .semibold))
+                            .foregroundStyle(Color.beansAmber)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.beansAmber.opacity(0.15), in: Capsule())
+                    }
+                }
             }
             Spacer(minLength: 8)
             Button {
@@ -353,6 +381,11 @@ struct DownloadLibraryView: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
+            Button {
+                importToLocal([url])
+            } label: {
+                Label("导入到本地歌曲", systemImage: "internaldrive")
+            }
             Button {
                 exportItems = [url]
                 showExporter = true
@@ -382,6 +415,49 @@ struct DownloadLibraryView: View {
             parts.append(formatter.string(from: date))
         }
         return parts.joined(separator: " · ")
+    }
+
+    private func isInLocalSongs(_ url: URL) -> Bool {
+        let name = url.deletingPathExtension().lastPathComponent
+        if name.isEmpty { return false }
+        return localStore.items.contains { item in
+            item.fileName == url.lastPathComponent || name.contains(item.title)
+        }
+    }
+
+    /// 从「下载列表」把文件导进「本地歌曲」：已有的同款同音质不重复，音质更高的直接替换
+    private func importToLocal(_ urls: [URL]) {
+        guard !urls.isEmpty, !importingToLocal else { return }
+        BeansHaptics.tap()
+        importingToLocal = true
+        let store = LocalSongStore.shared
+        Task {
+            var added = 0
+            var replaced = 0
+            var skipped = 0
+            var failed = 0
+            for url in urls {
+                let bitrate = await LocalSongStore.readBitrate(at: url)
+                let quality = LocalSongStore.quality(forBitrate: bitrate, fileURL: url)
+                do {
+                    let outcome = try await store.importOrReplace(source: url, incomingQuality: quality)
+                    switch outcome {
+                    case .added: added += 1
+                    case .replaced: replaced += 1
+                    case .skipped: skipped += 1
+                    }
+                } catch {
+                    failed += 1
+                }
+            }
+            importingToLocal = false
+            BeansHaptics.success()
+            var text = "导入本地：新增 \(added) 首"
+            if replaced > 0 { text += "，替换 \(replaced) 首" }
+            if skipped > 0 { text += "，跳过 \(skipped) 首" }
+            if failed > 0 { text += "，失败 \(failed) 首" }
+            ToastCenter.shared.show(text, duration: 2.6)
+        }
     }
 
     private func delete(_ url: URL) {

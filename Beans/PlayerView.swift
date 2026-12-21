@@ -83,6 +83,7 @@ struct PlayerView: View {
     @State private var artistPortraitURL: URL?
     /// 每次进播放页重新摇一次，同一首歌这次和下次看到的是不同的写真
     @State private var portraitSeed = Int.random(in: 0..<100_000)
+    @State private var portraitReloadToken = 0
     @State private var showPortraitSearch = false
     @State private var showLyricSearch = false
     /// 底部小窗（轻点歌词弹出的那排小方块按钮）
@@ -107,7 +108,8 @@ struct PlayerView: View {
 
     private var artistPortraitTaskKey: String {
         guard artistBackdropActive, let name = artistBackdropName, let song else { return "off" }
-        return "\(name)|\(song.source.rawValue)|\(song.id)"
+        // 末尾带上 reload 记号：换完写真/删完写真马上重新抓一轮，轮换池立刻跟上
+        return "\(name)|\(song.source.rawValue)|\(song.id)|\(portraitReloadToken)|\(ArtistPhotoLibrary.shared.revision)"
     }
 
     /// 只取一次图：本地有写真就立刻用，绝不等网络
@@ -1702,15 +1704,18 @@ struct PlayerView: View {
                     guard let name = artistBackdropName, let song, !name.isEmpty else { return }
                     ArtistPortraitStore.shared.pin(url: url, name: name, source: song.source)
                     artistPortraitURL = url
+                    portraitReloadToken += 1
                 },
                 onApplyRotation: { urls in
                     guard let name = artistBackdropName, let song, !name.isEmpty else { return }
                     ArtistPortraitStore.shared.setRotation(urls: urls, name: name, source: song.source)
                     if let first = urls.first { artistPortraitURL = first }
+                    portraitReloadToken += 1
                 },
                 onClearPin: {
                     guard let name = artistBackdropName, let song, !name.isEmpty else { return }
                     ArtistPortraitStore.shared.unpin(name: name, source: song.source)
+                    portraitReloadToken += 1
                     Task { await applyArtistPortraitOnce() }
                 }
             )
@@ -6211,6 +6216,8 @@ struct PlayerView: View {
                 wordRaw: cached.wordTiming,
                 wordFormat: cached.wordFormat
             ))
+            // 缓存（含手动搜来的）优先：有了就别再被平台自动歌词覆盖
+            if !lyrics.isEmpty { return }
         }
 
         if song.source == .kugou, let hash = song.kugouHash {
@@ -6264,6 +6271,9 @@ struct PlayerView: View {
 
     /// 歌词缓存 key：不同来源用各自的稳定 ID，换平台后也认得回来
     private func lyricCacheKey(for song: Song) -> String {
+        if let path = song.localFilePath, !path.isEmpty {
+            return "local:\(path)"
+        }
         if song.source == .kugou {
             return "kugou:\(song.kugouHash ?? song.identityKey)"
         } else if song.source == .qq {
