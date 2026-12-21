@@ -1352,7 +1352,10 @@ final class PlayerManager: NSObject, ObservableObject {
             // 这个平台的官方音源可用吗？没登录就直接走第三方，别干等着转圈。
             let officialUsable = officialSourceAvailable(for: song.source)
             let skipOfficial = !officialUsable && enableUnblock
-            for attempt in 0..<2 {
+            // 指定第三方时只跑一轮：找不到就直接认失败，
+            // 别再整条链路重来一遍，那才是"一直转圈"的来源。
+            let maxAttempts = sourcePreference == .thirdParty ? 1 : 2
+            for attempt in 0..<maxAttempts {
                 PlaybackDiag.shared.log("点歌：\(song.name) - \(song.artists) 平台=\(song.source.rawValue) 第\(attempt + 1)次尝试\(officialUsable ? "" : "（该平台未登录，跳过官方音源）")")
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 800_000_000)

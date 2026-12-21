@@ -551,7 +551,8 @@ enum UnblockService {
         request.httpMethod = "GET"
         request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 3
+        // 探测只为提前发现 403/404，别让它自己变成一个慢点。
+        request.timeoutInterval = 1.5
         guard let (_, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else { return true }
         switch http.statusCode {
@@ -625,7 +626,8 @@ enum UnblockService {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             baseURLString = baseURLString.replacingOccurrences(of: "{keyword}", with: urlEncoded(keyword))
             baseURLString = baseURLString.replacingOccurrences(of: "{artist}", with: urlEncoded(artists))
-            for quality in qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality) {
+            // 同样只问一档：多档在源内部串行等，是"一直转圈"的最大来源。
+            for quality in qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(1) {
                 let urlString = replacingQualityPlaceholders(in: baseURLString, with: quality)
                 if !apiKeys.isEmpty {
                     for (originalIndex, apiKey) in apiKeys {
@@ -698,8 +700,9 @@ enum UnblockService {
             return nil
         }
 
-        // 最多试两档音质，别让一个失效源把整首歌拖到几十秒。
-        let qualities = Array(qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(2))
+        // 只问一档音质：降档统一交给上层「全平台同档并发 → 整体降一档」，
+        // 这里再串行试第二档只会让单个源把整首歌拖慢。
+        let qualities = Array(qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(1))
         for songID in songIDs {
             for quality in qualities {
                 if let resolved = await LXScriptSourceRunner.shared.resolve(
@@ -715,9 +718,11 @@ enum UnblockService {
                     quality: quality,
                     excludedHosts: excludedHosts
                 ) {
-                    // 高音质经常"解析得到但打不开"（VIP/无权限），
-                    // 先探一下再交出去，打不开就降到下一档，而不是卡在高音质上。
-                    if await isObviouslyPlayable(resolved.url) {
+                    // 只有高音质才值得先探一下（VIP/无权限常见）；
+                    // 320k 以下基本都能放，直接交给播放器，省掉这次往返。
+                    let needsProbe = [ThirdPartyAudioQuality.flac, .flac24bit, .hires, .atmos, .atmosPlus, .master]
+                        .contains(resolved.quality)
+                    if !needsProbe || await isObviouslyPlayable(resolved.url) {
                         return resolved
                     }
                     PlaybackDiag.shared.log("音源「\(source.name)」的 \(quality) 地址打不开，降到下一档")
@@ -736,7 +741,7 @@ enum UnblockService {
         excludedHosts: Set<String>
     ) async -> Resolved? {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 7
+        request.timeoutInterval = 5
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("BeansMusic-UserSource/1.0", forHTTPHeaderField: "User-Agent")
         if let apiKey, !apiKey.isEmpty {
