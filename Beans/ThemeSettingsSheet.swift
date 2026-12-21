@@ -97,6 +97,11 @@ struct ThemeSettingsSheet: View {
                 .pickerStyle(.menu)
                 .tint(Color.beansAmber)
             }
+
+            Divider()
+                .opacity(0.4)
+
+            AppIconPickerSection()
         }
         .padding(16)
         .background {

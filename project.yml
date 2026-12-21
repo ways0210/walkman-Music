@@ -24,6 +24,7 @@ targets:
       - Beans/Resources/SimpleIcons-LICENSE.txt
       - Beans/Resources/CeruBilibili-NOTICE.md
       - Beans/Resources/ikun-music-source.js
+      - Beans/Resources/AppIcons
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.sushenting.music
@@ -45,6 +46,38 @@ targets:
       properties:
         CFBundleDisplayName: 随身听
         LSRequiresIPhoneOS: true
+        CFBundleIcons:
+          CFBundleAlternateIcons:
+            AppIconMonoLight:
+              CFBundleIconFiles:
+                - AltMonoLight
+              CFBundleIconName: AppIconMonoLight
+              UIPrerenderedIcon: false
+            AppIconMonoDark:
+              CFBundleIconFiles:
+                - AltMonoDark
+              CFBundleIconName: AppIconMonoDark
+              UIPrerenderedIcon: false
+            AppIconColorLight:
+              CFBundleIconFiles:
+                - AltColorLight
+              CFBundleIconName: AppIconColorLight
+              UIPrerenderedIcon: false
+            AppIconColorDark:
+              CFBundleIconFiles:
+                - AltColorDark
+              CFBundleIconName: AppIconColorDark
+              UIPrerenderedIcon: false
+            AppIconGlass:
+              CFBundleIconFiles:
+                - AltGlass
+              CFBundleIconName: AppIconGlass
+              UIPrerenderedIcon: false
+            AppIconSolid:
+              CFBundleIconFiles:
+                - AltSolid
+              CFBundleIconName: AppIconSolid
+              UIPrerenderedIcon: false
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIBackgroundModes: [audio]
