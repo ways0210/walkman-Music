@@ -997,6 +997,17 @@ final class PlayerManager: NSObject, ObservableObject {
         loadCurrent()
     }
 
+    /// 等这首歌真正出声（或超时）之后再干别的，避免写真/翻译这些附加请求
+    /// 跟找源抢网络，让"点歌先转圈"的感觉更重。
+    @MainActor
+    func waitUntilPlaybackStarts(maxSeconds: Double = 8) async {
+        let deadline = Date().addingTimeInterval(maxSeconds)
+        while Date() < deadline {
+            if isPlaying { return }
+            try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+    }
+
     /// 用户改了「播放来源 / 音质」设置后，立刻按新设置重新解析当前歌曲，
     /// 并且接着原来的进度放，不用手动切歌才发现设置生效了。
     func reloadCurrentForSettingsChange() {

@@ -1937,6 +1937,8 @@ struct PlayerView: View {
         .clipped()
         .allowsHitTesting(false)
         .task(id: artistPortraitTaskKey) {
+            // 先让歌出声，再来找写真；写真慢一点没关系，别拖累播放
+            await player.waitUntilPlaybackStarts()
             await loadArtistPortrait()
         }
         .onAppear { syncLyricOffsetForSong() }
@@ -6280,6 +6282,8 @@ struct PlayerView: View {
 
     private func loadLyrics() async {
         await loadRawLyrics()
+        // 翻译要联网（还可能分批机翻），等歌先放出来再补，别跟找源抢带宽
+        await player.waitUntilPlaybackStarts()
         await attachTranslationIfNeeded()
     }
 
