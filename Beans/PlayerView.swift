@@ -234,7 +234,6 @@ struct PlayerView: View {
     @AppStorage("beans.lyricTiltY") private var lyricTiltY = 0
     /// 歌词进度偏移（秒）：歌词与音频不同步时手动校正，正数提前、负数延后
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
-    @AppStorage("beans.lyricTranslation") private var lyricTranslation = true
     /// 歌词快慢是「一首歌一份」，切歌时把这首歌上次调的值读回来
     @State private var lyricOffsetSongKey = ""
     @State private var lyricOffsetLoading = false
@@ -7334,7 +7333,8 @@ struct PlayerSettingsSheet: View {
     @AppStorage("beans.lyricTilt") private var lyricTilt = 0
     @AppStorage("beans.lyricTiltY") private var lyricTiltY = 0
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
-    @AppStorage("beans.lyricBackground.image") private var lyricBackgroundImagePath = ""
+    @AppStorage("beans.lyricTranslation") private var lyricTranslation = true
+    @AppStorage("beans.lyricBackground.image") private var lyricBackgroundImagePath = """"
     @AppStorage("beans.lyricBackground.blur") private var lyricBackgroundBlur = 12.0
     @AppStorage("beans.lyricBackground.syncCover") private var lyricBackgroundSyncCover = false
     @AppStorage("beans.audio.mixothers.v1") private var mixesWithOthers = false
