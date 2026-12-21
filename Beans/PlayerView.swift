@@ -1843,19 +1843,7 @@ struct PlayerView: View {
         }
         // The record player uses a dark presentation surface by design, but its
         // child sheets must continue to follow the app's selected appearance.
-        .onChange(of: coverPlayerStyleRaw) { _ in
-            resetPlayerTransientState()
-        }
         .preferredColorScheme(selectedThemeMode.colorScheme)
-    }
-
-    /// 换播放器风格时把临时状态清干净，否则可能还停在上一套界面的状态里，看着像没切换
-    private func resetPlayerTransientState() {
-        showLyrics = false
-        immersiveLyrics = false
-        showQuickDock = false
-        layoutMode = false
-        showPlayerSettings = false
     }
 
     // MARK: - 背景（主题渐变兜底 + 封面毛玻璃 + 可读性遮罩）
@@ -7628,6 +7616,9 @@ struct PlayerSettingsSheet: View {
             Text("播放器风格")
                 .font(BeansFont.appFont(13, .semibold))
                 .foregroundStyle(Color.beansLabel)
+            Text("点一下选中，关掉这个面板回到播放页就能看到新样式")
+                .font(BeansFont.appFont(11))
+                .foregroundStyle(Color.beansComment)
             ForEach(BeansCoverPlayerStyle.availableCases) { style in
                 let selected = selectedCoverPlayerStyle == style
                 Button {
