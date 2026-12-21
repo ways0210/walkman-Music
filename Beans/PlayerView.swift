@@ -721,11 +721,6 @@ struct PlayerView: View {
                     closeQuickDock()
                     withAnimation(.easeInOut(duration: 0.24)) { showLyrics = true }
                 },
-                onSwipeUp: {
-                    guard !layoutMode, song != nil else { return }
-                    BeansHaptics.medium()
-                    showComments = true
-                },
                 onHorizontalSwipe: { isLeft in
                     guard !layoutMode else { return }
                     if isLeft, !showLyrics {
@@ -738,6 +733,11 @@ struct PlayerView: View {
                             immersiveLyrics = false
                         }
                     }
+                },
+                onSwipeUp: {
+                    guard !layoutMode, song != nil else { return }
+                    BeansHaptics.medium()
+                    showComments = true
                 }
             ) { line in
                 BeansHaptics.tap()
