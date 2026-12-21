@@ -112,6 +112,16 @@ struct PlayerView: View {
         return "\(name)|\(song.source.rawValue)|\(song.id)|\(portraitReloadToken)|\(ArtistPhotoLibrary.shared.revision)"
     }
 
+    /// 切歌时把这首歌上次调的歌词快慢读回来
+    private func syncLyricOffsetForSong() {
+        let key = LyricOffsetStore.key(for: player.currentSong)
+        guard key != lyricOffsetSongKey else { return }
+        lyricOffsetLoading = true
+        lyricOffsetSongKey = key
+        lyricOffset = key.isEmpty ? 0 : LyricOffsetStore.offset(forKey: key)
+        lyricOffsetLoading = false
+    }
+
     /// 只取一次图：本地有写真就立刻用，绝不等网络
     private func applyArtistPortraitOnce() async {
         guard artistBackdropActive, let name = artistBackdropName, let song else {
@@ -224,6 +234,7 @@ struct PlayerView: View {
     @AppStorage("beans.lyricTiltY") private var lyricTiltY = 0
     /// 歌词进度偏移（秒）：歌词与音频不同步时手动校正，正数提前、负数延后
     @AppStorage("beans.lyricOffset") private var lyricOffset = 0.0
+    @AppStorage("beans.lyricTranslation") private var lyricTranslation = true
     /// 歌词快慢是「一首歌一份」，切歌时把这首歌上次调的值读回来
     @State private var lyricOffsetSongKey = ""
     @State private var lyricOffsetLoading = false
@@ -7986,23 +7997,27 @@ struct PlayerSettingsSheet: View {
         }
     }
 
-    private func syncLyricOffsetForSong() {
-        let key = LyricOffsetStore.key(for: player.currentSong)
-        guard key != lyricOffsetSongKey else { return }
-        lyricOffsetLoading = true
-        lyricOffsetSongKey = key
-        lyricOffset = key.isEmpty ? 0 : LyricOffsetStore.offset(forKey: key)
-        lyricOffsetLoading = false
+    /// 设置面板里的歌词快慢直接对当前这首歌读写，不会串到别的歌
+    private var lyricOffsetBinding: Binding<Double> {
+        Binding(
+            get: { LyricOffsetStore.offset(for: player.currentSong) },
+            set: { newValue in
+                lyricOffset = newValue
+                LyricOffsetStore.set(newValue, for: player.currentSong)
+            }
+        )
     }
 
     private var lyricOffsetText: String {
-        if abs(lyricOffset) < 0.05 { return "同步" }
-        return lyricOffset > 0 ? String(format: "提前 %.1f 秒", lyricOffset) : String(format: "延后 %.1f 秒", abs(lyricOffset))
+        let value = lyricOffsetBinding.wrappedValue
+        if abs(value) < 0.05 { return "同步" }
+        return value > 0 ? String(format: "提前 %.1f 秒", value) : String(format: "延后 %.1f 秒", abs(value))
     }
 
     private func lyricOffsetQuickButton(_ title: String, delta: Double?) -> some View {
         Button {
-            if let delta { lyricOffset = min(30, max(-30, lyricOffset + delta)) } else { lyricOffset = 0 }
+            let current = lyricOffsetBinding.wrappedValue
+            if let delta { lyricOffsetBinding.wrappedValue = min(30, max(-30, current + delta)) } else { lyricOffsetBinding.wrappedValue = 0 }
             BeansHaptics.tap()
         } label: {
             Text(LocalizedStringKey(title))
@@ -8020,7 +8035,7 @@ struct PlayerSettingsSheet: View {
             lyricTranslationGroup
             Divider().opacity(0.5)
             settingSlider("歌词快慢", valueText: lyricOffsetText) {
-                Slider(value: $lyricOffset, in: -30...30, step: 0.1)
+                Slider(value: lyricOffsetBinding, in: -30...30, step: 0.1)
                     .tint(Color.beansAmber)
             }
             HStack(spacing: 8) {
