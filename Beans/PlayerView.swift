@@ -1585,11 +1585,15 @@ struct PlayerView: View {
             // 播放页上半部分的空白区域：双击弹 / 收底部小窗。
             // 只挂在背景层，按钮、封面、歌词都盖在它上面，所以不会抢任何单击。
             // （唱片模式维持原样，不参与）
+            // 从顶栏下面开始算：返回、收藏、全屏那一排按钮一个都不许盖住，
+            // 之前从屏幕最顶上就铺开，点左上角返回、右上角全屏要按两下才有反应，
+            // 双击箭头还会被它当成"双击空白"弹出小窗。
             if coverPlayerStyle != .record, !showLyrics, !layoutMode, !showQuickDock {
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(maxWidth: .infinity)
-                    .frame(height: rootGeometry.size.height * 0.52)
+                    .frame(height: max(0, rootGeometry.size.height * 0.52 - 118))
+                    .padding(.top, 118)
                     .onTapGesture(count: 2) {
                         BeansHaptics.tap()
                         toggleQuickDock()

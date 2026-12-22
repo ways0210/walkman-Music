@@ -141,10 +141,13 @@ struct ReferencePlaybackView: View {
 
                 // 上半屏空白区域双击 → 弹 / 收底部小窗。
                 // 只垫在最底层，按钮和歌词都在它上面，单击完全不受影响。
+                // 顶栏那排按钮（返回 / 收藏 / 全屏 / 更多）下面才开始认双击，
+                // 不然手指落在按钮边上也会被当成"双击空白"弹出小窗。
                 Color.clear
                     .contentShape(Rectangle())
                     .frame(maxWidth: .infinity)
-                    .frame(height: geometry.size.height * 0.52)
+                    .frame(height: max(0, geometry.size.height * 0.52 - 96))
+                    .padding(.top, 96)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .onTapGesture(count: 2) { toggleLyricQuickDock() }
 
