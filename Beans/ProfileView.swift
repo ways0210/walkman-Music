@@ -2171,7 +2171,7 @@ enum SettingsGroupFocus: String, Identifiable, Hashable {
 
     var subtitle: String {
         switch self {
-        case .account: return "网易云、QQ 音乐、酷狗账号"
+        case .account: return "网易云、QQ 音乐、酷狗、酷我账号"
         case .theme: return "外观、字体、静态壁纸、底栏"
         case .playback: return "平台显示、音质、均衡器、播放行为"
         case .backup: return "导出、导入、缓存清理、诊断"
