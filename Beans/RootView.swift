@@ -760,7 +760,10 @@ struct RootView: View {
 
         }
         .tint(Color.beansAmber)
-        .tabBarMinimizeBehavior(isPadLandscape || player.currentSong == nil ? .never : .onScrollDown)
+        // 底部那条「多出来的一块」是 tab bar 收起/展开的过渡扫出来的。
+        // 我们本来就把 tab bar 背景隐藏了，这层过渡没有背景可接，就露成一条浅色块。
+        // 干脆不收起，底部永远稳一条。
+        .tabBarMinimizeBehavior(.never)
         .toolbarBackground(.hidden, for: .tabBar)
         .background(Color.clear)
     }
@@ -802,7 +805,10 @@ struct RootView: View {
 
         }
         .tint(Color.beansAmber)
-        .tabBarMinimizeBehavior(isPadLandscape || player.currentSong == nil ? .never : .onScrollDown)
+        // 底部那条「多出来的一块」是 tab bar 收起/展开的过渡扫出来的。
+        // 我们本来就把 tab bar 背景隐藏了，这层过渡没有背景可接，就露成一条浅色块。
+        // 干脆不收起，底部永远稳一条。
+        .tabBarMinimizeBehavior(.never)
         .toolbarBackground(.hidden, for: .tabBar)
         .background(Color.clear)
     }
