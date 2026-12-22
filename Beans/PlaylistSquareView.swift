@@ -715,11 +715,28 @@ struct PlaylistSquareView: View {
 /// which is what caused the duplicate accessory and the failed build.
 private struct PlaylistSquareToolbarModifier<Title: View>: ViewModifier {
     let title: () -> Title
+    @Environment(\.dismiss) private var dismiss
+
+    @ViewBuilder
+    private var backButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.beansLabel)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("返回"))
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             content.toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    backButton
+                }
                 ToolbarItem(placement: .principal) {
                     title()
                 }
@@ -729,6 +746,9 @@ private struct PlaylistSquareToolbarModifier<Title: View>: ViewModifier {
             }
         } else {
             content.toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    backButton
+                }
                 ToolbarItem(placement: .principal) {
                     title()
                 }

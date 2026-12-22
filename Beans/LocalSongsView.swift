@@ -189,6 +189,7 @@ struct LocalSongsView: View {
                     selectionBar
                 }
             }
+            .beansSwipeBack()
             .sheet(isPresented: $showDocPicker) {
                 LocalSongDocumentPicker { urls in
                     Task { await importExternal(urls) }

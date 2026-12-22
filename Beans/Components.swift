@@ -731,6 +731,10 @@ private struct BeansNavigationSurfaceClearer: UIViewControllerRepresentable {
                 if let navigationController = controller as? UINavigationController {
                     navigationController.view.backgroundColor = .clear
                     navigationController.topViewController?.view.backgroundColor = .clear
+                    if let pop = navigationController.interactivePopGestureRecognizer {
+                        pop.isEnabled = true
+                        pop.delegate = BeansPopGestureKeeper.shared
+                    }
                     break
                 }
                 current = controller.parent
@@ -747,6 +751,88 @@ extension View {
         @ViewBuilder destination: @escaping (Route) -> Destination
     ) -> some View {
         navigationDestination(for: route, destination: destination)
+    }
+}
+
+// MARK: - 右滑返回
+
+/// 系统边缘返回手势在自定义工具栏 / 全屏弹层里经常失效。
+/// 这里统一打开导航栈的交互式返回，并给弹层补一个左边缘右滑关闭的手势。
+final class BeansPopGestureKeeper: NSObject, UIGestureRecognizerDelegate {
+    static let shared = BeansPopGestureKeeper()
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        var responder: UIResponder? = gestureRecognizer.view
+        while let current = responder {
+            if let nav = current as? UINavigationController {
+                return nav.viewControllers.count > 1
+            }
+            responder = current.next
+        }
+        return false
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+}
+
+extension UIApplication {
+    /// 当前最上层正在展示的控制器
+    var beansTopViewController: UIViewController? {
+        let scenes = connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        var top = window?.rootViewController
+        while let presented = top?.presentedViewController {
+            top = presented
+        }
+        return top
+    }
+
+    /// 最上层页面所在的导航栈
+    var beansTopNavigationController: UINavigationController? {
+        var current = beansTopViewController
+        var guardCount = 0
+        while let controller = current, guardCount < 12 {
+            if let nav = controller as? UINavigationController { return nav }
+            if let nav = controller.navigationController { return nav }
+            current = controller.children.first ?? controller.presentedViewController
+            guardCount += 1
+        }
+        return nil
+    }
+}
+
+/// 二级弹层（全屏 cover / sheet）右滑返回：只在屏幕最左边缘起手才认，
+/// 里面还有可返回的页面时让给导航栈自己的手势。
+struct BeansSwipeBackModifier: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 18)
+                .onEnded { value in
+                    guard enabled else { return }
+                    guard value.startLocation.x < 30 else { return }
+                    guard value.translation.width > 80 else { return }
+                    guard abs(value.translation.height) < value.translation.width else { return }
+                    if let nav = UIApplication.shared.beansTopNavigationController, nav.viewControllers.count > 1 {
+                        return
+                    }
+                    dismiss()
+                }
+        )
+    }
+}
+
+extension View {
+    /// 全屏 / 半屏二级页面加右滑返回
+    func beansSwipeBack(_ enabled: Bool = true) -> some View {
+        modifier(BeansSwipeBackModifier(enabled: enabled))
     }
 }
 

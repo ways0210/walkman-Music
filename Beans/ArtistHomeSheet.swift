@@ -127,6 +127,7 @@ struct ArtistHomeSheet: View {
             }
         }
         .beansDetailMiniPlayer()
+        .beansSwipeBack()
         .navigationTitle("歌手主页")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
