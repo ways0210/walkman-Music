@@ -79,25 +79,36 @@ struct PlayerInfoChips: View {
             }
 
             // 音质胶囊：用 Button + 底部选择器，避免 Menu 在某些页面层级里点不动
-            Button {
-                BeansHaptics.tap()
-                showQualityPicker = true
-            } label: {
-                HStack(spacing: 4) {
-                    Text(player.currentQualityLabel)
-                        .lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 7, weight: .semibold))
-                        .opacity(0.5)
+            if isLocalSong {
+                // 本地歌的码率是文件里写死的，点开也没得挑，所以只显示真实值
+                Text(player.currentQualityLabel)
+                    .lineLimit(1)
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .foregroundStyle(textColor.opacity(0.88))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+            } else {
+                Button {
+                    BeansHaptics.tap()
+                    showQualityPicker = true
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(player.currentQualityLabel)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.system(size: 7, weight: .semibold))
+                            .opacity(0.5)
+                    }
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .foregroundStyle(textColor.opacity(0.88))
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .contentShape(Capsule())
                 }
-                .font(.system(size: fontSize, weight: .semibold))
-                .foregroundStyle(textColor.opacity(0.88))
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
-                .background(.ultraThinMaterial, in: Capsule())
-                .contentShape(Capsule())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             Button {
                 BeansHaptics.tap()

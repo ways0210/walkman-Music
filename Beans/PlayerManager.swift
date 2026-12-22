@@ -216,6 +216,12 @@ final class PlayerManager: NSObject, ObservableObject {
 
     /// 播放页胶囊显示的音质文案；官方直连时显示"标准"。
     var currentQualityLabel: String {
+        // 本地歌曲是按文件实际码率显示的：这里要是跟着「下载设置」写 320k，
+        // 实际只有 128k 的文件就会显示成 320k，看着像音质被偷偷降了。
+        if let path = currentSong?.localFilePath, !path.isEmpty,
+           let item = LocalSongStore.shared.item(forFilePath: path) {
+            return LocalSongStore.shared.quality(of: item).displayName
+        }
         if let actual = activeThirdPartyQuality { return actual.displayName }
         // 官方地址在播、或者还没解析完的时候，不能一律写「标准」，
         // 否则用户选了无损也一直显示标准，看着像设置没生效。

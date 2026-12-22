@@ -198,12 +198,16 @@ struct LocalSongsView: View {
             }
             .fullScreenCover(isPresented: $showPlayer) {
                 if let player {
-                    PlayerView(isPresented: $showPlayer)
-                        .environmentObject(favorites)
-                        .environmentObject(player)
-                        .environmentObject(player.clock)
-                        .environmentObject(auth)
-                        .environmentObject(theme)
+                    // 和其它入口用同一个播放页容器：转场和下拉关闭都统一，
+                    // 也不至于进页面的第一帧自己再排一次版（那一下就是「抖」的来头）
+                    BeansNowPlayingPresentation(isPresented: $showPlayer, usesSystemInteractiveDismissal: false) {
+                        PlayerView(isPresented: $showPlayer)
+                            .environmentObject(favorites)
+                            .environmentObject(player)
+                            .environmentObject(player.clock)
+                            .environmentObject(auth)
+                            .environmentObject(theme)
+                    }
                 }
             }
             .sheet(isPresented: $showDownloadPicker) {

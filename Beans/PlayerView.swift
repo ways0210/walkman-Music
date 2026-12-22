@@ -273,6 +273,7 @@ struct PlayerView: View {
     @State private var coverDrag: CGSize = .zero
     @State private var coverSwitchPulse = false
     @State private var animatedSongKey = ""
+    @State private var animatedSongTitle = ""
     @State private var showSourcePicker = false
 
     private var song: Song? { player.currentSong }
@@ -1628,7 +1629,12 @@ struct PlayerView: View {
                 vinylLyricsResumeTask = nil
                 vinylLyricTapTask?.cancel()
                 vinylLyricTapTask = nil
-                let shouldPulse = !animatedSongKey.isEmpty && animatedSongKey != songKey
+                // 只有「真的换成另一首歌」才让封面缩一下。
+                // 本地歌进页面时路径/时长会被补齐一次，identityKey 会跟着变，
+                // 那不是换歌，缩一下就变成用户说的「打开播放页抖一下」。
+                let songTitle = song.map { $0.name + "|" + $0.artists } ?? ""
+                let shouldPulse = !animatedSongTitle.isEmpty && animatedSongTitle != songTitle
+                animatedSongTitle = songTitle
                 animatedSongKey = songKey
                 coverSwitchPulse = shouldPulse
                 if shouldPulse {
