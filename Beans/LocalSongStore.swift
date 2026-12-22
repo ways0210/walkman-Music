@@ -14,9 +14,12 @@ struct LocalSongItem: Identifiable, Codable, Hashable {
     var duration: Double
     /// 音频实际码率（kbps），用来判断这首本地歌是 128k 还是 320k/无损
     var bitrate: Int = 0
+    /// 这首是从哪个平台的哪首歌下下来的（有它就能直接拿准歌词，不用按歌名瞎猜）
+    var originSource: String? = nil
+    var originID: Int? = nil
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artist, album, fileName, importedAt, duration, bitrate
+        case id, title, artist, album, fileName, importedAt, duration, bitrate, originSource, originID
     }
 
     init(
@@ -27,7 +30,9 @@ struct LocalSongItem: Identifiable, Codable, Hashable {
         fileName: String,
         importedAt: Date,
         duration: Double,
-        bitrate: Int = 0
+        bitrate: Int = 0,
+        originSource: String? = nil,
+        originID: Int? = nil
     ) {
         self.id = id
         self.title = title
@@ -37,6 +42,8 @@ struct LocalSongItem: Identifiable, Codable, Hashable {
         self.importedAt = importedAt
         self.duration = duration
         self.bitrate = bitrate
+        self.originSource = originSource
+        self.originID = originID
     }
 
     init(from decoder: Decoder) throws {
@@ -49,6 +56,8 @@ struct LocalSongItem: Identifiable, Codable, Hashable {
         importedAt = try c.decodeIfPresent(Date.self, forKey: .importedAt) ?? .distantPast
         duration = try c.decodeIfPresent(Double.self, forKey: .duration) ?? 0
         bitrate = try c.decodeIfPresent(Int.self, forKey: .bitrate) ?? 0
+        originSource = try c.decodeIfPresent(String.self, forKey: .originSource)
+        originID = try c.decodeIfPresent(Int.self, forKey: .originID)
     }
 
     var displayArtist: String {
@@ -245,6 +254,8 @@ final class LocalSongStore: ObservableObject {
             try data.write(to: target, options: .atomic)
         }
 
+        // 从「已下载」导入的，把这首歌原来的平台身份一起记下来
+        let origin = DownloadedLibraryIndex.shared.entry(forFileName: originalName)
         let item = LocalSongItem(
             title: title,
             artist: artist,
@@ -252,7 +263,9 @@ final class LocalSongStore: ObservableObject {
             fileName: target.lastPathComponent,
             importedAt: Date(),
             duration: meta.duration,
-            bitrate: meta.bitrate
+            bitrate: meta.bitrate,
+            originSource: origin?.source,
+            originID: origin?.remoteID
         )
         items.append(item)
         return true
@@ -318,6 +331,7 @@ final class LocalSongStore: ObservableObject {
             let data = try Data(contentsOf: source)
             try data.write(to: target, options: .atomic)
         }
+        let origin = DownloadedLibraryIndex.shared.entry(forFileName: source.lastPathComponent)
         items.append(
             LocalSongItem(
                 title: title,
@@ -326,7 +340,9 @@ final class LocalSongStore: ObservableObject {
                 fileName: target.lastPathComponent,
                 importedAt: Date(),
                 duration: meta.duration,
-                bitrate: meta.bitrate
+                bitrate: meta.bitrate,
+                originSource: origin?.source,
+                originID: origin?.remoteID
             )
         )
         save()

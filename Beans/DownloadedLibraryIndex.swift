@@ -15,6 +15,9 @@ final class DownloadedLibraryIndex: ObservableObject {
         var fileName: String
         var size: Int64
         var updatedAt: Date
+        /// 下载时这首歌在平台上是谁（本地歌靠它直接拿歌词，不用按歌名瞎猜）
+        var source: String?
+        var remoteID: Int?
     }
 
     @Published private(set) var entries: [Entry] = []
@@ -67,6 +70,11 @@ final class DownloadedLibraryIndex: ObservableObject {
         !downloadedQualities(for: song).isEmpty
     }
 
+    /// 下载目录里某个文件对应哪首平台歌（导入本地歌曲时把身份带过去）
+    func entry(forFileName fileName: String) -> Entry? {
+        entries.first { $0.fileName == fileName }
+    }
+
     /// 真实文件还在，才算下载过；文件被删或还没落盘都不算。
     func fileExists(_ fileName: String) -> Bool {
         guard !fileName.isEmpty else { return false }
@@ -100,7 +108,9 @@ final class DownloadedLibraryIndex: ObservableObject {
                 quality: quality.rawValue,
                 fileName: fileName,
                 size: size,
-                updatedAt: Date()
+                updatedAt: Date(),
+                source: song.source.rawValue,
+                remoteID: song.id
             )
         )
         persist()
@@ -227,7 +237,9 @@ final class DownloadedLibraryIndex: ObservableObject {
                             quality: quality.rawValue,
                             fileName: name,
                             size: size,
-                            updatedAt: (attrs?[.modificationDate] as? Date) ?? Date()
+                            updatedAt: (attrs?[.modificationDate] as? Date) ?? Date(),
+                            source: nil,
+                            remoteID: nil
                         )
                     )
                 }

@@ -40,24 +40,52 @@ final class LocalSongMetaStore: ObservableObject {
         return "local-song:\(title)|\(artistKey)|\(seconds)"
     }
 
+    /// 按文件路径算 key：同一首本地歌不管从哪儿进来都是同一个 key
+    static func lyricKey(forPath path: String) -> String {
+        let file = (path as NSString).lastPathComponent.lowercased()
+        return file.isEmpty ? "" : "local-file:v2:\(file)"
+    }
+
     static func lyricKey(for song: Song) -> String {
         if let path = song.localFilePath, !path.isEmpty {
-            let file = (path as NSString).lastPathComponent.lowercased()
-            if !file.isEmpty { return "local-file:v2:\(file)" }
+            let key = lyricKey(forPath: path)
+            if !key.isEmpty { return key }
         }
         return lyricKey(name: song.name, artist: song.artists, duration: song.duration)
     }
 
     /// 按歌曲本身取歌词：先看新 key，再兼容旧的文件路径 key（命中就顺手搬到新 key）
     func cachedLyric(for song: Song) -> [LyricLine]? {
-        // 只认新 key：老 key 里可能躺着别人歌词的错误缓存，宁可从新搜一遍
         let key = Self.lyricKey(for: song)
-        guard let cached = LyricsCache.shared.value(for: key, verifyingTitle: song.name) else { return nil }
+        if let cached = LyricsCache.shared.value(for: key, verifyingTitle: song.name) {
+            let parsed = LyricParser.parse(
+                cached.lyric,
+                translationRaw: cached.translation,
+                wordRaw: cached.wordTiming,
+                wordFormat: cached.wordFormat
+            )
+            if !parsed.isEmpty { return parsed }
+        }
+        // 老版本按「歌名|歌手|时长」存的：歌名对得上就搬过来接着用，不用整首重搜。
+        // 但时长或歌手缺一个，老 key 就可能跟别的歌撞在一起，这种情况宁可不搬。
+        guard song.duration > 1,
+              !song.artists.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        let legacyKey = Self.lyricKey(name: song.name, artist: song.artists, duration: song.duration)
+        guard legacyKey != key,
+              let legacy = LyricsCache.shared.value(for: legacyKey, verifyingTitle: song.name) else { return nil }
+        LyricsCache.shared.save(
+            lyric: legacy.lyric,
+            translation: legacy.translation,
+            wordTiming: legacy.wordTiming,
+            wordFormat: legacy.wordFormat,
+            title: song.name,
+            for: key
+        )
         let parsed = LyricParser.parse(
-            cached.lyric,
-            translationRaw: cached.translation,
-            wordRaw: cached.wordTiming,
-            wordFormat: cached.wordFormat
+            legacy.lyric,
+            translationRaw: legacy.translation,
+            wordRaw: legacy.wordTiming,
+            wordFormat: legacy.wordFormat
         )
         return parsed.isEmpty ? nil : parsed
     }
@@ -138,6 +166,30 @@ final class LocalSongMetaStore: ObservableObject {
     }
 
     private func performResolve(path: String, title: String, artist: String, duration: Double) async {
+        let pathKey = Self.lyricKey(forPath: path)
+        let key = pathKey.isEmpty
+            ? Self.lyricKey(name: title, artist: artist, duration: duration)
+            : pathKey
+
+        // 从我们自己的下载导进来的歌，记得它原来是平台上哪一首：直接按 id 拿歌词，绝对不会串。
+        let originItem = await MainActor.run { LocalSongStore.shared.item(forFilePath: path) }
+        if let item = originItem,
+           item.originSource == SongSource.netease.rawValue,
+           let remoteID = item.originID, remoteID > 0 {
+            if let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: remoteID),
+               let raw = result.lrc, !raw.isEmpty, Self.isUsableLyric(raw) {
+                LyricsCache.shared.save(
+                    lyric: raw,
+                    translation: result.tlyric,
+                    wordTiming: result.yrc,
+                    wordFormat: result.yrc == nil ? nil : LyricWordFormat.neteaseYRC,
+                    title: title,
+                    for: key
+                )
+                if LyricsCache.shared.value(for: key, verifyingTitle: title) != nil { return }
+            }
+        }
+
         let keyword = [title, artist]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -169,9 +221,9 @@ final class LocalSongMetaStore: ObservableObject {
         }
 
         guard let songID else { return }
-        // 已经有歌词（文件自带、手动搜过、之前解析过）就不再拿平台的覆盖
-        let key = Self.lyricKey(name: title, artist: artist, duration: duration)
-        if LyricsCache.shared.value(for: key) != nil { return }
+        // 已经有歌词（文件自带、手动搜过、之前解析过）就不再拿平台的覆盖。
+        // 注意这里必须用和读取同一套 key（按文件名），否则写进去永远读不出来。
+        if !key.isEmpty, LyricsCache.shared.value(for: key, verifyingTitle: title) != nil { return }
         if let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: songID),
            let raw = result.lrc, !raw.isEmpty,
            Self.isUsableLyric(raw) {
@@ -254,10 +306,14 @@ final class LocalSongMetaStore: ObservableObject {
                 let score = titleScore + 120 + durationScore
                 if best == nil || score > best!.1 { best = (candidate, score) }
             } else if candidateTitle == targetTitle {
-                // 歌手一路对不上（本地歌手写成「群星」「未知」等情况）：
-                // 只有歌名一模一样、时长也几乎一样才敢用，否则宁可没歌词
+                // 歌手一路对不上（本地歌手写成「群星」「未知」、或者压根没写歌手）：
+                // 歌名一模一样才考虑。名字够长（4 字以上）基本不会撞到别的歌；
+                // 名字短的必须靠时长对上，否则不要。
                 let score = titleScore + durationScore
-                if duration <= 1 || candidate.duration <= 1 { continue }
+                let longEnough = targetTitle.count >= 4
+                if duration <= 1 || candidate.duration <= 1 {
+                    guard longEnough else { continue }
+                }
                 if looseBest == nil || score > looseBest!.1 { looseBest = (candidate, score) }
             }
         }
