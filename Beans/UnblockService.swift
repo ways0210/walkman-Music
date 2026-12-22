@@ -77,8 +77,11 @@ enum UnblockService {
         let hasSongIdentity = !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !artists.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         guard hasSongIdentity else { return nil }
+        // 默认只在「这首歌自己的平台」找源。
+        // 跨平台兜底看着能多救几首，实际上是拿「歌名 + 歌手」去别的平台猜同款，
+        // 猜错了就是歌词对、歌不对，比找不到更坑。
         let fallbackEnabled = allowPlatformFallback
-            ?? (UserDefaults.standard.object(forKey: "beans.enableSourcePlatformFallback") as? Bool ?? true)
+            ?? (UserDefaults.standard.object(forKey: "beans.enableSourcePlatformFallback") as? Bool ?? false)
         let candidatePlatforms = (platforms?.isEmpty == false)
             ? (platforms ?? [songSource])
             : sourceCandidates(for: songSource, includeFallbacks: fallbackEnabled)
@@ -120,22 +123,7 @@ enum UnblockService {
                     return isScriptSource(source)
                         || canUse(source: source, songSource: candidate, neteaseID: neteaseID, qqMid: qqMid, kugouID: kugouID)
                 }
-            // 跨平台按名字兜底时，脚本基本没有对应平台的 ID，只能硬搜，
-            // 而且同一个脚本被几个平台同时调用会把它的执行队列堵死
-            // （日志里的"脚本无响应 等满 6s"就是这样来的）。
-            // 这里只放一个脚本源出战，其余留给预置接口源，快且不互相拖累。
-            var filtered = sources
-            if candidate != songSource {
-                var keptOneScript = false
-                filtered = sources.filter { source in
-                    guard isScriptSource(source) else { return true }
-                    if keptOneScript { return false }
-                    keptOneScript = true
-                    return true
-                }
-            }
-            let usableSources = filtered
-            guard !usableSources.isEmpty else {
+            guard !sources.isEmpty else {
                 PlaybackDiag.shared.log("平台 \(candidate.rawValue)：没有可用于该平台的音源，跳过")
                 continue
             }
@@ -150,18 +138,17 @@ enum UnblockService {
                 kugouID: kugouID,
                 quality: quality,
                 strict: strict,
-                sources: usableSources
+                sources: sources
             )
             if let cached = cachedResolution(for: cacheKey, excludedHosts: excludedHosts) {
                 return cached
             }
 
-            // 单个平台最多等这么久：脚本源再多接口，也别让一首歌卡到二十几秒
-            let remaining = min(9.0, max(5.0, deadline.timeIntervalSinceNow))
+            let remaining = min(25.0, max(6.0, deadline.timeIntervalSinceNow))
             let startedAt = Date()
             let resolved = await withTimeout(seconds: remaining) {
                 await resolveSources(
-                    usableSources,
+                    sources,
                     name: name,
                     artists: artists,
                     neteaseID: neteaseID,
@@ -188,7 +175,7 @@ enum UnblockService {
                 )
                 return resolved
             }
-            PlaybackDiag.shared.log("平台 \(candidate.rawValue) 无结果：\(usableSources.count) 个音源都没给地址，耗时 \(elapsed)")
+            PlaybackDiag.shared.log("平台 \(candidate.rawValue) 无结果：\(sources.count) 个音源都没给地址，耗时 \(elapsed)")
         }
         }
         PlaybackDiag.shared.log("解析失败：所有音源都没给出可用地址")
@@ -444,18 +431,17 @@ enum UnblockService {
         var seen = Set<String>()
         let uniqueSources = sources.filter { seen.insert(requestFingerprint(for: $0)).inserted }
 
-        // 谁快先试谁：按历史耗时排序。并发窗口放到 4 个，
-        // 因为现在每个脚本基本都是"同时等一批接口超时"，
-        // 一次只跑 2 个会让 5 个源串成十几秒；一起上反而更快收工。
+        // 谁快先试谁：按历史耗时排序后，只同时跑 2 个。
+        // 之前 5 个脚本一起上会把 JS 运行时挤满，每个都更慢，反而拖时间。
         let ordered = uniqueSources.sorted { sourceRank(of: $0) < sourceRank(of: $1) }
-        let windowSize = min(4, ordered.count)
+        let windowSize = min(2, ordered.count)
         return await withTaskGroup(of: (String, Resolved?).self) { group in
             var nextIndex = 0
             while nextIndex < windowSize {
                 let source = ordered[nextIndex]
                 group.addTask {
-                    await dedupedSourceRequest(
-                        source: source,
+                    await requestOneSource(
+                        source,
                         name: name,
                         artists: artists,
                         neteaseID: neteaseID,
@@ -477,8 +463,8 @@ enum UnblockService {
                 if nextIndex < ordered.count {
                     let source = ordered[nextIndex]
                     group.addTask {
-                        await dedupedSourceRequest(
-                            source: source,
+                        await requestOneSource(
+                            source,
                             name: name,
                             artists: artists,
                             neteaseID: neteaseID,
@@ -495,62 +481,6 @@ enum UnblockService {
             }
             return nil
         }
-    }
-
-    /// 同一个脚本同一首歌，同一时间只真跑一次。
-    /// 现在多个平台、多轮重试会同时打同一个脚本，而脚本运行时是排队执行的，
-    /// 后到的请求只能干等到超时 —— 日志里"脚本无响应 等满 6s"却同时"命中 0.2s"
-    /// 就是这么来的。这里把重复请求合并成一次，谁等谁都是同一份结果。
-    private static let inFlightLock = NSLock()
-    private static var inFlightSources: [String: Task<(String, Resolved?), Never>] = [:]
-
-    private static func dedupedSourceRequest(
-        source: ThirdPartySource,
-        name: String,
-        artists: String,
-        neteaseID: Int,
-        songSource: SongSource,
-        qqMid: String?,
-        qqMediaMid: String?,
-        kugouID: String?,
-        quality: ThirdPartyAudioQuality,
-        excludedHosts: Set<String>
-    ) async -> (String, Resolved?) {
-        let key = [
-            source.id,
-            name,
-            artists,
-            songSource.rawValue,
-            String(neteaseID),
-            quality.rawValue
-        ].joined(separator: "|")
-
-        inFlightLock.lock()
-        if let existing = inFlightSources[key] {
-            inFlightLock.unlock()
-            return await existing.value
-        }
-        let task = Task<(String, Resolved?), Never> {
-            let result = await requestOneSource(
-                source,
-                name: name,
-                artists: artists,
-                neteaseID: neteaseID,
-                songSource: songSource,
-                qqMid: qqMid,
-                qqMediaMid: qqMediaMid,
-                kugouID: kugouID,
-                quality: quality,
-                excludedHosts: excludedHosts
-            )
-            inFlightLock.lock()
-            inFlightSources[key] = nil
-            inFlightLock.unlock()
-            return result
-        }
-        inFlightSources[key] = task
-        inFlightLock.unlock()
-        return await task.value
     }
 
     /// 单独向一个音源要地址，顺便记下它快不快。
@@ -624,8 +554,7 @@ enum UnblockService {
         request.httpMethod = "GET"
         request.setValue("bytes=0-1", forHTTPHeaderField: "Range")
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
-        // 探测只为提前发现 403/404，别让它自己变成一个慢点。
-        request.timeoutInterval = 1.5
+        request.timeoutInterval = 3
         guard let (_, response) = try? await session.data(for: request),
               let http = response as? HTTPURLResponse else { return true }
         switch http.statusCode {
@@ -699,8 +628,7 @@ enum UnblockService {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             baseURLString = baseURLString.replacingOccurrences(of: "{keyword}", with: urlEncoded(keyword))
             baseURLString = baseURLString.replacingOccurrences(of: "{artist}", with: urlEncoded(artists))
-            // 同样只问一档：多档在源内部串行等，是"一直转圈"的最大来源。
-            for quality in qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(1) {
+            for quality in qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality) {
                 let urlString = replacingQualityPlaceholders(in: baseURLString, with: quality)
                 if !apiKeys.isEmpty {
                     for (originalIndex, apiKey) in apiKeys {
@@ -773,9 +701,8 @@ enum UnblockService {
             return nil
         }
 
-        // 只问一档音质：降档统一交给上层「全平台同档并发 → 整体降一档」，
-        // 这里再串行试第二档只会让单个源把整首歌拖慢。
-        let qualities = Array(qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(1))
+        // 最多试两档音质，别让一个失效源把整首歌拖到几十秒。
+        let qualities = Array(qualityCandidates(for: source, songSource: songSource, preferredQuality: preferredQuality).prefix(2))
         for songID in songIDs {
             for quality in qualities {
                 if let resolved = await LXScriptSourceRunner.shared.resolve(
@@ -791,15 +718,9 @@ enum UnblockService {
                     quality: quality,
                     excludedHosts: excludedHosts
                 ) {
-                    // 只有高音质才值得先探一下（VIP/无权限常见）；
-                    // 320k 以下基本都能放，直接交给播放器，省掉这次往返。
-                    let needsProbe = [ThirdPartyAudioQuality.flac, .flac24bit, .hires, .atmos, .atmosPlus, .master]
-                        .contains(resolved.quality)
-                    var playable = true
-                    if needsProbe {
-                        playable = await isObviouslyPlayable(resolved.url)
-                    }
-                    if playable {
+                    // 高音质经常"解析得到但打不开"（VIP/无权限），
+                    // 先探一下再交出去，打不开就降到下一档，而不是卡在高音质上。
+                    if await isObviouslyPlayable(resolved.url) {
                         return resolved
                     }
                     PlaybackDiag.shared.log("音源「\(source.name)」的 \(quality) 地址打不开，降到下一档")
@@ -818,7 +739,7 @@ enum UnblockService {
         excludedHosts: Set<String>
     ) async -> Resolved? {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 5
+        request.timeoutInterval = 7
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("BeansMusic-UserSource/1.0", forHTTPHeaderField: "User-Agent")
         if let apiKey, !apiKey.isEmpty {

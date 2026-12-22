@@ -327,45 +327,6 @@ final class PlayerManager: NSObject, ObservableObject {
         UnblockSourceStore.shared.sources.contains(where: \.enabled)
     }
 
-    /// 这个平台的「官方音源」到底能不能用。
-    /// 没登录的平台基本拿不到有效地址，只会一直转圈，所以干脆别试。
-    private func officialSourceAvailable(for source: SongSource) -> Bool {
-        switch source {
-        case .netease: return UserDefaults.standard.data(forKey: "beans.user") != nil
-        case .qq: return QQMusicAuth.shared.isLoggedIn
-        case .kugou: return KugouMusicAuth.shared.isLoggedIn
-        case .kuwo, .migu, .qishui, .bilibili, .webdav: return true
-        }
-    }
-
-    /// 当前歌不是酷狗的歌，但用户登录了酷狗：用「歌名 + 歌手」去酷狗找同款，
-    /// 找到就用酷狗官方地址，避免其它平台没登录时一直放不出来。
-    private func resolveKugouCrossPlatformURL(for song: Song, quality: BeansAudioQuality) async -> String? {
-        guard song.source != .kugou, KugouMusicAuth.shared.isLoggedIn else { return nil }
-        let artist = DownloadedLibraryIndex.primaryArtist(song.artists)
-        let keyword = "\(song.name) \(artist)".trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !keyword.isEmpty,
-              let results = try? await KugouMusicAPI.shared.searchSongs(keyword: keyword, limit: 12),
-              !results.isEmpty else { return nil }
-        let targetName = DownloadedLibraryIndex.normalize(song.name)
-        let targetArtist = DownloadedLibraryIndex.normalize(artist)
-
-        func scoreOf(_ candidate: Song) -> Int {
-            var value = 0
-            let name = DownloadedLibraryIndex.normalize(candidate.name)
-            if name == targetName { value += 6 }
-            else if name.contains(targetName) || targetName.contains(name) { value += 3 }
-            let artistName = DownloadedLibraryIndex.normalize(DownloadedLibraryIndex.primaryArtist(candidate.artists))
-            if artistName == targetArtist { value += 4 }
-            else if !targetArtist.isEmpty, artistName.contains(targetArtist) { value += 2 }
-            if song.duration > 1, abs(candidate.duration - song.duration) < 3 { value += 2 }
-            return value
-        }
-
-        guard let best = results.max(by: { scoreOf($0) < scoreOf($1) }), scoreOf(best) >= 4 else { return nil }
-        return try? await KugouMusicAPI.shared.songURL(song: best, quality: quality)
-    }
-
     /// 一次官方解析的结果
     private struct OfficialResolution {
         var url: String?
@@ -499,13 +460,7 @@ final class PlayerManager: NSObject, ObservableObject {
         let box = RaceBox()
         Task { [weak self] in
             guard let self else { return }
-            // 官方这一路：登录了酷狗就先试酷狗同款，没有再问本平台官方
-            if let crossURL = await self.resolveKugouCrossPlatformURL(for: song, quality: quality) {
-                var quick = OfficialResolution()
-                quick.url = crossURL
-                box.official = quick
-                return
-            }
+            // 官方这一路：只问这首歌自己的平台，绝不拿别的平台的同名歌顶替
             let value = await self.resolveOfficial(
                 song: song,
                 quality: quality,
@@ -1387,14 +1342,11 @@ final class PlayerManager: NSObject, ObservableObject {
             let strictUnlock = shouldLockOfficialOnly(song)
             let quality = (forceKugouStandard && song.source == .kugou) ? .standard : NetworkAudioQuality.officialPreferred
             let thirdPartyQuality = NetworkAudioQuality.thirdPartyPreferred
-            // 这个平台的官方音源可用吗？没登录就直接走第三方，别干等着转圈。
-            let officialUsable = officialSourceAvailable(for: song.source)
-            let skipOfficial = !officialUsable && enableUnblock
             // 指定第三方时只跑一轮：找不到就直接认失败，
             // 别再整条链路重来一遍，那才是"一直转圈"的来源。
             let maxAttempts = sourcePreference == .thirdParty ? 1 : 2
             for attempt in 0..<maxAttempts {
-                PlaybackDiag.shared.log("点歌：\(song.name) - \(song.artists) 平台=\(song.source.rawValue) 第\(attempt + 1)次尝试\(officialUsable ? "" : "（该平台未登录，跳过官方音源）")")
+                PlaybackDiag.shared.log("点歌：\(song.name) - \(song.artists) 平台=\(song.source.rawValue) 第\(attempt + 1)次尝试")
                 if attempt > 0 {
                     try? await Task.sleep(nanoseconds: 800_000_000)
                     if Task.isCancelled { return }
@@ -1411,42 +1363,21 @@ final class PlayerManager: NSObject, ObservableObject {
                         quality: thirdPartyQuality,
                         strict: strictUnlock
                     )
-                } else if skipOfficial {
-                    // 当前平台没登录：先看酷狗有没有同款（走酷狗官方），没有再用第三方音源
-                    if song.source != .kugou {
-                        urlString = await resolveKugouCrossPlatformURL(for: song, quality: quality)
-                        if urlString != nil {
-                            PlaybackDiag.shared.log("官方平台未登录，改用酷狗官方地址播放：\(song.name)")
-                        }
-                    }
-                    if urlString == nil {
-                        PlaybackDiag.shared.log("官方平台未登录，直接走第三方音源：\(song.name)")
-                        resolvedThirdParty = await resolveThirdParty(
-                            song: song,
-                            quality: thirdPartyQuality,
-                            strict: strictUnlock
-                        )
-                    }
                 } else if sourcePreference == .official {
-                    // 指定官方：登录了酷狗就先看酷狗有没有这首歌，没有再走本平台官方
-                    urlString = await resolveKugouCrossPlatformURL(for: song, quality: quality)
-                    if urlString != nil {
-                        PlaybackDiag.shared.log("官方模式：改用酷狗官方地址播放：\(song.name)")
-                    } else {
-                        let official = await resolveOfficialWithTimeout(
-                            song: song,
-                            quality: quality,
-                            thirdPartyQuality: thirdPartyQuality,
-                            enableUnblock: enableUnblock,
-                            strict: strictUnlock,
-                            timeout: nil
-                        )
-                        if let official {
-                            urlString = official.url
-                            resolvedThirdParty = official.third
-                            qqOfficialBR = official.br
-                            attemptedQQOfficialBRs = official.attemptedBRs
-                        }
+                    // 指定官方：只问这首歌自己的平台
+                    let official = await resolveOfficialWithTimeout(
+                        song: song,
+                        quality: quality,
+                        thirdPartyQuality: thirdPartyQuality,
+                        enableUnblock: enableUnblock,
+                        strict: strictUnlock,
+                        timeout: nil
+                    )
+                    if let official {
+                        urlString = official.url
+                        resolvedThirdParty = official.third
+                        qqOfficialBR = official.br
+                        attemptedQQOfficialBRs = official.attemptedBRs
                     }
                 } else {
                     // 自动：官方和所有已启用的第三方音源同时开工，谁先拿到能播的地址就用谁
@@ -1591,10 +1522,9 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     private func prefetchNextThirdPartyIfNeeded(currentWasThirdParty: Bool, song: Song? = nil) {
-        // 只要是「自动/第三方」模式就提前把下一首找好，切歌时能直接命中，不用现等。
         guard externalSourcesEnabled,
-              PlaybackSourcePreference.effective != .official,
               playMode != .repeatOne,
+              currentWasThirdParty || song?.isVIP == true,
               let nextSong = nextSongForPrefetch else { return }
 
         thirdPartyPrefetchTask?.cancel()
@@ -2581,211 +2511,51 @@ final class PlayerManager: NSObject, ObservableObject {
         excludedHosts: Set<String> = []
     ) async -> UnblockService.Resolved? {
         switch song.source {
-        case .qishui, .bilibili, .webdav:
-            return nil
-        default:
-            break
-        }
-        // 速度优先：档位只走「用户选的档 → 320k → 128k」这三步，
-        // 不再一档一档磨，避免选了个冷门高档后干等几十秒。
-        let budget = Date().addingTimeInterval(20)
-        let allPlatforms = thirdPartyPlatformOrder(for: song.source)
-        // 只有歌曲自己的平台才带现成 ID，跨平台基本全靠名字搜索，
-        // 而名字搜索正是那些聚合脚本最慢的地方（动辄十几秒）。
-        // 所以先让带 ID 的平台快速出手，没结果再全网按名字兜底。
-        let primaryPlatforms = allPlatforms.filter { hasPlatformIdentifier(song, $0) }
-        let fallbackPlatforms = allPlatforms.filter { !hasPlatformIdentifier(song, $0) }
-        // 128k 这种低档，很多聚合脚本压根没实现，起手用它等于白等一轮；
-        // 直接至少从 320k 起步，失败再降回 128k。
-        let startQuality: ThirdPartyAudioQuality = quality == .kb128 ? .kb320 : quality
-        var qualityLadder: [ThirdPartyAudioQuality] = [startQuality]
-        for fallback in [ThirdPartyAudioQuality.kb320, .kb128] where !qualityLadder.contains(fallback) {
-            qualityLadder.append(fallback)
-        }
-        var ladderIndex = 0
-        var roundQuality: ThirdPartyAudioQuality? = qualityLadder.first
-        var roundIndex = 0
-        while let currentQuality = roundQuality, !Task.isCancelled {
-            guard budget.timeIntervalSinceNow > 2.5 else { break }
-            if roundIndex > 0 {
-                PlaybackDiag.shared.log("第三方：\(quality.rawValue) 全平台这一档都没结果，统一降到 \(currentQuality.rawValue) 再全员找一遍")
-            }
-            if let hit = await raceHedgedPlatforms(
-                song: song,
-                quality: currentQuality,
-                strict: strict,
-                excludedHosts: excludedHosts,
-                primary: primaryPlatforms,
-                fallback: fallbackPlatforms,
-                budget: budget
-            ) {
-                return hit
-            }
-            ladderIndex += 1
-            roundQuality = ladderIndex < qualityLadder.count ? qualityLadder[ladderIndex] : nil
-            roundIndex += 1
-        }
-        return nil
-    }
-
-    /// 第三方找歌的平台顺序：先点的那首歌所在平台，再补其它大平台。
-    private func thirdPartyPlatformOrder(for source: SongSource) -> [SongSource] {
-        var order: [SongSource] = [source]
-        for platform in [SongSource.netease, .kugou, .qq, .kuwo] where !order.contains(platform) {
-            order.append(platform)
-        }
-        return order
-    }
-
-    /// 音质向下兼容：这一档拿不到就试低一档，别直接判定播不了。
-    private func loweredQuality(from quality: ThirdPartyAudioQuality) -> ThirdPartyAudioQuality? {
-        switch quality {
-        case .master: return .hires
-        case .atmosPlus: return .atmos
-        case .atmos: return .flac24bit
-        case .hires: return .flac24bit
-        case .flac24bit: return .flac
-        case .flac: return .kb320
-        case .kb320: return .kb128
-        case .kb128: return nil
-        }
-    }
-
-    /// 先让有 ID 的平台立刻出手；如果 1.2 秒还没结果，就把"按名字搜"的其它平台
-    /// 一起放出去对冲，谁先给地址用谁。这样既不会一上来就白发一堆请求，
-    /// 又不用干等第一轮跑完。
-    private func raceHedgedPlatforms(
-        song: Song,
-        quality: ThirdPartyAudioQuality,
-        strict: Bool,
-        excludedHosts: Set<String>,
-        primary: [SongSource],
-        fallback: [SongSource],
-        budget: Date
-    ) async -> UnblockService.Resolved? {
-        await withTaskGroup(of: UnblockService.Resolved?.self) { group in
-            group.addTask {
-                await self.raceThirdPartyPlatforms(
-                    song: song,
-                    quality: quality,
-                    strict: strict,
-                    excludedHosts: excludedHosts,
-                    platforms: primary,
-                    budget: budget,
-                    timeoutOverride: 6
-                )
-            }
-            if !fallback.isEmpty {
-                // 没有带 ID 的平台时（比如酷我、咪咕这种），别白等 1.2 秒，直接上
-                let hedgeDelay: UInt64 = primary.isEmpty ? 0 : 1_200_000_000
-                group.addTask {
-                    if hedgeDelay > 0 {
-                        try? await Task.sleep(nanoseconds: hedgeDelay)
-                    }
-                    if Task.isCancelled { return nil }
-                    return await self.raceThirdPartyPlatforms(
-                        song: song,
-                        quality: quality,
-                        strict: strict,
-                        excludedHosts: excludedHosts,
-                        platforms: fallback,
-                        budget: budget,
-                        timeoutOverride: 5
-                    )
-                }
-            }
-            for await result in group {
-                if let result {
-                    group.cancelAll()
-                    return result
-                }
-            }
-            return nil
-        }
-    }
-
-    /// 这首歌在这个平台上有没有现成的 ID 可以直接定位。
-    private func hasPlatformIdentifier(_ song: Song, _ platform: SongSource) -> Bool {
-        switch platform {
         case .netease:
-            return song.source == .netease && song.id > 0
+            return await UnblockService.resolve(
+                name: song.name,
+                artists: song.artists,
+                neteaseID: song.id,
+                songSource: .netease,
+                quality: quality,
+                strict: strict,
+                excludedHosts: excludedHosts
+            )
         case .qq:
-            return !(song.qqMid ?? "").isEmpty
+            return await qqFallback(
+                song: song,
+                quality: NetworkAudioQuality.officialPreferred,
+                thirdPartyQuality: quality,
+                enableUnblock: true,
+                strict: strict,
+                excludedHosts: excludedHosts
+            ).1
         case .kugou:
-            return !((song.kugouHash ?? song.kugouAlbumAudioId) ?? "").isEmpty
-        default:
-            return false
-        }
-    }
-
-    private func raceThirdPartyPlatforms(
-        song: Song,
-        quality: ThirdPartyAudioQuality,
-        strict: Bool,
-        excludedHosts: Set<String>,
-        platforms: [SongSource],
-        budget: Date,
-        timeoutOverride: Double? = nil
-    ) async -> UnblockService.Resolved? {
-        guard !platforms.isEmpty else { return nil }
-        let name = song.name
-        let artists = song.artists
-        let neteaseID = song.id
-        let qqMid = song.qqMid
-        let qqMediaMid = song.qqMediaMid
-        let kugouID = song.kugouHash ?? song.kugouAlbumAudioId
-        let secondsLeft = budget.timeIntervalSinceNow
-        guard secondsLeft > 2 else { return nil }
-        // 每一轮只赌一种音质，所以单个平台别拖太久，好赶紧降档重新并发。
-        let perPlatformTimeout = timeoutOverride.map { min($0, max(3, secondsLeft)) }
-            ?? min(7, max(3.5, secondsLeft * 0.5))
-        PlaybackDiag.shared.log(
-            "第三方并发找人：\(name) 平台=\(platforms.map(\.rawValue).joined(separator: "/")) 音质=\(quality.rawValue)"
-        )
-        return await withTaskGroup(of: UnblockService.Resolved?.self) { group in
-            for platform in platforms {
-                group.addTask {
-                    await PlayerManager.raceTimeout(seconds: perPlatformTimeout) {
-                        await UnblockService.resolve(
-                            name: name,
-                            artists: artists,
-                            neteaseID: platform == .netease ? neteaseID : 0,
-                            songSource: platform,
-                            qqMid: platform == .qq ? qqMid : nil,
-                            qqMediaMid: platform == .qq ? qqMediaMid : nil,
-                            kugouID: platform == .kugou ? kugouID : nil,
-                            quality: quality,
-                            strict: strict,
-                            excludedHosts: excludedHosts,
-                            allowPlatformFallback: false,
-                            platforms: [platform]
-                        )
-                    }
-                }
-            }
-            for await result in group {
-                if let result {
-                    group.cancelAll()
-                    return result
-                }
-            }
+            let kugouID = song.kugouHash ?? song.kugouAlbumAudioId
+            guard let kugouID, !kugouID.isEmpty else { return nil }
+            return await UnblockService.resolve(
+                name: song.name,
+                artists: song.artists,
+                neteaseID: 0,
+                songSource: .kugou,
+                kugouID: kugouID,
+                quality: quality,
+                excludedHosts: excludedHosts
+            )
+        case .kuwo, .migu:
+            return await UnblockService.resolve(
+                name: song.name,
+                artists: song.artists,
+                neteaseID: song.id,
+                songSource: song.source,
+                quality: quality,
+                strict: strict,
+                excludedHosts: excludedHosts
+            )
+        case .qishui:
             return nil
-        }
-    }
-
-    private static func raceTimeout(
-        seconds: Double,
-        operation: @escaping @Sendable () async -> UnblockService.Resolved?
-    ) async -> UnblockService.Resolved? {
-        await withTaskGroup(of: UnblockService.Resolved?.self) { group in
-            group.addTask { await operation() }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        case .bilibili, .webdav:
+            return nil
         }
     }
 
