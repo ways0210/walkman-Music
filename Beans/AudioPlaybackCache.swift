@@ -145,6 +145,26 @@ enum AudioPlaybackCache {
         }
     }
 
+    /// 下载成功后顺手给播放缓存留一份：
+    /// 明明能下载成功、播放却一直转圈的时候，这份文件能让这首歌秒开。
+    static func importFile(_ file: URL, key: String, origin: Origin) {
+        let dir = directory
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            guard cachedFile(key: key) == nil else { return }
+            let rawExt = file.pathExtension.lowercased()
+            let ext = ["mp3", "m4a", "aac", "flac", "wav", "ogg"].contains(rawExt) ? rawExt : "mp3"
+            let target = dir.appendingPathComponent(key).appendingPathExtension(ext)
+            if FileManager.default.fileExists(atPath: target.path) {
+                try? FileManager.default.removeItem(at: target)
+            }
+            try FileManager.default.copyItem(at: file, to: target)
+            writeOrigin(origin, key: key)
+        } catch {
+            return
+        }
+    }
+
     static func remove(key: String) {
         if let file = cachedFile(key: key) {
             try? FileManager.default.removeItem(at: file)

@@ -256,6 +256,8 @@ final class PlayerManager: NSObject, ObservableObject {
     static let playbackSourcePreferenceKey = PlaybackSourcePreference.storageKey
     /// 「严格第三方」：不听官方拉下来的本地缓存，每次都重新去第三方找源（会更慢）
     static let strictThirdPartyCacheKey = "beans.playback.strictThirdPartyCache"
+    /// 下载完成、播放缓存刚补好的通知（object 是歌曲 identityKey）
+    static let playbackCacheImportedNote = Notification.Name("beans.playbackCacheImported")
     static let listeningDurationKey = "beans.playback.listeningDuration.v1"
     private static let listeningPlayCountOffsetKey = "beans.playback.listeningPlayCountOffset.v1"
     private let autoResumeLastPlaybackKey = "beans.playback.autoResumeLast"
@@ -614,6 +616,12 @@ final class PlayerManager: NSObject, ObservableObject {
         listeningDuration = Self.storedListeningDuration
         lastListeningPublishUptime = ProcessInfo.processInfo.systemUptime
         restorePersistedPlaybackState()
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handlePlaybackCacheImported(_:)),
+            name: PlayerManager.playbackCacheImportedNote,
+            object: nil
+        )
         equalizerSettingsObserver = NotificationCenter.default.addObserver(
             forName: BeansEqualizer.settingsDidChange,
             object: BeansEqualizer.shared,
@@ -1006,6 +1014,16 @@ final class PlayerManager: NSObject, ObservableObject {
             if isPlaying { return }
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
+    }
+
+    @objc private func handlePlaybackCacheImported(_ note: Notification) {
+        guard Thread.isMainThread else {
+            DispatchQueue.main.async { [weak self] in self?.handlePlaybackCacheImported(note) }
+            return
+        }
+        guard let key = note.object as? String, currentSong?.identityKey == key else { return }
+        guard !isPlaying else { return }
+        reloadCurrentForSettingsChange()
     }
 
     /// 用户改了「播放来源 / 音质」设置后，立刻按新设置重新解析当前歌曲，
@@ -2564,7 +2582,10 @@ final class PlayerManager: NSObject, ObservableObject {
         // 所以先让带 ID 的平台快速出手，没结果再全网按名字兜底。
         let primaryPlatforms = allPlatforms.filter { hasPlatformIdentifier(song, $0) }
         let fallbackPlatforms = allPlatforms.filter { !hasPlatformIdentifier(song, $0) }
-        var qualityLadder: [ThirdPartyAudioQuality] = [quality]
+        // 128k 这种低档，很多聚合脚本压根没实现，起手用它等于白等一轮；
+        // 直接至少从 320k 起步，失败再降回 128k。
+        let startQuality: ThirdPartyAudioQuality = quality == .kb128 ? .kb320 : quality
+        var qualityLadder: [ThirdPartyAudioQuality] = [startQuality]
         for fallback in [ThirdPartyAudioQuality.kb320, .kb128] where !qualityLadder.contains(fallback) {
             qualityLadder.append(fallback)
         }

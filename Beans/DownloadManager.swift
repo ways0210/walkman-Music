@@ -282,6 +282,21 @@ final class DownloadManager: ObservableObject {
             }
             let downgraded = index > 0 || attempt.quality != quality || actualQuality != quality
             DownloadedLibraryIndex.shared.record(song: song, quality: actualQuality, fileURL: dest)
+            // 顺手给播放缓存留一份：能下载说明地址是好的，
+            // 这样这首歌再也不用等找源，也不会出现"下载成功但播放还在转圈"。
+            let playbackKey = AudioPlaybackCache.key(song: song, variant: AudioPlaybackCache.variantTag())
+            let importedOrigin: AudioPlaybackCache.Origin = resolved.sourceName.map { .thirdParty($0) }
+                ?? (song.source == .netease ? .official : .unknown)
+            let importedSong = song
+            Task.detached(priority: .utility) {
+                AudioPlaybackCache.importFile(dest, key: playbackKey, origin: importedOrigin)
+                DispatchQueue.main.async {
+                    NotificationCenter.default.post(
+                        name: .beansPlaybackCacheImported,
+                        object: importedSong.identityKey
+                    )
+                }
+            }
             BeansLogger.shared.log(
                 "下载成功：\(song.name) 平台=\(song.source.rawValue) 请求音质=\(quality.rawValue) 实际音质=\(actualQuality.rawValue) 降级=\(downgraded ? "是" : "否") 地址=\(safeURLSummary(resolved.url))",
                 level: .info
@@ -764,4 +779,10 @@ final class BatchDownloadManager: ObservableObject {
         var identities = Set<String>()
         return songs.filter { identities.insert($0.identityKey).inserted }
     }
+}
+
+
+extension Notification.Name {
+    /// 下载完成后播放缓存刚补好（object 是歌曲 identityKey）
+    static let beansPlaybackCacheImported = Notification.Name("beans.playbackCacheImported")
 }
