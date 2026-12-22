@@ -230,9 +230,9 @@ final class LocalSongStore: ObservableObject {
     /// 返回 true 表示真的导进来了，false 表示同名同歌手已存在、被跳过。
     private func importFile(at source: URL, originalName: String) async throws -> Bool {
         let meta = await Self.readMetadata(at: source)
-        let fallback = Self.parseName(originalName)
-        let title = Self.repairedEncoding(meta.title ?? fallback.title)
-        let artist = Self.repairedEncoding(meta.artist ?? fallback.artist)
+        let names = resolveNames(fileName: originalName, metaTitle: meta.title, metaArtist: meta.artist)
+        let title = names.title
+        let artist = names.artist
         let album = Self.repairedEncoding(meta.album ?? "")
 
         // 同名同歌手：不管文件名、编码是不是完全一样，都算同一首
@@ -255,7 +255,6 @@ final class LocalSongStore: ObservableObject {
         }
 
         // 从「已下载」导入的，把这首歌原来的平台身份一起记下来
-        let origin = DownloadedLibraryIndex.shared.entry(forFileName: originalName)
         let item = LocalSongItem(
             title: title,
             artist: artist,
@@ -272,6 +271,69 @@ final class LocalSongStore: ObservableObject {
     }
 
     // MARK: - 音质查询 / 替换
+
+    /// 判断这个名字该长什么样：歌名在前还是歌手在前。
+    /// 优先用「已下载」索引（我们自己存过真名），其次文件标签，最后才看文件名；
+    /// 看文件名时按「下载设置」的顺序拆，再用已知歌手的名字校一次，反了就自动换回来。
+    func resolveNames(fileName: String, metaTitle: String?, metaArtist: String?) -> (title: String, artist: String) {
+        if let entry = DownloadedLibraryIndex.shared.entry(forFileName: fileName) {
+            let name = Self.repairedEncoding(entry.name)
+            let artist = Self.repairedEncoding(entry.artist)
+            if !name.isEmpty { return (name, artist) }
+        }
+        let tagTitle = Self.repairedEncoding(metaTitle ?? "")
+        let tagArtist = Self.repairedEncoding(metaArtist ?? "")
+        if !tagTitle.isEmpty || !tagArtist.isEmpty {
+            if !tagTitle.isEmpty && !tagArtist.isEmpty { return (tagTitle, tagArtist) }
+            let parsed = Self.parseName(fileName, order: DownloadNameOrder.current)
+            return (tagTitle.isEmpty ? parsed.title : tagTitle,
+                    tagArtist.isEmpty ? parsed.artist : tagArtist)
+        }
+        let parsed = Self.parseName(fileName, order: DownloadNameOrder.current)
+        let pool = knownArtistNames
+        let artistKey = parsed.artist.trimmingCharacters(in: .whitespaces).lowercased()
+        let titleKey = parsed.title.trimmingCharacters(in: .whitespaces).lowercased()
+        if pool.contains(artistKey) { return parsed }
+        if pool.contains(titleKey) { return (parsed.artist, parsed.title) }
+        return parsed
+    }
+
+    /// 我们知道的歌手名：下载记录里的 + 本地歌曲里已有的。
+    /// 只用来判断文件名的前后顺序，不参与别的匹配。
+    private var knownArtistNames: Set<String> {
+        var pool = Set<String>()
+        for entry in DownloadedLibraryIndex.shared.entries {
+            let key = entry.artist.trimmingCharacters(in: .whitespaces).lowercased()
+            if !key.isEmpty { pool.insert(key) }
+        }
+        for item in items {
+            let key = item.artist.trimmingCharacters(in: .whitespaces).lowercased()
+            if !key.isEmpty { pool.insert(key) }
+        }
+        return pool
+    }
+
+    /// 老版本一律按「歌名 - 歌手」拆文件名，用户把下载命名改成「歌手 - 歌名」之后，
+    /// 本地歌的歌名和歌手就反了，写真找不到人、歌词也搜不到。
+    /// 这里按「已下载」索引里记的准确名字改回来（只动我们自己的下载，不乱猜别人的文件）。
+    @discardableResult
+    func repairMetadataFromDownloads() -> Int {
+        var fixed = 0
+        for index in items.indices {
+            let item = items[index]
+            guard let entry = DownloadedLibraryIndex.shared.entry(forFileName: item.fileName) else { continue }
+            let name = Self.repairedEncoding(entry.name)
+            let artist = Self.repairedEncoding(entry.artist)
+            guard !name.isEmpty else { continue }
+            if name != item.title || artist != item.artist {
+                items[index].title = name
+                items[index].artist = artist
+                fixed += 1
+            }
+        }
+        if fixed > 0 { save() }
+        return fixed
+    }
 
     func item(forFilePath path: String) -> LocalSongItem? {
         let name = (path as NSString).lastPathComponent
@@ -304,9 +366,9 @@ final class LocalSongStore: ObservableObject {
     @discardableResult
     func importOrReplace(source: URL, incomingQuality: ThirdPartyAudioQuality?) async throws -> ImportOutcome {
         let meta = await Self.readMetadata(at: source)
-        let fallback = Self.parseName(source.lastPathComponent)
-        let title = Self.repairedEncoding(meta.title ?? fallback.title)
-        let artist = Self.repairedEncoding(meta.artist ?? fallback.artist)
+        let names = resolveNames(fileName: source.lastPathComponent, metaTitle: meta.title, metaArtist: meta.artist)
+        let title = names.title
+        let artist = names.artist
         let album = Self.repairedEncoding(meta.album ?? "")
         let key = Self.dedupeKey(title: title, artist: artist)
         let incoming = incomingQuality ?? Self.quality(forBitrate: meta.bitrate, fileURL: source)
@@ -331,7 +393,6 @@ final class LocalSongStore: ObservableObject {
             let data = try Data(contentsOf: source)
             try data.write(to: target, options: .atomic)
         }
-        let origin = DownloadedLibraryIndex.shared.entry(forFileName: source.lastPathComponent)
         items.append(
             LocalSongItem(
                 title: title,
@@ -531,7 +592,9 @@ final class LocalSongStore: ObservableObject {
     // MARK: - 文件名 / 元数据
 
     /// 文件名兜底解析：优先「歌名 - 歌手」，一步到位猜不出就整串当歌名。
-    private static func parseName(_ raw: String) -> (title: String, artist: String) {
+    /// order 要和「下载设置」里的命名顺序一致：
+    /// 文件名是「歌手 - 歌名」的话，第一位是歌手，不能当歌名用。
+    private static func parseName(_ raw: String, order: DownloadNameOrder = .songFirst) -> (title: String, artist: String) {
         let base = (raw as NSString).deletingPathExtension
         let cleaned = base.replacingOccurrences(of: "_", with: " ")
         for separator in [" - ", " – ", " — ", "-"] {
@@ -539,7 +602,10 @@ final class LocalSongStore: ObservableObject {
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }
             if parts.count >= 2 {
-                return (parts[0], parts[1])
+                switch order {
+                case .songFirst: return (parts[0], parts[1])
+                case .artistFirst: return (parts[1], parts[0])
+                }
             }
         }
         let value = cleaned.trimmingCharacters(in: .whitespaces)

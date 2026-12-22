@@ -193,6 +193,14 @@ struct LocalSongsView: View {
             .beansSwipeBack()
             // 底下留一个小播放条，跟歌单、歌手主页那些页面对齐，一抬手就能播/暂停
             .beansDetailMiniPlayer(hidden: isSelecting)
+            .onAppear {
+                // 进来先按「已下载」的记录把歌名/歌手顺序纠正一次，
+                // 以前按反了的那些歌，写真和歌词就都能对上人了
+                let fixed = store.repairMetadataFromDownloads()
+                if fixed > 0 {
+                    ToastCenter.shared.show("已修正 \(fixed) 首歌名/歌手顺序")
+                }
+            }
             .sheet(isPresented: $showDocPicker) {
                 LocalSongDocumentPicker { urls in
                     Task { await importExternal(urls) }
