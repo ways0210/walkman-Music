@@ -777,10 +777,11 @@ struct ReferencePlaybackView: View {
                         playLyric(line, proxy: proxy)
                     } label: {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(accentColor)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 30, height: 30)
                             .background(accentColor.opacity(0.14), in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -912,7 +913,8 @@ struct ReferencePlaybackView: View {
     private func scheduleLyricResume(proxy: ScrollViewProxy) {
         resumeTask?.cancel()
         resumeTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 2_500_000_000) }
+            // 停手后箭头多留一会儿，单手滚完才点得到
+            do { try await Task.sleep(nanoseconds: 9_000_000_000) }
             catch { return }
             guard !Task.isCancelled, !lyricDragActive else { return }
             lyricTapTask?.cancel()
@@ -1537,10 +1539,11 @@ struct AppleMusicLyricsSection: View {
                         playLyric(line, proxy: proxy)
                     } label: {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(primary)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 30, height: 30)
                             .background(primary.opacity(0.14), in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -1627,7 +1630,8 @@ struct AppleMusicLyricsSection: View {
     private func scheduleLyricResume(proxy: ScrollViewProxy) {
         resumeTask?.cancel()
         resumeTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 2_500_000_000) }
+            // 停手后箭头多留一会儿，单手滚完才点得到
+            do { try await Task.sleep(nanoseconds: 9_000_000_000) }
             catch { return }
             guard !Task.isCancelled, !lyricDragActive else { return }
             lyricTapTask?.cancel()

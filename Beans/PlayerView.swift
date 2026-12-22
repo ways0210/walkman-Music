@@ -7255,10 +7255,11 @@ struct LyricsSection: View {
                         playLyric(index: index, line: line, proxy: proxy)
                     } label: {
                         Image(systemName: "play.fill")
-                            .font(.system(size: 10, weight: .bold))
+                            .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(accent)
-                            .frame(width: 24, height: 24)
+                            .frame(width: 30, height: 30)
                             .background(accent.opacity(0.14), in: Circle())
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                 }
@@ -7272,7 +7273,8 @@ struct LyricsSection: View {
     private func scheduleLyricResume(_ proxy: ScrollViewProxy) {
         resumeScrollTask?.cancel()
         resumeScrollTask = Task { @MainActor in
-            do { try await Task.sleep(nanoseconds: 3_000_000_000) }
+            // 停手后箭头多留一会儿：原来 3 秒，单手滚完去点常常还没摸到就没了
+            do { try await Task.sleep(nanoseconds: 9_000_000_000) }
             catch { return }
             guard !Task.isCancelled, !lyricDragActive, !selectionMode else { return }
             lyricTapTask?.cancel()
