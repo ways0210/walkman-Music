@@ -120,8 +120,25 @@ enum UnblockService {
                     return isScriptSource(source)
                         || canUse(source: source, songSource: candidate, neteaseID: neteaseID, qqMid: qqMid, kugouID: kugouID)
                 }
-            guard !sources.isEmpty else {
+            // 跨平台按名字兜底时，脚本基本没有对应平台的 ID，只能硬搜，
+            // 而且同一个脚本被几个平台同时调用会把它的执行队列堵死
+            // （日志里的"脚本无响应 等满 6s"就是这样来的）。
+            // 这里只放一个脚本源出战，其余留给预置接口源，快且不互相拖累。
+            var filtered = sources
+            if candidate != songSource {
+                var keptOneScript = false
+                filtered = sources.filter { source in
+                    guard isScriptSource(source) else { return true }
+                    if keptOneScript { return false }
+                    keptOneScript = true
+                    return true
+                }
+            }
+            let usableSources = filtered
+            guard !usableSources.isEmpty else {
                 PlaybackDiag.shared.log("平台 \(candidate.rawValue)：没有可用于该平台的音源，跳过")
+                continue
+            }
                 continue
             }
 
@@ -135,7 +152,7 @@ enum UnblockService {
                 kugouID: kugouID,
                 quality: quality,
                 strict: strict,
-                sources: sources
+                sources: usableSources
             )
             if let cached = cachedResolution(for: cacheKey, excludedHosts: excludedHosts) {
                 return cached
@@ -146,7 +163,7 @@ enum UnblockService {
             let startedAt = Date()
             let resolved = await withTimeout(seconds: remaining) {
                 await resolveSources(
-                    sources,
+                    usableSources,
                     name: name,
                     artists: artists,
                     neteaseID: neteaseID,
@@ -173,7 +190,7 @@ enum UnblockService {
                 )
                 return resolved
             }
-            PlaybackDiag.shared.log("平台 \(candidate.rawValue) 无结果：\(sources.count) 个音源都没给地址，耗时 \(elapsed)")
+            PlaybackDiag.shared.log("平台 \(candidate.rawValue) 无结果：\(usableSources.count) 个音源都没给地址，耗时 \(elapsed)")
         }
         }
         PlaybackDiag.shared.log("解析失败：所有音源都没给出可用地址")

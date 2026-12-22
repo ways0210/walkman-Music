@@ -256,6 +256,12 @@ final class PlayerManager: NSObject, ObservableObject {
     static let playbackSourcePreferenceKey = PlaybackSourcePreference.storageKey
     /// 「严格第三方」：不听官方拉下来的本地缓存，每次都重新去第三方找源（会更慢）
     static let strictThirdPartyCacheKey = "beans.playback.strictThirdPartyCache"
+    /// 播放第三方地址时统一带的请求头（和下载器保持一致，避免被 CDN 拦）
+    static let streamingRequestHeaders: [String: String] = [
+        "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+        "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh;q=0.9"
+    ]
     /// 下载完成、播放缓存刚补好的通知（object 是歌曲 identityKey）
     static let playbackCacheImportedNote = Notification.Name("beans.playbackCacheImported")
     static let listeningDurationKey = "beans.playback.listeningDuration.v1"
@@ -2063,7 +2069,14 @@ final class PlayerManager: NSObject, ObservableObject {
             ])
             item = AVPlayerItem(asset: asset)
         } else {
-            item = AVPlayerItem(url: url)
+            // 第三方源基本都在意 UA：裸请求很常见的结果就是被 CDN 当成爬虫，
+            // 返回 403 或空包，播放器就一直转圈 —— 而同一个地址用带 UA 的
+            // 下载器却能下成功。这里统一补上 iPhone UA，别再让地址白解析。
+            playbackHeaders = PlayerManager.streamingRequestHeaders
+            let asset = AVURLAsset(url: url, options: [
+                "AVURLAssetHTTPHeaderFieldsKey": playbackHeaders
+            ])
+            item = AVPlayerItem(asset: asset)
         }
         let player = AVPlayer(playerItem: item)
         // QQ CDN 返回的首包较小，避免 AVPlayer 为了预缓冲过久而表现为
@@ -2663,8 +2676,12 @@ final class PlayerManager: NSObject, ObservableObject {
                 )
             }
             if !fallback.isEmpty {
+                // 没有带 ID 的平台时（比如酷我、咪咕这种），别白等 1.2 秒，直接上
+                let hedgeDelay: UInt64 = primary.isEmpty ? 0 : 1_200_000_000
                 group.addTask {
-                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    if hedgeDelay > 0 {
+                        try? await Task.sleep(nanoseconds: hedgeDelay)
+                    }
                     if Task.isCancelled { return nil }
                     return await self.raceThirdPartyPlatforms(
                         song: song,
@@ -2693,10 +2710,9 @@ final class PlayerManager: NSObject, ObservableObject {
         case .netease:
             return song.source == .netease && song.id > 0
         case .qq:
-            return song.source == .qq && !(song.qqMid ?? "").isEmpty
+            return !(song.qqMid ?? "").isEmpty
         case .kugou:
-            return song.source == .kugou
-                && !((song.kugouHash ?? song.kugouAlbumAudioId) ?? "").isEmpty
+            return !((song.kugouHash ?? song.kugouAlbumAudioId) ?? "").isEmpty
         default:
             return false
         }
