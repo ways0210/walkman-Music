@@ -51,6 +51,12 @@ final class LyricsCache {
         UserDefaults.standard.set(data, forKey: prefix + safeKey)
     }
 
+    /// 换掉某首歌的歌词时，把旧的那条删掉，免得缓存越堆越多
+    func remove(for key: String) {
+        let safeKey = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
+        UserDefaults.standard.removeObject(forKey: prefix + safeKey)
+    }
+
     /// 已缓存的歌词条数（设置页展示用）
     func count() -> Int {
         UserDefaults.standard.dictionaryRepresentation().keys.filter { $0.hasPrefix(prefix) }.count

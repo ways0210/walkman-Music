@@ -415,7 +415,8 @@ enum LyricOffsetStore {
 
     static func key(for song: Song?) -> String {
         guard let song else { return "" }
-        if let path = song.localFilePath, !path.isEmpty { return "local:\(path)" }
+        // 本地歌曲跟歌词缓存用同一个 key，改名、挪路径后歌词快慢设置也能跟上
+        if song.localFilePath != nil { return LocalSongMetaStore.lyricKey(for: song) }
         return song.identityKey
     }
 

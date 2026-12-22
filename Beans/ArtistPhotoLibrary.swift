@@ -6,7 +6,7 @@ import Combine
 /// 同一个歌手的每首歌共用这组图，别的歌手不会串用；每个歌手最多 10 张。
 final class ArtistPhotoLibrary: ObservableObject {
     static let shared = ArtistPhotoLibrary()
-    static let maxPerArtist = 10
+    static let maxPerArtist: Int = 24
 
     /// 变动计数：界面靠它刷新
     @Published private(set) var revision = 0

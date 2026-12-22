@@ -337,25 +337,33 @@ final class ArtistPortraitStore {
 
     /// 只在本地缓存里找（不发请求），拿到的是这个歌手已经解析过的全部写真。
     func cachedURLs(name: String, source: SongSource) -> [URL] {
-        // 手动点过「应用」的：本地 + 网络图混在一起，整组一起轮换
-        let mixed = mixedURLs(name: name)
-        if !mixed.isEmpty { return mixed }
-        // 相册里自己传的写真最优先，按歌手名存，换平台也照样用
-        let local = ArtistPhotoLibrary.shared.photos(for: name)
-        if !local.isEmpty { return local }
+        // 本地上传的、手动「应用」过的、联网搜到的，全部合成一个池一起轮换。
+        // 之前是"谁优先级高就用谁"，本地和网络混在一起时就只会固定其中一张。
+        var pool: [URL] = []
+        var seen = Set<String>()
+        func collect(_ urls: [URL]) {
+            for url in urls {
+                let id = url.absoluteString
+                guard !id.isEmpty, seen.insert(id).inserted else { continue }
+                pool.append(url)
+            }
+        }
+
+        // 本机文件排前面：不用等网络，打开就是它
+        collect(mixedURLs(name: name))
+        collect(ArtistPhotoLibrary.shared.photos(for: name))
         if let pinned = pins[cacheKey(name, source)], let url = URL(string: pinned) {
-            return [url]
+            collect([url])
         }
         if let raws = map[cacheKey(name, source)] {
-            let urls = raws.compactMap { URL(string: $0) }
-            if !urls.isEmpty { return urls }
+            collect(raws.compactMap { URL(string: $0) })
         }
         let identity = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let entry = ArtistHomeCache.shared.cached(for: "\(source.rawValue):\(identity)"),
            let cover = Self.hd(entry.artist?.coverURL) {
-            return [cover]
+            collect([cover])
         }
-        return []
+        return pool
     }
 
     /// 兼容旧调用：只取第一张。

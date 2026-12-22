@@ -81,6 +81,8 @@ struct PlayerView: View {
 
     @AppStorage(PlayerBackdropSettings.key) private var backdropModeRaw = PlayerBackdropMode.cover.rawValue
     @State private var artistPortraitURL: URL?
+    /// 当前屏幕上这张写真属于哪个歌手：换歌手才撤图，同一个歌手切歌不闪
+    @State private var artistPortraitOwner: String?
     /// 每次进播放页重新摇一次，同一首歌这次和下次看到的是不同的写真
     @State private var portraitSeed = Int.random(in: 0..<100_000)
     @State private var portraitReloadToken = 0
@@ -124,6 +126,14 @@ struct PlayerView: View {
 
     /// 只取一次图：本地有写真就立刻用，绝不等网络
     private func applyArtistPortraitOnce() async {
+        // 换歌手先把上一张撤掉：新歌手的写真还没到位时，
+        // 宁可先显示模糊封面，也别让上一个歌手的人脸留在屏幕上。
+        // 同一个歌手内部切歌不动它，免得每切一首都要闪一下空白。
+        let incoming = artistBackdropActive ? artistBackdropName : nil
+        if artistPortraitOwner != incoming {
+            artistPortraitURL = nil
+            artistPortraitOwner = incoming
+        }
         guard artistBackdropActive, let name = artistBackdropName, let song else {
             artistPortraitURL = nil
             return
@@ -573,9 +583,8 @@ struct PlayerView: View {
                     }
                 },
                 onSwipeUp: {
-                    guard !layoutMode, song != nil else { return }
-                    BeansHaptics.medium()
-                    showComments = true
+                    // 滚动歌词本身就是手指往上滑，和「上滑看评论」天然打架，
+                    // 经常滚着滚着就弹出评论区。评论入口留给底部那排按钮。
                 }
             ) { line in
                 BeansHaptics.tap()
@@ -6246,7 +6255,7 @@ struct PlayerView: View {
 
     private func seekToLyric(_ line: LyricLine) {
         guard song?.identityKey == player.currentSong?.identityKey else { return }
-        player.seekPrecisely(to: LyricTiming.seekTime(for: line, userOffset: lyricOffset))
+        player.seekAndPlay(to: LyricTiming.seekTime(for: line, userOffset: lyricOffset))
     }
 
     private func closePlayer() {
@@ -6333,7 +6342,7 @@ struct PlayerView: View {
 
         if song.localFilePath != nil {
             // 本地歌曲：先用缓存过的歌词，没有就按歌名歌手去网易云补一份（断网就没歌词）
-            if let cached = LocalSongMetaStore.shared.cachedLyric(forPath: song.localFilePath ?? "") {
+            if let cached = LocalSongMetaStore.shared.cachedLyric(for: song) {
                 apply(cached)
                 return
             }
@@ -6416,8 +6425,10 @@ struct PlayerView: View {
 
     /// 歌词缓存 key：不同来源用各自的稳定 ID，换平台后也认得回来
     private func lyricCacheKey(for song: Song) -> String {
-        if let path = song.localFilePath, !path.isEmpty {
-            return "local:\(path)"
+        if song.localFilePath != nil {
+            // 本地歌曲的歌词按「歌名|歌手|时长」存，同一个文件换路径、重下都还认得，
+            // 手动搜索换的歌词切歌来回也不会掉
+            return LocalSongMetaStore.lyricKey(for: song)
         }
         if song.source == .kugou {
             return "kugou:\(song.kugouHash ?? song.identityKey)"
@@ -6445,6 +6456,12 @@ struct PlayerView: View {
         lyrics = parsed
         if let song {
             let key = lyricCacheKey(for: song)
+            // 换了歌词就把这首歌的旧缓存清掉（含以前按文件路径存的那份），
+            // 不然每换一次就多一条，越攒越多
+            LyricsCache.shared.remove(for: key)
+            if let path = song.localFilePath, !path.isEmpty {
+                LyricsCache.shared.remove(for: "local:\(path)")
+            }
             LyricsCache.shared.save(
                 lyric: hit.lrc,
                 translation: nil,

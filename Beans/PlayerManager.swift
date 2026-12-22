@@ -849,6 +849,24 @@ final class PlayerManager: NSObject, ObservableObject {
         seek(to: progress + delta)
     }
 
+    /// 从某一句歌词开始播：先跳过去，没在播就直接播起来。
+    /// 之前只 seek 不 play，暂停状态下点那句话的播放键看着像"没反应"。
+    func seekAndPlay(to seconds: Double) {
+        seekPrecisely(to: seconds)
+        guard ensurePlaybackAllowed() else { return }
+        guard let player else {
+            guard currentSong != nil else { return }
+            loadCurrent(resumeAt: seconds)
+            return
+        }
+        clearAudioRecoveryIntent()
+        player.playImmediately(atRate: Float(rate))
+        isPlaying = true
+        startListeningSegment()
+        startAudioSessionWatchdogIfNeeded()
+        updateNowPlaying()
+    }
+
     func togglePlayMode() {
         switch playMode {
         case .sequential: playMode = .repeatAll
