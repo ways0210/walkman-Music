@@ -388,6 +388,11 @@ struct BeansGlass<S: Shape>: View {
                 if #available(iOS 26, *) {
                     GlassEffectContainer {
                         ZStack {
+                            // 纯清玻璃有个毛病：背后采样不到东西时（纯色背景、
+                            // 滚动中被裁掉的那几帧）会直接露出黑块或白块。
+                            // 先垫一层极淡的底色，再上玻璃，就再也不花了。
+                            shape
+                                .fill(Color.beansGlassFill.opacity(colorScheme == .dark ? 0.30 : 0.22))
                             shape
                                 .fill(.clear)
                                 .glassEffect(.clear, in: shape)

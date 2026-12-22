@@ -9,6 +9,7 @@ struct ThemeSettingsSheet: View {
     @AppStorage("beans.themeMode") private var themeModeRaw = BeansThemeMode.system.rawValue
     @AppStorage("beans.language") private var languageRaw = AppLanguage.chinese.rawValue
     @AppStorage("beans.disableLiquidGlass") private var disableLiquidGlass = false
+    @AppStorage("beans.highRefreshRate") private var highRefreshRate = true
     @AppStorage(BeansImmersiveDetailHeader.enabledKey) private var immersiveDetail = true
 
     @State private var showWallpaperPicker = false
@@ -78,6 +79,13 @@ struct ThemeSettingsSheet: View {
 
             Toggle("沉浸详情界面", isOn: $immersiveDetail)
                 .tint(Color.beansAmber)
+
+            // 高刷新率不写死在代码里：换到没有高刷的机器、或者觉得耗电，关了就是 60 帧
+            Toggle("高刷新率（120Hz）", isOn: $highRefreshRate)
+                .tint(Color.beansAmber)
+                .onChange(of: highRefreshRate) { _, _ in
+                    HighRefreshKeeper.shared.applyFrameRatePreference()
+                }
 
             if #available(iOS 26, *) {
                 Toggle("关闭液态模式", isOn: $disableLiquidGlass)

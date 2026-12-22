@@ -9,6 +9,8 @@ final class HighRefreshKeeper {
     private var displayLink: CADisplayLink?
     private var wasRunningBeforeTemporaryPause = false
     private var isStarting = false
+    /// 当前 display link 实际请求的帧率，用来判断开关变化后要不要重建
+    private var activeFrameRate: Float = 0
     private init() {}
 
     /// 始终按设备支持的最高刷新率创建一个共享 display link。
@@ -43,11 +45,33 @@ final class HighRefreshKeeper {
         link.preferredFrameRateRange = preferredFrameRateRange
         link.add(to: .main, forMode: .common)
         displayLink = link
+        activeFrameRate = preferredFrameRate
     }
 
-    /// 只做“别掉到 30 帧”的兜底，封顶 60 帧：之前锁 120 帧会让整机一直满帧跑，明显发热。
+    /// 高刷新率开关：默认开。不写死在代码里，换到没有高刷的机器、
+    /// 或者觉得耗电发热，在「主题与壁纸」里关掉就回 60 帧。
+    static let highRefreshKey = "beans.highRefreshRate"
+
+    private var preferredFrameRate: Float {
+        let enabled = (UserDefaults.standard.object(forKey: Self.highRefreshKey) as? Bool) ?? true
+        return enabled ? 120 : 60
+    }
+
+    /// 开关变了就把 display link 重建一次，新的帧率立刻生效。
+    /// 只有帧率真的变了才重建：这个方法挂在 updateUIView 上，每次布局都会调。
+    func applyFrameRatePreference() {
+        let fps = preferredFrameRate
+        guard fps != activeFrameRate else {
+            start()
+            return
+        }
+        stop()
+        start()
+    }
+
     private var preferredFrameRateRange: CAFrameRateRange {
-        CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
+        let fps = preferredFrameRate
+        return CAFrameRateRange(minimum: fps, maximum: fps, preferred: fps)
     }
 
     private func stop() {
@@ -71,6 +95,7 @@ struct HighRefreshConfigurator: UIViewRepresentable {
         if settingsPerformanceMode || PlaybackRenderGate.shared.isSuppressed {
             HighRefreshKeeper.shared.suspendTemporarily()
         } else {
+            HighRefreshKeeper.shared.applyFrameRatePreference()
             HighRefreshKeeper.shared.attach(to: uiView)
         }
     }
