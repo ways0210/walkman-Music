@@ -396,11 +396,9 @@ struct BeansGlass<S: Shape>: View {
                             shape
                                 .fill(.clear)
                                 .glassEffect(.clear, in: shape)
-                            if let liquidGlassColor = theme.liquidGlassColor {
-                                shape
-                                    .fill(liquidGlassColor.opacity(liquidTintOpacity))
-                                    .allowsHitTesting(false)
-                            }
+                            shape
+                                .fill(theme.liquidGlassTint.opacity(liquidTintOpacity))
+                                .allowsHitTesting(false)
                         }
                     }
                 } else {
@@ -475,6 +473,7 @@ struct GlassCard<Content: View>: View {
     var cornerRadius: CGFloat = 24
     @AppStorage("beans.disableLiquidGlass") private var disableLiquidGlass = false
     @ObservedObject private var theme = ThemeStore.shared
+    @Environment(\.colorScheme) private var colorScheme
     @ViewBuilder var content: () -> Content
 
     private var uiStyle: BeansUIStyle {
@@ -501,9 +500,14 @@ struct GlassCard<Content: View>: View {
         if isLiquid {
             if #available(iOS 26, *) {
                 GlassEffectContainer {
-                    content()
-                        .padding(resolvedPadding)
-                        .glassEffect(.clear, in: .rect(cornerRadius: resolvedCornerRadius))
+                    ZStack {
+                        // 清玻璃背后采样不到内容时会露黑/白块，先垫一层淡底
+                        RoundedRectangle(cornerRadius: resolvedCornerRadius, style: .continuous)
+                            .fill(Color.beansGlassFill.opacity(colorScheme == .dark ? 0.30 : 0.22))
+                        content()
+                            .padding(resolvedPadding)
+                    }
+                    .glassEffect(.clear, in: .rect(cornerRadius: resolvedCornerRadius))
                 }
                 .beansCardShadow(radius: 9, y: 3)
             } else {
@@ -948,12 +952,14 @@ extension View {
     }
 
     /// 在歌单、排行榜等详情页底部保留可用的迷你播放器。
-    func beansDetailMiniPlayer() -> some View {
-        modifier(BeansDetailMiniPlayerModifier())
+    /// hidden 用来在批量选择等场景临时收起来。
+    func beansDetailMiniPlayer(hidden: Bool = false) -> some View {
+        modifier(BeansDetailMiniPlayerModifier(hidden: hidden))
     }
 }
 
 private struct BeansDetailMiniPlayerModifier: ViewModifier {
+    var hidden: Bool = false
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var theme: ThemeStore
     @ObservedObject private var favorites = FavoritesStore.shared
@@ -966,7 +972,7 @@ private struct BeansDetailMiniPlayerModifier: ViewModifier {
         let player = PlayerManager.shared
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if nowPlaying.key != nil, let player {
+                if !hidden, nowPlaying.key != nil, let player {
                     MiniPlayerView(
                         showPlayer: $showPlayer,
                         presentation: .dock

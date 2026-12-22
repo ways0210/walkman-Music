@@ -5344,9 +5344,15 @@ private struct SettingsCompactGlassSurface: View {
             if #available(iOS 26, *), usesNativeLiquidSurface,
                proxy.size.height < UIScreen.main.bounds.height * 0.82 {
                 GlassEffectContainer {
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .fill(.clear)
-                        .glassEffect(.clear, in: .rect(cornerRadius: 28))
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(Color.beansGlassFill.opacity(0.26))
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(.clear)
+                            .glassEffect(.clear, in: .rect(cornerRadius: 28))
+                        RoundedRectangle(cornerRadius: 28, style: .continuous)
+                            .fill(theme.liquidGlassTint.opacity(0.12))
+                    }
                 }
                 .ignoresSafeArea()
             }

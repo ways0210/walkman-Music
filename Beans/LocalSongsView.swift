@@ -191,6 +191,8 @@ struct LocalSongsView: View {
                 }
             }
             .beansSwipeBack()
+            // 底下留一个小播放条，跟歌单、歌手主页那些页面对齐，一抬手就能播/暂停
+            .beansDetailMiniPlayer(hidden: isSelecting)
             .sheet(isPresented: $showDocPicker) {
                 LocalSongDocumentPicker { urls in
                     Task { await importExternal(urls) }

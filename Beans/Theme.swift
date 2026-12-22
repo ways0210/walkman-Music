@@ -593,6 +593,14 @@ final class ThemeStore: ObservableObject {
         return Color(hex: liquidGlassColorHex)
     }
 
+    /// 液态玻璃统一着色：用户自己选过色就用他的，
+    /// 没选过就跟着当前的强调色走——以前默认无色，
+    /// 玻璃在白底上泛白、在黑底上泛黑，看着就是一块一块的。
+    var liquidGlassTint: Color {
+        if let liquidGlassColor { return liquidGlassColor }
+        return accent.gradientColors.first ?? Color.beansAmber
+    }
+
     /// 自定义背景色（兼容旧调用：写入当前系统外观）
     func setBackground(_ hex: String) {
         setBackground(hex, for: Self.currentColorScheme)
