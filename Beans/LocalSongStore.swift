@@ -255,6 +255,7 @@ final class LocalSongStore: ObservableObject {
         }
 
         // 从「已下载」导入的，把这首歌原来的平台身份一起记下来
+        let origin = DownloadedLibraryIndex.shared.entry(forFileName: originalName)
         let item = LocalSongItem(
             title: title,
             artist: artist,
@@ -393,6 +394,7 @@ final class LocalSongStore: ObservableObject {
             let data = try Data(contentsOf: source)
             try data.write(to: target, options: .atomic)
         }
+        let origin = DownloadedLibraryIndex.shared.entry(forFileName: source.lastPathComponent)
         items.append(
             LocalSongItem(
                 title: title,
