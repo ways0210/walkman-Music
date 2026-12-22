@@ -234,17 +234,17 @@ struct ProfileView: View {
     /// 登录状态的合并提示（展示各平台真实昵称）
     private var accountStatusLine: String {
         var parts: [String] = []
-        if platformPrefs.isEnabled(SearchProvider.netease), auth.isLoggedIn {
+        if auth.isLoggedIn {
             if let nick = auth.user?.nickname, !nick.isEmpty {
                 parts.append("网易云音乐 \(nick)")
             } else {
                 parts.append("网易云音乐 UID \(auth.user?.uid ?? 0)")
             }
         }
-        if platformPrefs.isEnabled(SearchProvider.qq), qqAuth.isLoggedIn {
+        if qqAuth.isLoggedIn {
                 parts.append(qqAuth.nickname.isEmpty ? (isEnglish ? "QQ Music Logged In" : "QQ 已登录") : qqAuth.nickname)
         }
-        if platformPrefs.isEnabled(SearchProvider.kugou), kugouAuth.isLoggedIn {
+        if kugouAuth.isLoggedIn {
                 parts.append(kugouAuth.nickname.isEmpty ? (isEnglish ? "Kugou Music Logged In" : "酷狗已登录") : kugouAuth.nickname)
         }
         if parts.isEmpty {
@@ -254,9 +254,7 @@ struct ProfileView: View {
     }
 
     private var hasVisibleAccountLogin: Bool {
-        (platformPrefs.isEnabled(SearchProvider.netease) && auth.isLoggedIn)
-            || (platformPrefs.isEnabled(SearchProvider.qq) && qqAuth.isLoggedIn)
-            || (platformPrefs.isEnabled(SearchProvider.kugou) && kugouAuth.isLoggedIn)
+        auth.isLoggedIn || qqAuth.isLoggedIn || kugouAuth.isLoggedIn
     }
 
     private var resolvedThemeToggleTarget: BeansThemeMode {
@@ -1121,9 +1119,7 @@ struct ProfileView: View {
             }
             .buttonStyle(.plain)
 
-            if (platformPrefs.isEnabled(SearchProvider.netease) && auth.isLoggedIn)
-                || (platformPrefs.isEnabled(SearchProvider.qq) && qqAuth.isLoggedIn)
-                || (platformPrefs.isEnabled(SearchProvider.kugou) && kugouAuth.isLoggedIn) {
+            if auth.isLoggedIn || qqAuth.isLoggedIn || kugouAuth.isLoggedIn {
                 platformStatusRow
             }
         }
@@ -1137,13 +1133,13 @@ struct ProfileView: View {
     /// 每个登录平台单独展示登录成功状态（网易云 / QQ 音乐）
     private var platformStatusRow: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if platformPrefs.isEnabled(SearchProvider.netease), auth.isLoggedIn {
+            if auth.isLoggedIn {
                 platformChip(imageName: "BrandNetease", name: "网易云音乐", status: auth.user?.nickname ?? "已登录", badge: auth.user?.vipBadge)
             }
-            if platformPrefs.isEnabled(SearchProvider.qq), qqAuth.isLoggedIn {
+            if qqAuth.isLoggedIn {
                 platformChip(imageName: "BrandQQ", name: "QQ 音乐", status: qqAuth.nickname.isEmpty ? "已登录" : qqAuth.nickname, badge: qqAuth.vipBadge)
             }
-            if platformPrefs.isEnabled(SearchProvider.kugou), kugouAuth.isLoggedIn {
+            if kugouAuth.isLoggedIn {
                 platformChip(imageName: "BrandKugou", name: "酷狗音乐", status: kugouAuth.nickname.isEmpty ? "已登录" : kugouAuth.nickname, badge: kugouAuth.vipBadge)
             }
         }
@@ -1877,9 +1873,12 @@ struct AccountHubSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         SectionHeader(title: "账号")
-                        if platformPrefs.isEnabled(SearchProvider.netease) { neteaseCard }
-                        if platformPrefs.isEnabled(SearchProvider.qq) { qqCard }
-                        if platformPrefs.isEnabled(SearchProvider.kugou) { kugouCard }
+                        // 这里是「管理账号」的地方：三个平台的卡片一律常驻。
+                        // 以前跟着「平台显示」的开关走，用户一关网易云，登录卡也跟着消失，
+                        // 看着就像账号被删了。
+                        neteaseCard
+                        qqCard
+                        kugouCard
                     }
                     .padding(16)
                 }
