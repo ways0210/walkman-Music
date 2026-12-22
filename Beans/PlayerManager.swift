@@ -2576,25 +2576,14 @@ final class PlayerManager: NSObject, ObservableObject {
             if roundIndex > 0 {
                 PlaybackDiag.shared.log("第三方：\(quality.rawValue) 全平台这一档都没结果，统一降到 \(currentQuality.rawValue) 再全员找一遍")
             }
-            if let hit = await raceThirdPartyPlatforms(
+            if let hit = await raceHedgedPlatforms(
                 song: song,
                 quality: currentQuality,
                 strict: strict,
                 excludedHosts: excludedHosts,
-                platforms: primaryPlatforms,
-                budget: budget,
-                timeoutOverride: 6
-            ) {
-                return hit
-            }
-            if let hit = await raceThirdPartyPlatforms(
-                song: song,
-                quality: currentQuality,
-                strict: strict,
-                excludedHosts: excludedHosts,
-                platforms: fallbackPlatforms,
-                budget: budget,
-                timeoutOverride: 5
+                primary: primaryPlatforms,
+                fallback: fallbackPlatforms,
+                budget: budget
             ) {
                 return hit
             }
@@ -2625,6 +2614,55 @@ final class PlayerManager: NSObject, ObservableObject {
         case .flac: return .kb320
         case .kb320: return .kb128
         case .kb128: return nil
+        }
+    }
+
+    /// 先让有 ID 的平台立刻出手；如果 1.2 秒还没结果，就把"按名字搜"的其它平台
+    /// 一起放出去对冲，谁先给地址用谁。这样既不会一上来就白发一堆请求，
+    /// 又不用干等第一轮跑完。
+    private func raceHedgedPlatforms(
+        song: Song,
+        quality: ThirdPartyAudioQuality,
+        strict: Bool,
+        excludedHosts: Set<String>,
+        primary: [SongSource],
+        fallback: [SongSource],
+        budget: Date
+    ) async -> UnblockService.Resolved? {
+        await withTaskGroup(of: UnblockService.Resolved?.self) { group in
+            group.addTask {
+                await self.raceThirdPartyPlatforms(
+                    song: song,
+                    quality: quality,
+                    strict: strict,
+                    excludedHosts: excludedHosts,
+                    platforms: primary,
+                    budget: budget,
+                    timeoutOverride: 6
+                )
+            }
+            if !fallback.isEmpty {
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    if Task.isCancelled { return nil }
+                    return await self.raceThirdPartyPlatforms(
+                        song: song,
+                        quality: quality,
+                        strict: strict,
+                        excludedHosts: excludedHosts,
+                        platforms: fallback,
+                        budget: budget,
+                        timeoutOverride: 5
+                    )
+                }
+            }
+            for await result in group {
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
+            }
+            return nil
         }
     }
 

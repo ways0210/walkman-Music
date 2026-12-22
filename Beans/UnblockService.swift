@@ -429,10 +429,11 @@ enum UnblockService {
         var seen = Set<String>()
         let uniqueSources = sources.filter { seen.insert(requestFingerprint(for: $0)).inserted }
 
-        // 谁快先试谁：按历史耗时排序后，只同时跑 2 个。
-        // 之前 5 个脚本一起上会把 JS 运行时挤满，每个都更慢，反而拖时间。
+        // 谁快先试谁：按历史耗时排序。并发窗口放到 4 个，
+        // 因为现在每个脚本基本都是"同时等一批接口超时"，
+        // 一次只跑 2 个会让 5 个源串成十几秒；一起上反而更快收工。
         let ordered = uniqueSources.sorted { sourceRank(of: $0) < sourceRank(of: $1) }
-        let windowSize = min(2, ordered.count)
+        let windowSize = min(4, ordered.count)
         return await withTaskGroup(of: (String, Resolved?).self) { group in
             var nextIndex = 0
             while nextIndex < windowSize {
