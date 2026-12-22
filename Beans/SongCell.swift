@@ -30,10 +30,13 @@ struct SongCell: View {
     @State private var showSongInfo = false
     @State private var showDownloadPicker = false
     @ObservedObject private var library = DownloadedLibraryIndex.shared
+    /// 只看「当前是哪首、在不在播」的轻量广播；
+    /// 直接观察 PlayerManager 会被每 0.18 秒的播放进度拖着重算，长列表就掉帧
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @State private var appeared = false
 
     private var isCurrent: Bool {
-        player.currentSong?.identityKey == song.identityKey
+        nowPlaying.key == song.identityKey
     }
 
     private var isNativeClean: Bool {
@@ -95,7 +98,7 @@ struct SongCell: View {
                 .frame(width: 46, height: 32)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("正在下载 \(download.title)")
-            } else if isCurrent && player.isPlaying {
+            } else if isCurrent && nowPlaying.isPlaying {
                 NowPlayingIndicator()
             } else {
                 Text(song.formattedDuration)

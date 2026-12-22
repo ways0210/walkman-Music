@@ -27,6 +27,8 @@ struct LocalSongsView: View {
     @State private var renameText = ""
     @State private var infoTarget: LocalSongItem?
     @ObservedObject private var metaStore = LocalSongMetaStore.shared
+    /// 只看「当前哪首 / 在不在播」，不跟着播放进度重绘整个列表
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     /// 这个页面里自己的搜索：只在这个本地列表里筛，跟首页的全局搜索完全分开
     @State private var showLocalSearch = false
     @State private var localSearchText = ""
@@ -45,6 +47,12 @@ struct LocalSongsView: View {
         }
     }
 
+    /// 正在播的那首本地歌（列表里能对上才有值，对不上就不显示定位按钮）
+    private var currentLocalItemID: UUID? {
+        guard let key = nowPlaying.key else { return nil }
+        return displaySongs.first { store.identityKey(for: $0) == key }?.id
+    }
+
     private var sizeText: String {
         ByteCountFormatter.string(fromByteCount: store.totalSize, countStyle: .file)
     }
@@ -55,6 +63,7 @@ struct LocalSongsView: View {
 
     var body: some View {
         NavigationStack {
+            ScrollViewReader { proxy in
             List {
                 if showLocalSearch {
                     Section {
@@ -92,6 +101,17 @@ struct LocalSongsView: View {
             }
             .listStyle(.insetGrouped)
             .beansScrollContentBackgroundHidden()
+            .overlay(alignment: .bottomTrailing) {
+                SongLocatorButton(shows: currentLocalItemID != nil) {
+                    guard let id = currentLocalItemID else { return }
+                    withAnimation(.easeInOut(duration: 0.28)) {
+                        proxy.scrollTo(id, anchor: .center)
+                    }
+                }
+                .padding(.trailing, 20)
+                .padding(.bottom, 24)
+            }
+            }
             .navigationTitle("本地歌曲")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -291,6 +311,7 @@ struct LocalSongsView: View {
         Section {
             ForEach(Array(displaySongs.enumerated()), id: \.element.id) { index, item in
                 row(item, index: index)
+                    .id(item.id)
             }
         } header: {
             Text(showLocalSearch && !localSearchText.isEmpty ? "找到 \(displaySongs.count) 首" : summaryText)
@@ -301,7 +322,7 @@ struct LocalSongsView: View {
 
     @ViewBuilder
     private func row(_ item: LocalSongItem, index: Int) -> some View {
-        let isPlaying = player.currentSong?.localFilePath == store.fileURL(for: item).path
+        let isPlaying = nowPlaying.key == store.identityKey(for: item)
         HStack(spacing: 12) {
             if isSelecting {
                 Image(systemName: selected.contains(item.id) ? "checkmark.circle.fill" : "circle")
@@ -393,13 +414,13 @@ struct LocalSongsView: View {
         if let url = avatar ?? cover {
             CoverImage(url: url, size: 42, cornerRadius: 9)
                 .overlay {
-                    if isPlaying && player.isPlaying {
+                    if isPlaying && nowPlaying.isPlaying {
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
                             .strokeBorder(Color.beansAmber, lineWidth: 1.4)
                     }
                 }
         } else {
-            Image(systemName: isPlaying && player.isPlaying ? "waveform" : "music.note")
+            Image(systemName: isPlaying && nowPlaying.isPlaying ? "waveform" : "music.note")
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(isPlaying ? Color.beansAmber : Color.secondary)
                 .frame(width: 42, height: 42)

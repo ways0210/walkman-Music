@@ -475,6 +475,11 @@ final class LocalSongStore: ObservableObject {
         )
     }
 
+    /// 这首歌在播放器里的唯一标识（和 song(for:) 生成的一致，但不用整个构造 Song）
+    func identityKey(for item: LocalSongItem) -> String {
+        "webdav-unknown|\(Self.stableID(for: item.id))"
+    }
+
     /// UUID 字符串前 8 位转成稳定整数，重启 App 也不变。
     private static func stableID(for uuid: UUID) -> Int {
         let hex = uuid.uuidString.replacingOccurrences(of: "-", with: "")

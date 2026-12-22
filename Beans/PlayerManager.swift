@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import MediaPlayer
 import SwiftUI
 import UIKit
@@ -514,6 +515,8 @@ final class PlayerManager: NSObject, ObservableObject {
         case unknown
     }
 
+    private var nowPlayingFlagCancellables = Set<AnyCancellable>()
+
     private struct PersistedPlaybackState: Codable {
         let queue: [Song]
         let currentIndex: Int
@@ -577,6 +580,7 @@ final class PlayerManager: NSObject, ObservableObject {
         listeningDuration = Self.storedListeningDuration
         lastListeningPublishUptime = ProcessInfo.processInfo.systemUptime
         restorePersistedPlaybackState()
+        bindNowPlayingFlag()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(handlePlaybackCacheImported(_:)),
@@ -3272,6 +3276,23 @@ final class PlayerManager: NSObject, ObservableObject {
         guard let index = queue.firstIndex(where: { $0.identityKey == song.identityKey }) else { return }
         queue[index] = queue[index].replacingLocalPath(path)
         savePersistedPlaybackState()
+    }
+
+    /// 把「当前歌 / 在播状态」同步到轻量广播，列表页只看它，不再跟着播放进度重绘
+    private func bindNowPlayingFlag() {
+        Publishers.CombineLatest($currentIndex, $queue)
+            .map { index, queue in
+                queue.indices.contains(index) ? queue[index].identityKey : nil
+            }
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { NowPlayingFlag.shared.key = $0 }
+            .store(in: &nowPlayingFlagCancellables)
+        $isPlaying
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { NowPlayingFlag.shared.isPlaying = $0 }
+            .store(in: &nowPlayingFlagCancellables)
     }
 
     private func restorePersistedPlaybackState() {

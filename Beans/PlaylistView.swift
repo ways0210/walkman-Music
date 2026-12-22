@@ -21,8 +21,14 @@ struct PlaylistView: View {
     @State private var searchText = ""
     @State private var sortMode: PlaylistSortMode = .original
     @State private var showBatchDownload = false
+    /// 只认「当前是哪首、在不在播」，不跟着播放进度重绘整张表
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @State private var showPlaylistDescription = false
-    @State private var currentSongOnScreen = true
+    /// 当前这首歌在不在这个列表里（在就给个定位按钮，点一下滚过去）
+    private var locatorAvailable: Bool {
+        guard let key = nowPlaying.key else { return false }
+        return displayedTracks.contains { $0.identityKey == key }
+    }
     @AppStorage(BeansImmersiveDetailHeader.enabledKey) private var immersiveDetail = true
     @AppStorage("beans.homeHeaderHideSort") private var hideSortButton = false
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
@@ -112,15 +118,6 @@ struct PlaylistView: View {
                                     }
                                     .padding(.horizontal, 22)
                                     .id(song.identityKey)
-                                    .background(
-                                        Group {
-                                            if player.currentSong?.identityKey == song.identityKey {
-                                                Color.clear
-                                                    .onAppear { currentSongOnScreen = true }
-                                                    .onDisappear { currentSongOnScreen = false }
-                                            }
-                                        }
-                                    )
                                 }
                             }
                             .padding(.top, 12)
@@ -129,9 +126,9 @@ struct PlaylistView: View {
                         .beansScrollIndicatorsHidden()
                         .overlay(alignment: .bottomTrailing) {
                             SongLocatorButton(
-                                shows: player.currentSong != nil && !currentSongOnScreen
+                                shows: locatorAvailable
                             ) {
-                                guard let key = player.currentSong?.identityKey,
+                                guard let key = nowPlaying.key,
                                       displayedTracks.contains(where: { $0.identityKey == key }) else { return }
                                 withAnimation(.easeInOut(duration: 0.28)) {
                                     proxy.scrollTo(key, anchor: .center)

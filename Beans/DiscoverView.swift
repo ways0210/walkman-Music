@@ -12,6 +12,8 @@ private enum DiscoverRoute: Hashable {
 }
 
 struct DiscoverView: View {
+    /// 只认「当前是哪首、在不在播」的轻量广播，列表不跟着播放进度重绘
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var player: PlayerManager
@@ -741,9 +743,9 @@ struct DiscoverView: View {
     /// 每日推荐封面右下角播放状态：当前播放中显示动态指示器，暂停显示暂停，其余显示播放
     @ViewBuilder
     private func dailyPlayStateBadge(for song: Song) -> some View {
-        let isCurrent = player.currentSong?.identityKey == song.identityKey
+        let isCurrent = nowPlaying.key == song.identityKey
         ZStack {
-            if isCurrent && player.isPlaying {
+            if isCurrent && nowPlaying.isPlaying {
                 NowPlayingIndicator()
                     .frame(width: 24, height: 24)
                     .background(.black.opacity(0.45), in: Circle())
@@ -2075,6 +2077,8 @@ struct DiscoverView: View {
 // MARK: - QQ 峰尖榜详情
 
 struct QQTopListDetailView: View {
+    /// 只认「当前是哪首、在不在播」的轻量广播，列表不跟着播放进度重绘
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var theme: ThemeStore
@@ -2131,7 +2135,7 @@ struct QQTopListDetailView: View {
                                     .id(song.identityKey)
                                     .background(
                                         Group {
-                                            if player.currentSong?.identityKey == song.identityKey {
+                                            if nowPlaying.key == song.identityKey {
                                                 Color.clear
                                                     .onAppear { currentSongOnScreen = true }
                                                     .onDisappear { currentSongOnScreen = false }
@@ -2146,9 +2150,9 @@ struct QQTopListDetailView: View {
                         .beansScrollIndicatorsHidden()
                         .overlay(alignment: .bottomTrailing) {
                             SongLocatorButton(
-                                shows: player.currentSong != nil && !currentSongOnScreen
+                                shows: nowPlaying.key != nil && !currentSongOnScreen
                             ) {
-                                guard let key = player.currentSong?.identityKey,
+                                guard let key = nowPlaying.key,
                                       filteredTracks.contains(where: { $0.identityKey == key }) else { return }
                                 withAnimation(.easeInOut(duration: 0.28)) {
                                     proxy.scrollTo(key, anchor: .center)
@@ -2693,6 +2697,8 @@ private func beansCleanChartDescription(_ value: String) -> String {
 // MARK: - 排行榜详情
 
 struct TopListDetailView: View {
+    /// 只认「当前是哪首、在不在播」的轻量广播，列表不跟着播放进度重绘
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var auth: AuthStore
@@ -2746,7 +2752,7 @@ struct TopListDetailView: View {
                                     .id(song.identityKey)
                                     .background(
                                         Group {
-                                            if player.currentSong?.identityKey == song.identityKey {
+                                            if nowPlaying.key == song.identityKey {
                                                 Color.clear
                                                     .onAppear { currentSongOnScreen = true }
                                                     .onDisappear { currentSongOnScreen = false }
@@ -2761,9 +2767,9 @@ struct TopListDetailView: View {
                     .beansScrollIndicatorsHidden()
                     .overlay(alignment: .bottomTrailing) {
                         SongLocatorButton(
-                            shows: player.currentSong != nil && !currentSongOnScreen
+                            shows: nowPlaying.key != nil && !currentSongOnScreen
                         ) {
-                            guard let key = player.currentSong?.identityKey,
+                            guard let key = nowPlaying.key,
                                   filteredTracks.contains(where: { $0.identityKey == key }) else { return }
                             withAnimation(.easeInOut(duration: 0.28)) {
                                 proxy.scrollTo(key, anchor: .center)
@@ -2863,6 +2869,8 @@ struct TopListDetailView: View {
 // MARK: - 酷狗排行榜详情
 
 struct KugouTopListDetailView: View {
+    /// 只认「当前是哪首、在不在播」的轻量广播，列表不跟着播放进度重绘
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
     @Environment(\.dismiss) private var dismiss
@@ -2917,7 +2925,7 @@ struct KugouTopListDetailView: View {
                                     .id(song.identityKey)
                                     .background(
                                         Group {
-                                            if player.currentSong?.identityKey == song.identityKey {
+                                            if nowPlaying.key == song.identityKey {
                                                 Color.clear
                                                     .onAppear { currentSongOnScreen = true }
                                                     .onDisappear { currentSongOnScreen = false }
@@ -2932,9 +2940,9 @@ struct KugouTopListDetailView: View {
                     .beansScrollIndicatorsHidden()
                     .overlay(alignment: .bottomTrailing) {
                         SongLocatorButton(
-                            shows: player.currentSong != nil && !currentSongOnScreen
+                            shows: nowPlaying.key != nil && !currentSongOnScreen
                         ) {
-                            guard let key = player.currentSong?.identityKey,
+                            guard let key = nowPlaying.key,
                                   filteredTracks.contains(where: { $0.identityKey == key }) else { return }
                             withAnimation(.easeInOut(duration: 0.28)) {
                                 proxy.scrollTo(key, anchor: .center)

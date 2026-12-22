@@ -1,6 +1,9 @@
 import SwiftUI
 
 struct HistoryView: View {
+    /// 只认「当前哪首 / 在不在播」，列表不跟着播放进度重绘
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
+
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
     @State private var currentSongOnScreen = true
@@ -21,7 +24,7 @@ struct HistoryView: View {
                                     .id(song.identityKey)
                                     .background(
                                         Group {
-                                            if player.currentSong?.identityKey == song.identityKey {
+                                            if nowPlaying.key == song.identityKey {
                                                 Color.clear
                                                     .onAppear { currentSongOnScreen = true }
                                                     .onDisappear { currentSongOnScreen = false }
@@ -37,9 +40,9 @@ struct HistoryView: View {
                         .listStyle(.plain)
                         .overlay(alignment: .bottomTrailing) {
                             SongLocatorButton(
-                                shows: player.currentSong != nil && !currentSongOnScreen
+                                shows: nowPlaying.key != nil && !currentSongOnScreen
                             ) {
-                                guard let key = player.currentSong?.identityKey,
+                                guard let key = nowPlaying.key,
                                       player.history.contains(where: { $0.identityKey == key }) else { return }
                                 withAnimation(.easeInOut(duration: 0.28)) {
                                     proxy.scrollTo(key, anchor: .center)

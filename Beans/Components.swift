@@ -867,12 +867,15 @@ private struct BeansDetailMiniPlayerModifier: ViewModifier {
     @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
     @ObservedObject private var favorites = FavoritesStore.shared
+    /// 这里如果直接看 player.currentSong，整页会跟着每 0.18 秒的播放进度一起重算，
+    /// 列表长一点就明显掉帧。换成只在换歌时变动的轻量广播。
+    @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @State private var showPlayer = false
 
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if player.currentSong != nil {
+                if nowPlaying.key != nil {
                     MiniPlayerView(
                         showPlayer: $showPlayer,
                         presentation: .dock

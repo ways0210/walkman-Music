@@ -18,13 +18,16 @@ struct BeansImmersiveDetailHeader: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            GeometryReader { proxy in
-                let pull = max(0, proxy.frame(in: .global).minY - 100)
-                CoverImage(url: coverURL, size: min(proxy.size.width, 240), cornerRadius: portrait ? 120 : 22)
-                    .scaleEffect(reduceMotion ? 1 : 1 + min(pull / 700, 0.16))
-                    .frame(maxWidth: .infinity)
-                    .shadow(color: palette.opacity(0.32), radius: 24, y: 12)
-            }.frame(height: 240)
+            // 原来用 GeometryReader 读全局位置做拉伸，滚动时每帧都要重排版这批视图，
+            // 列表一长就掉帧。改成渲染阶段的 visualEffect，位置换算不进 SwiftUI 布局。
+            CoverImage(url: coverURL, size: 240, cornerRadius: portrait ? 120 : 22)
+                .frame(maxWidth: .infinity)
+                .shadow(color: palette.opacity(0.32), radius: 24, y: 12)
+                .visualEffect { content, proxy in
+                    let pull = max(0, proxy.frame(in: .global).minY - 100)
+                    return content.scaleEffect(reduceMotion ? 1 : 1 + min(pull / 700, 0.16))
+                }
+                .frame(height: 240)
             Text(title).font(BeansFont.appFont(28, .bold)).multilineTextAlignment(.center)
                 .accessibilityIdentifier("beans.immersive.title")
             if !subtitle.isEmpty {

@@ -62,6 +62,8 @@ final class ArtistPortraitStore {
     /// 手动搜索并选定的写真：key 同 map，值是固定那张，轮换时优先用它
     private var pins: [String: String]
     private var inFlight: [String: Task<[URL], Never>] = [:]
+    /// 写真池的内存缓存（键里带相册 revision，删/加图会自动失效）
+    private var poolMemo: [String: [URL]] = [:]
 
     private init() {
         if let stored = UserDefaults.standard.dictionary(forKey: mapKey) as? [String: [String]] {
@@ -95,11 +97,13 @@ final class ArtistPortraitStore {
     /// 点「应用」：把本地照片和选中的网络图合成一组，之后这个歌手所有歌都用这一组
     func setMixed(urls: [URL], name: String) {
         guard !urls.isEmpty else { return }
+        poolMemo.removeAll()
         mixMap[Self.mixKeyName(name)] = urls.map(\.absoluteString)
         UserDefaults.standard.set(mixMap, forKey: mixKey)
     }
 
     func clearMixed(name: String) {
+        poolMemo.removeAll()
         mixMap.removeValue(forKey: Self.mixKeyName(name))
         UserDefaults.standard.set(mixMap, forKey: mixKey)
     }
@@ -337,6 +341,16 @@ final class ArtistPortraitStore {
 
     /// 只在本地缓存里找（不发请求），拿到的是这个歌手已经解析过的全部写真。
     func cachedURLs(name: String, source: SongSource) -> [URL] {
+        // 列表里每一行都会问一次这天池，不缓存的话滚动时全是磁盘 stat，必然卡
+        let memoKey = "\(source.rawValue)|\(name.lowercased())|\(ArtistPhotoLibrary.shared.revision)"
+        if let hit = poolMemo[memoKey] { return hit }
+        let pool = buildCachedURLs(name: name, source: source)
+        if poolMemo.count > 240 { poolMemo.removeAll() }
+        poolMemo[memoKey] = pool
+        return pool
+    }
+
+    private func buildCachedURLs(name: String, source: SongSource) -> [URL] {
         // 本地上传的、手动「应用」过的、联网搜到的，全部合成一个池一起轮换。
         // 之前是"谁优先级高就用谁"，本地和网络混在一起时就只会固定其中一张。
         var pool: [URL] = []
