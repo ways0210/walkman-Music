@@ -139,6 +139,15 @@ struct ReferencePlaybackView: View {
             ZStack {
                 playerBackground
 
+                // 上半屏空白区域双击 → 弹 / 收底部小窗。
+                // 只垫在最底层，按钮和歌词都在它上面，单击完全不受影响。
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity)
+                    .frame(height: geometry.size.height * 0.52)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .onTapGesture(count: 2) { toggleLyricQuickDock() }
+
                 VStack(spacing: 0) {
                     Color.clear.frame(height: ReferencePlaybackPresentationMetrics.headerTopSpacing)
 
@@ -785,28 +794,28 @@ struct ReferencePlaybackView: View {
         .scaleEffect(visualFocus ? 1.06 : 0.84, anchor: .leading)
         .blur(radius: visualFocus ? 0 : 0.7)
         .onTapGesture {
-            scheduleLyricDockTap()
+            lyricTapTask?.cancel()
+            lyricTapTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 220_000_000)
+                guard !Task.isCancelled else { return }
+                playLyric(line, proxy: proxy)
+            }
         }
         .simultaneousGesture(
             TapGesture(count: 2)
                 .onEnded {
                     lyricTapTask?.cancel()
-                    playLyric(line, proxy: proxy)
+                    toggleLyricQuickDock()
                 }
         )
         .animation(.spring(response: 0.28, dampingFraction: 0.88), value: visualFocus)
     }
 
-    /// 轻点歌词：弹 / 收底部小窗（等 220ms 确认不是双击跳转）
-    private func scheduleLyricDockTap() {
-        lyricTapTask?.cancel()
-        lyricTapTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 220_000_000)
-            guard !Task.isCancelled else { return }
-            BeansHaptics.tap()
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
-                showQuickDock.toggle()
-            }
+    /// 双击歌词 / 双击上半屏空白：弹 / 收底部小窗
+    private func toggleLyricQuickDock() {
+        BeansHaptics.tap()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+            showQuickDock.toggle()
         }
     }
 

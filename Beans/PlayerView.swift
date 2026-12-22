@@ -457,7 +457,9 @@ struct PlayerView: View {
                     }
                     .padding(.trailing, 26)
                     .padding(.bottom, deckReserve + 6)
-                    .zIndex(5)
+                    // 必须高于写真/歌词那一层(10)，否则按钮那块区域会被
+                    // 歌词区的手势吃掉，点下去只会弹小窗，按钮像失灵一样。
+                    .zIndex(12)
                 }
 
                 if !immersiveLyrics {
@@ -714,7 +716,7 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: height)
                 .contentShape(Rectangle())
-                .onTapGesture {
+                .onTapGesture(count: 2) {
                     guard !layoutMode else { return }
                     BeansHaptics.tap()
                     toggleQuickDock()
@@ -739,7 +741,7 @@ struct PlayerView: View {
                 blurStart: CGFloat(lyricBlurStart),
                 blurAmount: CGFloat(lyricBlurAmount),
                 lyricOffset: CGFloat(lyricOffset),
-                onTapLyric: {
+                onDoubleTapAction: {
                     guard !layoutMode else { return }
                     BeansHaptics.tap()
                     toggleQuickDock()
@@ -1568,6 +1570,21 @@ struct PlayerView: View {
                         }
                     }
                 }
+            }
+        }
+        .background(alignment: .top) {
+            // 播放页上半部分的空白区域：双击弹 / 收底部小窗。
+            // 只挂在背景层，按钮、封面、歌词都盖在它上面，所以不会抢任何单击。
+            // （唱片模式维持原样，不参与）
+            if coverPlayerStyle != .record, !showLyrics, !layoutMode, !showQuickDock {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(maxWidth: .infinity)
+                    .frame(height: rootGeometry.size.height * 0.52)
+                    .onTapGesture(count: 2) {
+                        BeansHaptics.tap()
+                        toggleQuickDock()
+                    }
             }
         }
 
@@ -4050,7 +4067,7 @@ struct PlayerView: View {
                         tilt: CGFloat(lyricTilt),
                         tiltY: CGFloat(lyricTiltY),
                         lyricOffset: CGFloat(lyricOffset),
-                        onTapLyric: {
+                        onDoubleTapAction: {
                             guard !layoutMode else { return }
                             BeansHaptics.tap()
                             toggleQuickDock()
@@ -6886,6 +6903,8 @@ struct LyricsSection: View {
     var lyricOffset: CGFloat = 0
     /// 轻点歌词（不传就还是老逻辑：选中这一行、右侧冒时间+播放键）
     var onTapLyric: (() -> Void)? = nil
+    /// 双击歌词（不传就还是老逻辑：跳到这句）——播放页用它弹底部小窗
+    var onDoubleTapAction: (() -> Void)? = nil
     /// 长按歌词（不传就还是老逻辑：进多选复制）
     var onLongPressAction: (() -> Void)? = nil
     /// 在歌词区域左右滑动（true = 向左滑）。挂在内部拖动手势里判定，
@@ -6969,7 +6988,11 @@ struct LyricsSection: View {
                                     .onEnded {
                                         guard !selectionMode else { return }
                                         lyricTapTask?.cancel()
-                                        playLyric(index: index, line: line, proxy: proxy)
+                                        if let onDoubleTapAction {
+                                            onDoubleTapAction()
+                                        } else {
+                                            playLyric(index: index, line: line, proxy: proxy)
+                                        }
                                     }
                             )
                             .onLongPressGesture(minimumDuration: 0.35) {

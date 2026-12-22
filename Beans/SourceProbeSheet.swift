@@ -246,7 +246,18 @@ struct SourceProbeSheet: View {
 
             ForEach(center.results) { result in
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        // 一份结果对应「某个音源 × 某个平台」，音源名必须露出来，
+                        // 不然多音源一起测的时候根本分不清是谁给的地址。
+                        if !result.sourceName.isEmpty {
+                            Text(result.sourceName)
+                                .font(BeansFont.appFont(13, .semibold))
+                                .foregroundStyle(Color.beansAmber)
+                                .lineLimit(1)
+                            Text("·")
+                                .font(BeansFont.appFont(13))
+                                .foregroundStyle(Color.beansComment)
+                        }
                         Text(SourceProbeCenter.platformTitle(result.source))
                             .font(BeansFont.appFont(16, .semibold))
                             .foregroundStyle(Color.beansLabel)

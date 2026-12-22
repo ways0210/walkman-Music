@@ -17,11 +17,14 @@ final class SourceProbeCenter: ObservableObject {
 
     struct PlatformResult: Identifiable, Equatable {
         let source: SongSource
+        /// 这一份结果是用哪个音源测出来的（nil = 没指定，所有启用音源一起参与）
+        var sourceID: String? = nil
+        var sourceName: String = ""
         var songTitle: String = ""
         var songArtists: String = ""
         var cells: [QualityCell] = []
         var errorText: String?
-        var id: String { source.rawValue }
+        var id: String { source.rawValue + "|" + (sourceID ?? "") }
         var successCount: Int { cells.filter(\.isOK).count }
     }
 
@@ -102,7 +105,25 @@ final class SourceProbeCenter: ObservableObject {
         let orderedPlatforms = Self.platforms.filter { platforms.contains($0) }
         guard !orderedQualities.isEmpty, !orderedPlatforms.isEmpty else { return }
 
-        results = orderedPlatforms.map { PlatformResult(source: $0) }
+        // 选了具体音源就一个音源出一份结果，这样报告里能看清是谁出的地址
+        let targetIDs: [String?] = {
+            guard let sourceIDs, !sourceIDs.isEmpty else { return [nil] }
+            let ordered = UnblockSourceStore.shared.sources
+                .filter { sourceIDs.contains($0.id) }
+                .map { Optional($0.id) }
+            return ordered.isEmpty ? [nil] : ordered
+        }()
+        results = orderedPlatforms.flatMap { platform in
+            targetIDs.map { sid in
+                PlatformResult(
+                    source: platform,
+                    sourceID: sid,
+                    sourceName: sid.flatMap { id in
+                        UnblockSourceStore.shared.sources.first(where: { $0.id == id })?.name
+                    } ?? ""
+                )
+            }
+        }
         activeSourceIDs = (sourceIDs?.isEmpty == false) ? sourceIDs : nil
         deleteSuggestion = nil
         isRunning = true
@@ -112,10 +133,13 @@ final class SourceProbeCenter: ObservableObject {
         runTask?.cancel()
         runTask = Task { [weak self] in
             guard let self else { return }
-            for (platformIndex, platform) in orderedPlatforms.enumerated() {
-                if Task.isCancelled { return }
-                await self.probe(platform: platform, at: platformIndex, qualities: orderedQualities)
-                if !self.isRunning || Task.isCancelled { return }
+            for platform in orderedPlatforms {
+                let indices = self.results.indices.filter { self.results[$0].source == platform }
+                for index in indices {
+                    if Task.isCancelled { return }
+                    await self.probe(platform: platform, at: index, qualities: orderedQualities)
+                    if !self.isRunning || Task.isCancelled { return }
+                }
             }
             self.isRunning = false
             self.progressText = ""
@@ -159,7 +183,8 @@ final class SourceProbeCenter: ObservableObject {
         let platformQualities = ThirdPartyAudioQuality.supported(for: platform)
         for quality in qualities {
             if Task.isCancelled || !isRunning { return }
-            progressText = "\(Self.platformTitle(platform)) · \(Self.qualityTitle(quality)) 检测中…"
+            let prefix = results[index].sourceName.isEmpty ? "" : "\(results[index].sourceName) · "
+            progressText = "\(prefix)\(Self.platformTitle(platform)) · \(Self.qualityTitle(quality)) 检测中…"
             if !platformQualities.contains(quality) {
                 cells.append(QualityCell(quality: quality, bytes: nil, reason: "该平台本身没有这一档"))
                 results[index].cells = cells
@@ -168,7 +193,7 @@ final class SourceProbeCenter: ObservableObject {
             let outcome = await DownloadManager.shared.probe(
                 song: song,
                 quality: quality,
-                allowedSourceIDs: activeSourceIDs ?? []
+                allowedSourceIDs: results[index].sourceID.map { [$0] } ?? (activeSourceIDs ?? [])
             )
             cells.append(QualityCell(quality: quality, bytes: outcome.bytes, reason: outcome.reason))
             results[index].cells = cells
@@ -208,6 +233,8 @@ final class SourceProbeCenter: ObservableObject {
         }
         struct Platform: Codable {
             var source: String
+            var sourceID: String?
+            var sourceName: String?
             var title: String
             var artists: String
             var cells: [Cell]
@@ -216,6 +243,8 @@ final class SourceProbeCenter: ObservableObject {
         let payload = results.map { result in
             Platform(
                 source: result.source.rawValue,
+                sourceID: result.sourceID,
+                sourceName: result.sourceName,
                 title: result.songTitle,
                 artists: result.songArtists,
                 cells: result.cells.map { Cell(quality: $0.quality.rawValue, bytes: $0.bytes, reason: $0.reason) },
@@ -238,6 +267,8 @@ final class SourceProbeCenter: ObservableObject {
         }
         struct Platform: Codable {
             var source: String
+            var sourceID: String?
+            var sourceName: String?
             var title: String
             var artists: String
             var cells: [Cell]
@@ -248,6 +279,8 @@ final class SourceProbeCenter: ObservableObject {
             guard let source = SongSource(rawValue: item.source) else { return nil }
             return PlatformResult(
                 source: source,
+                sourceID: item.sourceID,
+                sourceName: item.sourceName ?? "",
                 songTitle: item.title,
                 songArtists: item.artists,
                 cells: item.cells.compactMap { cell in

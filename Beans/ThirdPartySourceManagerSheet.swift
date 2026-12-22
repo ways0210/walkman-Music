@@ -364,7 +364,6 @@ struct ThirdPartySourceManagerSheet: View {
                             isUpdating: updateCenter.updatingIDs.contains(source.id),
                             updateStatus: updateCenter.message(for: source.id)
                         )
-                        .draggable(source.id)
                         .dropDestination(for: String.self) { items, _ in
                             guard let movedID = items.first else { return false }
                             store.moveSource(id: movedID, before: source.id)
@@ -617,11 +616,78 @@ private struct SourceRow: View {
                         .foregroundStyle(Color.red.opacity(0.9))
                 }
                 .buttonStyle(.plain)
+
+                // 排序把手：只有按在这三条横线上才能拖，
+                // 整行不再跟手指走，也不会再误触编辑/删除。
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.beansComment.opacity(0.75))
+                    .frame(width: 40, height: 34)
+                    .contentShape(Rectangle())
+                    .onDrag {
+                        BeansHaptics.tap()
+                        return NSItemProvider(object: source.id as NSString)
+                    } preview: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "doc.text.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color.beansAmber)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(source.name)
+                                    .font(BeansFont.appFont(14, .semibold))
+                                    .foregroundStyle(Color.beansLabel)
+                                    .lineLimit(1)
+                                Text(subtitle)
+                                    .font(BeansFont.appFont(10))
+                                    .foregroundStyle(Color.beansComment)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.beansComment.opacity(0.7))
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 12)
+                        .frame(width: 280)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+                        )
+                    }
+                    .accessibilityLabel(beansLocalized("拖动排序", "Drag to reorder"))
             }
         }
         .padding(14)
         .background {
             BeansSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .contextMenu {
+            if let url = source.sourceURL, !url.isEmpty {
+                Button {
+                    UIPasteboard.general.string = url
+                    BeansHaptics.success()
+                    ToastCenter.shared.show("已复制订阅地址")
+                } label: {
+                    Label(beansLocalized("复制订阅地址", "Copy subscription URL"), systemImage: "link")
+                }
+            } else {
+                Button {} label: {
+                    Label(beansLocalized("这条没有订阅地址", "No subscription URL"), systemImage: "link.badge.plus")
+                }
+                .disabled(true)
+            }
+            Button {
+                onEdit()
+            } label: {
+                Label(beansLocalized("编辑音源", "Edit source"), systemImage: "slider.horizontal.3")
+            }
+            Button {
+                onCheck()
+            } label: {
+                Label(beansLocalized("检测音源", "Check source"), systemImage: "checkmark.shield")
+            }
         }
     }
 }
