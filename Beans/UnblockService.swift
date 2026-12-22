@@ -439,8 +439,8 @@ enum UnblockService {
             while nextIndex < windowSize {
                 let source = ordered[nextIndex]
                 group.addTask {
-                    await requestOneSource(
-                        source,
+                    await dedupedSourceRequest(
+                        source: source,
                         name: name,
                         artists: artists,
                         neteaseID: neteaseID,
@@ -462,8 +462,8 @@ enum UnblockService {
                 if nextIndex < ordered.count {
                     let source = ordered[nextIndex]
                     group.addTask {
-                        await requestOneSource(
-                            source,
+                        await dedupedSourceRequest(
+                            source: source,
                             name: name,
                             artists: artists,
                             neteaseID: neteaseID,
@@ -480,6 +480,64 @@ enum UnblockService {
             }
             return nil
         }
+    }
+
+    /// 同一个脚本同一首歌，同一时间只真跑一次。
+    /// 现在多个平台、多轮重试会同时打同一个脚本，而脚本运行时是排队执行的，
+    /// 后到的请求只能干等到超时 —— 日志里"脚本无响应 等满 6s"却同时"命中 0.2s"
+    /// 就是这么来的。这里把重复请求合并成一次，谁等谁都是同一份结果。
+    private static let inFlightLock = NSLock()
+    private static var inFlightSources: [String: Task<Resolved?, Never>] = [:]
+
+    private static func dedupedSourceRequest(
+        source: ThirdPartySource,
+        name: String,
+        artists: String,
+        neteaseID: Int,
+        songSource: SongSource,
+        qqMid: String?,
+        qqMediaMid: String?,
+        kugouID: String?,
+        quality: ThirdPartyAudioQuality,
+        excludedHosts: Set<String>
+    ) async -> (String, Resolved?) {
+        let key = [
+            source.id,
+            name,
+            artists,
+            songSource.rawValue,
+            String(neteaseID),
+            quality.rawValue
+        ].joined(separator: "|")
+
+        inFlightLock.lock()
+        if let existing = inFlightSources[key] {
+            inFlightLock.unlock()
+            let value = await existing.value
+            return (source.name, value)
+        }
+        let task = Task<Resolved?, Never> {
+            let result = await requestOneSource(
+                source,
+                name: name,
+                artists: artists,
+                neteaseID: neteaseID,
+                songSource: songSource,
+                qqMid: qqMid,
+                qqMediaMid: qqMediaMid,
+                kugouID: kugouID,
+                quality: quality,
+                excludedHosts: excludedHosts
+            )
+            inFlightLock.lock()
+            inFlightSources[key] = nil
+            inFlightLock.unlock()
+            return result
+        }
+        inFlightSources[key] = task
+        inFlightLock.unlock()
+        let value = await task.value
+        return (source.name, value)
     }
 
     /// 单独向一个音源要地址，顺便记下它快不快。
