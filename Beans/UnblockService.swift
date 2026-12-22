@@ -487,7 +487,7 @@ enum UnblockService {
     /// 后到的请求只能干等到超时 —— 日志里"脚本无响应 等满 6s"却同时"命中 0.2s"
     /// 就是这么来的。这里把重复请求合并成一次，谁等谁都是同一份结果。
     private static let inFlightLock = NSLock()
-    private static var inFlightSources: [String: Task<Resolved?, Never>] = [:]
+    private static var inFlightSources: [String: Task<(String, Resolved?), Never>] = [:]
 
     private static func dedupedSourceRequest(
         source: ThirdPartySource,
@@ -513,10 +513,9 @@ enum UnblockService {
         inFlightLock.lock()
         if let existing = inFlightSources[key] {
             inFlightLock.unlock()
-            let value = await existing.value
-            return (source.name, value)
+            return await existing.value
         }
-        let task = Task<Resolved?, Never> {
+        let task = Task<(String, Resolved?), Never> {
             let result = await requestOneSource(
                 source,
                 name: name,
@@ -536,8 +535,7 @@ enum UnblockService {
         }
         inFlightSources[key] = task
         inFlightLock.unlock()
-        let value = await task.value
-        return (source.name, value)
+        return await task.value
     }
 
     /// 单独向一个音源要地址，顺便记下它快不快。
