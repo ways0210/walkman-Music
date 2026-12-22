@@ -1841,6 +1841,7 @@ struct AccountHubSheet: View {
     @EnvironmentObject private var auth: AuthStore
     @ObservedObject private var qqAuth = QQMusicAuth.shared
     @ObservedObject private var kugouAuth = KugouMusicAuth.shared
+    @ObservedObject private var kuwoAuth = KuwoAuth.shared
     @ObservedObject private var platformPrefs = PlatformPreferenceStore.shared
     @AppStorage("beans.language") private var languageRaw = AppLanguage.chinese.rawValue
     @Environment(\.dismiss) private var dismiss
@@ -1848,6 +1849,8 @@ struct AccountHubSheet: View {
     @State private var showNeteaseLogin = false
     @State private var showQQLogin = false
     @State private var showKugouLogin = false
+    @State private var showKuwoLogin = false
+    @State private var confirmKuwoLogout = false
     @State private var confirmNeteaseLogout = false
     @State private var confirmQQLogout = false
     @State private var confirmKugouLogout = false
@@ -1879,6 +1882,7 @@ struct AccountHubSheet: View {
                         neteaseCard
                         qqCard
                         kugouCard
+                        kuwoCard
                     }
                     .padding(16)
                 }
@@ -1904,6 +1908,17 @@ struct AccountHubSheet: View {
         .sheet(isPresented: $showKugouLogin) {
             KugouLoginSheet()
                 .environmentObject(theme)
+        }
+        .sheet(isPresented: $showKuwoLogin) {
+            KuwoLoginSheet()
+                .environmentObject(theme)
+        }
+        .confirmationDialog("退出酷我音乐？", isPresented: $confirmKuwoLogout, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) {
+                kuwoAuth.logout()
+                ToastCenter.shared.show("已退出酷我音乐")
+            }
+            Button("取消", role: .cancel) {}
         }
         .confirmationDialog("退出网易云登录？", isPresented: $confirmNeteaseLogout, titleVisibility: .visible) {
             Button("退出登录", role: .destructive) {
@@ -2035,6 +2050,48 @@ struct AccountHubSheet: View {
             .padding(14)
             .background {
                                 BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(GlassPressButtonStyle(scale: 0.97))
+    }
+
+    /// 酷我音乐账号卡片
+    private var kuwoCard: some View {
+        Button {
+            BeansHaptics.tap()
+            if kuwoAuth.isLoggedIn { confirmKuwoLogout = true } else { showKuwoLogin = true }
+        } label: {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(.white.opacity(0.06))
+                        .frame(width: 48, height: 48)
+                    Image(systemName: "music.note")
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(Color(red: 0.10, green: 0.62, blue: 0.96))
+                }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("酷我音乐")
+                        .font(BeansFont.appFont(15, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text(kuwoAuth.isLoggedIn ? "已登录 · 解析带登录态，不再出试听口播" : "未登录 · 网页登录或粘贴 Cookie")
+                        .font(BeansFont.appFont(12))
+                        .foregroundStyle(Color.beansComment)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer()
+                Text(kuwoAuth.isLoggedIn ? "退出" : "登录")
+                    .font(BeansFont.appFont(13, .medium))
+                    .foregroundStyle(kuwoAuth.isLoggedIn ? Color.red : Color.beansAmber)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background { BeansSurface(shape: Capsule()) }
+            }
+            .padding(14)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
             .contentShape(Rectangle())
         }

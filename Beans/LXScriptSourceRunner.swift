@@ -271,6 +271,13 @@ final class BeansLXScriptBridge: NSObject, BeansLXScriptBridgeExports {
         if request.value(forHTTPHeaderField: "User-Agent") == nil {
             request.setValue("lx-music", forHTTPHeaderField: "User-Agent")
         }
+        // 酷我：不登录时它给的是带「酷我音乐已开启…」口播的试听片段，
+        // 带上登录 cookie 去请求才会给完整音频。脚本自己带了 Cookie 就不动。
+        if let host = requestURL.host?.lowercased(), host.contains("kuwo"),
+           request.value(forHTTPHeaderField: "Cookie") == nil,
+           KuwoAuth.shared.isLoggedIn {
+            request.setValue(KuwoAuth.shared.cookieHeader, forHTTPHeaderField: "Cookie")
+        }
         if let body = requestOptions["body"] {
             if let bodyData = body as? Data {
                 request.httpBody = bodyData
