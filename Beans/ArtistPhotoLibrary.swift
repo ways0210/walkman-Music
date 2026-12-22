@@ -26,6 +26,18 @@ final class ArtistPhotoLibrary: ObservableObject {
         let key = Self.folderKey(artist)
         guard !key.isEmpty else { return [] }
         if let cached = cache[key] { return cached }
+        // 名字里可能带着「吉他：」这种职能前缀，先用清洗过的名字再试一次
+        let stripped = Self.strippingRolePrefix(artist)
+        if stripped != artist {
+            let strippedKey = Self.folderKey(stripped)
+            if !strippedKey.isEmpty, strippedKey != key {
+                let found = listPhotos(folderKey: strippedKey)
+                if !found.isEmpty {
+                    cache[key] = found
+                    return found
+                }
+            }
+        }
         let direct = listPhotos(folderKey: key)
         if !direct.isEmpty {
             cache[key] = direct
@@ -164,6 +176,20 @@ final class ArtistPhotoLibrary: ObservableObject {
             .replacingOccurrences(of: " ", with: "")
             .replacingOccurrences(of: "　", with: "")
         return cleaned.isEmpty ? "" : cleaned
+    }
+
+    /// 「吉他：吴余涛」→「吴余涛」：冒号前面是职能，不是名字
+    static func strippingRolePrefix(_ artist: String) -> String {
+        for mark in ["：", ":"] {
+            if let range = artist.range(of: mark) {
+                let head = artist[artist.startIndex..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+                let tail = artist[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                if !tail.isEmpty, head.count <= 6 {
+                    return tail
+                }
+            }
+        }
+        return artist
     }
 
     /// 宽松比对用的名字：去掉括号里的内容、空格和大小写差异

@@ -375,7 +375,10 @@ final class ArtistPortraitStore {
     func portraitCached(name: String, source: SongSource, seed: Int) -> URL? {
         let urls = cachedURLs(name: name, source: source)
         guard !urls.isEmpty else { return nil }
-        return urls[abs(seed) % urls.count]
+        // 首屏优先用本机文件：不用等网络，重进 App 也是马上就有写真
+        let local = urls.filter { $0.isFileURL }
+        let pool = local.isEmpty ? urls : local
+        return pool[abs(seed) % pool.count]
     }
 
     // MARK: - 联网解析

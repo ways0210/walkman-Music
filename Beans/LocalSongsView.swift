@@ -27,9 +27,23 @@ struct LocalSongsView: View {
     @State private var renameText = ""
     @State private var infoTarget: LocalSongItem?
     @ObservedObject private var metaStore = LocalSongMetaStore.shared
+    /// 这个页面里自己的搜索：只在这个本地列表里筛，跟首页的全局搜索完全分开
+    @State private var showLocalSearch = false
+    @State private var localSearchText = ""
 
     private var sort: LocalSongSort { LocalSongSort(rawValue: sortRaw) ?? .importedAt }
     private var songs: [LocalSongItem] { store.sorted(sort) }
+
+    /// 搜索时用这一份；没搜就是全部
+    private var displaySongs: [LocalSongItem] {
+        let keyword = localSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !keyword.isEmpty else { return songs }
+        return songs.filter { item in
+            item.title.lowercased().contains(keyword)
+                || item.displayArtist.lowercased().contains(keyword)
+                || item.album.lowercased().contains(keyword)
+        }
+    }
 
     private var sizeText: String {
         ByteCountFormatter.string(fromByteCount: store.totalSize, countStyle: .file)
@@ -42,8 +56,36 @@ struct LocalSongsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if showLocalSearch {
+                    Section {
+                        HStack(spacing: 8) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            TextField("搜索本地歌曲、歌手、专辑", text: $localSearchText)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(BeansFont.appFont(15))
+                            if !localSearchText.isEmpty {
+                                Button {
+                                    localSearchText = ""
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundStyle(.secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
                 if songs.isEmpty {
                     emptySection
+                } else if displaySongs.isEmpty {
+                    Section {
+                        Text("这个列表里没有匹配「\(localSearchText)」的歌")
+                            .font(BeansFont.appFont(13))
+                            .foregroundStyle(.secondary)
+                    }
                 } else {
                     songsSection
                 }
@@ -75,6 +117,14 @@ struct LocalSongsView: View {
                             showDownloadPicker = true
                         } label: {
                             Label("从已下载歌曲导入", systemImage: "arrow.down.circle")
+                        }
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                showLocalSearch.toggle()
+                                if !showLocalSearch { localSearchText = "" }
+                            }
+                        } label: {
+                            Label(showLocalSearch ? "收起搜索" : "搜索歌曲", systemImage: "magnifyingglass")
                         }
                         Divider()
                         Menu {
@@ -239,11 +289,11 @@ struct LocalSongsView: View {
 
     private var songsSection: some View {
         Section {
-            ForEach(Array(songs.enumerated()), id: \.element.id) { index, item in
+            ForEach(Array(displaySongs.enumerated()), id: \.element.id) { index, item in
                 row(item, index: index)
             }
         } header: {
-            Text(summaryText)
+            Text(showLocalSearch && !localSearchText.isEmpty ? "找到 \(displaySongs.count) 首" : summaryText)
         } footer: {
             Text("排序：\(sort.title)。长按列表外的「选择」可以批量删除。")
         }
@@ -469,7 +519,7 @@ struct LocalSongsView: View {
     }
 
     private func play(from index: Int) {
-        let list = songs
+        let list = displaySongs
         guard list.indices.contains(index) else { return }
         player.play(songs: list.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
         // 直接进正常播放页，返回时回到本地歌曲目录

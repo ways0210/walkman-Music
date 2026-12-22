@@ -187,8 +187,18 @@ func beansArtistName(for song: Song?) -> String? {
 /// 从「歌手A / 歌手B」这类文本里取第一位歌手名，取不到返回 nil。
 func beansFirstArtistName(_ raw: String?) -> String? {
     guard let raw else { return nil }
+    // 本地文件里常写成「吉他：吴余涛」「作词: xxx」，冒号前面是职能名不是歌手，
+    // 拿这串去搜写真、找本地写真目录都对不上，先剥掉
+    var cleaned = raw
+    if let range = cleaned.range(of: "：") ?? cleaned.range(of: ":") {
+        let head = cleaned[cleaned.startIndex..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        let tail = cleaned[range.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        if !tail.isEmpty, head.count <= 6 {
+            cleaned = tail
+        }
+    }
     let separators = [" / ", "/", "、", ",", "，", " & ", " &", "& ", " feat. ", " Feat. ", " ft. ", " Ft. "]
-    let normalized = separators.reduce(raw) { value, separator in
+    let normalized = separators.reduce(cleaned) { value, separator in
         value.replacingOccurrences(of: separator, with: "|")
     }
     let first = normalized

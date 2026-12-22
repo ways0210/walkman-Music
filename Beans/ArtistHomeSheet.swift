@@ -55,6 +55,8 @@ struct ArtistHomeSheet: View {
     @State private var searchText = ""
     @AppStorage(BeansImmersiveDetailHeader.enabledKey) private var immersiveDetail = true
     @State private var showBatchDownload = false
+    /// 单首长按「下载」的目标歌
+    @State private var downloadTarget: Song?
     @State private var selectedAlbum: Album?
     @State private var loadTask: Task<Void, Never>?
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var downloadFeatureUnlocked = false
@@ -85,6 +87,10 @@ struct ArtistHomeSheet: View {
         }
         .sheet(isPresented: $showBatchDownload) {
             BatchDownloadSheet(songs: displayedHotSongs, title: "下载歌手歌曲")
+                .environmentObject(theme)
+        }
+        .sheet(item: $downloadTarget) { song in
+            DownloadQualitySheet(song: song)
                 .environmentObject(theme)
         }
         .sheet(item: $selectedAlbum) { album in
@@ -120,6 +126,7 @@ struct ArtistHomeSheet: View {
                 }
             }
         }
+        .beansDetailMiniPlayer()
         .navigationTitle("歌手主页")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(
@@ -313,6 +320,14 @@ struct ArtistHomeSheet: View {
                                 player.play(songs: displayedHotSongs, startAt: index)
                             } label: {
                                 Label("立即播放", systemImage: "play.fill")
+                            }
+                            if downloadFeatureUnlocked {
+                                Divider()
+                                Button {
+                                    downloadTarget = song
+                                } label: {
+                                    Label("下载", systemImage: "arrow.down.circle")
+                                }
                             }
                         }
                     }

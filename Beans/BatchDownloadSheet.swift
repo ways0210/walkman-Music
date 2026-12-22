@@ -12,6 +12,8 @@ struct BatchDownloadSheet: View {
     let title: String
 
     @State private var selectedQuality: DownloadQuality
+    /// 这一次要下哪几首：默认全选，可以一首首点掉
+    @State private var pickedKeys: Set<String>
 
     init(songs: [Song], title: String = "批量下载") {
         self.songs = songs
@@ -20,15 +22,25 @@ struct BatchDownloadSheet: View {
         _selectedQuality = State(
             initialValue: DownloadQuality(sourceValue: stored ?? "") ?? ThirdPartyAudioQuality.current
         )
+        _pickedKeys = State(initialValue: Set(songs.map { Song.pickKey($0) }))
     }
 
     /// 已经下载过（文件还在磁盘上）的歌直接跳过，避免重复下一遍
     private var pendingSongs: [Song] {
-        songs.filter { !library.hasDownload($0) }
+        songs.filter { pickedKeys.contains(Song.pickKey($0)) && !library.hasDownload($0) }
     }
 
+    /// 勾了但早就下好的，直接剔掉
     private var skippedSongs: [Song] {
-        songs.filter { library.hasDownload($0) }
+        songs.filter { pickedKeys.contains(Song.pickKey($0)) && library.hasDownload($0) }
+    }
+
+    private var allPicked: Bool {
+        !songs.isEmpty && songs.allSatisfy { pickedKeys.contains(Song.pickKey($0)) }
+    }
+
+    private var pickedCount: Int {
+        songs.filter { pickedKeys.contains(Song.pickKey($0)) }.count
     }
 
     private var skippedCount: Int {
@@ -128,13 +140,85 @@ struct BatchDownloadSheet: View {
                     }
                 }
 
-                Section("下载音质") {
-                    Picker("下载音质", selection: $selectedQuality) {
-                        ForEach(DownloadQuality.allCases, id: \.rawValue) { quality in
-                            Text(quality.displayName).tag(quality)
+                Section {
+                    ForEach(Array(songs.enumerated()), id: \.offset) { _, song in
+                        Button {
+                            let key = Song.pickKey(song)
+                            if pickedKeys.contains(key) {
+                                pickedKeys.remove(key)
+                            } else {
+                                pickedKeys.insert(key)
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: pickedKeys.contains(Song.pickKey(song)) ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 18))
+                                    .foregroundStyle(pickedKeys.contains(Song.pickKey(song)) ? Color.beansAmber : Color.beansComment)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(song.name)
+                                        .font(BeansFont.appFont(14, .medium))
+                                        .foregroundStyle(Color.beansLabel)
+                                        .lineLimit(1)
+                                    Text(song.artists)
+                                        .font(BeansFont.appFont(11))
+                                        .foregroundStyle(Color.beansComment)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 0)
+                                if library.hasDownload(song) {
+                                    Text("已下载")
+                                        .font(BeansFont.appFont(10, .medium))
+                                        .foregroundStyle(Color.beansComment)
+                                }
+                            }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
                     }
-                    .disabled(downloader.isDownloading)
+                } header: {
+                    HStack {
+                        Text("选择要下载的歌（已选 \(pickedCount)/\(songs.count)）")
+                        Spacer()
+                        Button(allPicked ? "全不选" : "全选") {
+                            if allPicked {
+                                pickedKeys.removeAll()
+                            } else {
+                                pickedKeys = Set(songs.map { Song.pickKey($0) })
+                            }
+                        }
+                        .font(BeansFont.appFont(12, .semibold))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.beansAmber)
+                    }
+                }
+
+                Section("下载音质（选一次，勾上的歌全按这个下）") {
+                    // 和播放页点下载那个面板同一套档位和说法，只是这里选一次管一整批
+                    ForEach(DownloadQuality.allCases) { quality in
+                        Button {
+                            BeansHaptics.select()
+                            selectedQuality = quality
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: selectedQuality == quality ? "checkmark.circle.fill" : "circle")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(selectedQuality == quality ? Color.beansAmber : Color.secondary.opacity(0.55))
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(quality.displayName)
+                                        .font(BeansFont.appFont(15, .semibold))
+                                        .foregroundStyle(Color.beansLabel)
+                                    Text(Self.qualitySubtitle(quality))
+                                        .font(BeansFont.appFont(11))
+                                        .foregroundStyle(Color.beansComment)
+                                }
+                                Spacer(minLength: 8)
+                            }
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(downloader.isDownloading)
+                    }
                 }
 
                 Section {
@@ -170,5 +254,18 @@ struct BatchDownloadSheet: View {
             }
         }
         .modifier(BeansSheetModifier(detents: [.medium, .large], dragIndicator: true))
+    }
+
+    private static func qualitySubtitle(_ quality: DownloadQuality) -> String {
+        switch quality {
+        case .kb128: return "标准音质 · 基本每首都能下"
+        case .kb320: return "高品质 · 多数歌曲可用"
+        case .flac: return "无损 · 需要音源提供"
+        case .flac24bit: return "24Bit 无损 · 少数歌曲有"
+        case .hires: return "Hi-Res · 少数歌曲有"
+        case .atmos: return "Atmos 空间音频 · 较少见"
+        case .atmosPlus: return "Atmos+ · 很少见"
+        case .master: return "Master 母带 · 很少见，通常降级"
+        }
     }
 }

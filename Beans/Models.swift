@@ -992,6 +992,39 @@ struct PlayRecordResult {
 
 // MARK: - 歌曲评论
 
+extension Song {
+    /// 批量下载里勾选用的键：同一首歌在任何列表里都得到同一个值
+    static func pickKey(_ song: Song) -> String {
+        "\(song.identityKey)|\(song.name)|\(song.artists)"
+    }
+
+    /// 只换本地文件路径，其它字段原样带过去（沙盒目录变了的时候用）
+    func replacingLocalPath(_ path: String?) -> Song {
+        Song(
+            id: id,
+            name: name,
+            artists: artists,
+            album: album,
+            coverURL: coverURL,
+            duration: duration,
+            source: source,
+            qqMid: qqMid,
+            qqMediaMid: qqMediaMid,
+            kugouHash: kugouHash,
+            kugouAlbumAudioId: kugouAlbumAudioId,
+            kugouAlbumId: kugouAlbumId,
+            kugouQualityHashes: kugouQualityHashes,
+            miguCopyrightId: miguCopyrightId,
+            miguLyricURL: miguLyricURL,
+            qishuiID: qishuiID,
+            bilibiliID: bilibiliID,
+            webDAVTrack: webDAVTrack,
+            fee: fee,
+            localFilePath: path
+        )
+    }
+}
+
 struct SongComment: Identifiable, Hashable {
     let id: Int
     let content: String

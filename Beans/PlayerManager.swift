@@ -1299,8 +1299,13 @@ final class PlayerManager: NSObject, ObservableObject {
         loadFailed = false
         pushHistory(song)
         savePersistedPlaybackState()
-        if let localPath = song.localFilePath {
+        if let storedPath = song.localFilePath {
             // 「本地歌曲」：直接播磁盘上的文件，不找音源、不走缓存。
+            // 路径失效就再找一次（重启后沙盒目录可能变过），找到就顺手把队列里的也修好。
+            let localPath = repairedLocalSong(song).localFilePath ?? storedPath
+            if localPath != storedPath {
+                adoptRepairedPath(localPath, for: song)
+            }
             let localURL = URL(fileURLWithPath: localPath)
             guard FileManager.default.fileExists(atPath: localPath) else {
                 isBuffering = false
@@ -3239,11 +3244,44 @@ final class PlayerManager: NSObject, ObservableObject {
         }
     }
 
+    /// 本地文件路径失效时，重新找回一个能用的：
+    /// 先按文件名拼回当前目录，再按「歌名 + 歌手」在本地曲库里认。
+    func repairedLocalSong(_ song: Song) -> Song {
+        guard let raw = song.localFilePath, !raw.isEmpty else { return song }
+        if FileManager.default.fileExists(atPath: raw) { return song }
+        let fileName = (raw as NSString).lastPathComponent
+        if !fileName.isEmpty {
+            let candidate = LocalSongStore.shared.directory.appendingPathComponent(fileName).path
+            if FileManager.default.fileExists(atPath: candidate) {
+                return song.replacingLocalPath(candidate)
+            }
+        }
+        if let match = LocalSongStore.shared.items.first(where: {
+            $0.title == song.name && $0.displayArtist == song.artists
+        }) {
+            let url = LocalSongStore.shared.fileURL(for: match)
+            if FileManager.default.fileExists(atPath: url.path) {
+                return song.replacingLocalPath(url.path)
+            }
+        }
+        return song
+    }
+
+    /// 找回新路径后，把队列里同一首歌也换掉，歌词 / 封面这些跟着路径的逻辑就不用再兜
+    private func adoptRepairedPath(_ path: String, for song: Song) {
+        guard let index = queue.firstIndex(where: { $0.identityKey == song.identityKey }) else { return }
+        queue[index] = queue[index].replacingLocalPath(path)
+        savePersistedPlaybackState()
+    }
+
     private func restorePersistedPlaybackState() {
         guard let data = defaults.data(forKey: playbackStateKey),
               let saved = try? JSONDecoder().decode(PersistedPlaybackState.self, from: data),
               !saved.queue.isEmpty else { return }
-        queue = saved.queue
+        // 重装 / 更新过 App 之后，沙盒目录那串随机名字会变，
+        // 老队列里存的本地绝对路径就指不到了（点播放直接报"文件不存在"）。
+        // 这里统一按文件名 / 歌名歌手找回来，不用用户再手动点一遍。
+        queue = saved.queue.map { repairedLocalSong($0) }
         currentIndex = min(max(saved.currentIndex, 0), saved.queue.count - 1)
         duration = max(saved.duration, currentSong?.duration ?? 0)
         progress = max(0, min(saved.progress, max(duration, currentSong?.duration ?? 0)))
