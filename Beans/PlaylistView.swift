@@ -9,7 +9,8 @@ enum PlaylistSortMode: String, CaseIterable, Identifiable {
 }
 
 struct PlaylistView: View {
-    @EnvironmentObject private var player: PlayerManager
+    /// 这里只需要"点了就播"，不需要跟着播放进度重绘整张列表
+    private var player: PlayerManager? { PlayerManager.shared }
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var theme: ThemeStore
     @ObservedObject private var favorites = FavoritesStore.shared
@@ -114,7 +115,7 @@ struct PlaylistView: View {
                                         playbackContext: orderedTracks,
                                         playbackIndex: playbackIndex(for: song)
                                     ) {
-                                        player.play(songs: orderedTracks, startAt: playbackIndex(for: song))
+                                        player?.play(songs: orderedTracks, startAt: playbackIndex(for: song))
                                     }
                                     .padding(.horizontal, 22)
                                     .id(song.identityKey)
@@ -207,11 +208,11 @@ struct PlaylistView: View {
             }
             HStack(spacing: 10) {
                 GlassButton(title: "播放全部", systemName: "play.fill", prominent: true) {
-                    player.play(songs: displayedTracks, startAt: 0)
+                    player?.play(songs: displayedTracks, startAt: 0)
                 }
                 GlassButton(title: "随机播放", systemName: "shuffle", forceLiquid: true) {
                     if !displayedTracks.isEmpty {
-                        player.play(songs: displayedTracks, startAt: Int.random(in: 0..<displayedTracks.count))
+                        player?.play(songs: displayedTracks, startAt: Int.random(in: 0..<displayedTracks.count))
                     }
                 }
             }

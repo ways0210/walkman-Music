@@ -132,7 +132,17 @@ struct SongDownloadProgress: Equatable {
 final class DownloadManager: ObservableObject {
     static let shared = DownloadManager()
 
-    @Published private(set) var songProgress: [String: SongDownloadProgress] = [:]
+    @Published private(set) var songProgress: [String: SongDownloadProgress] = [:] {
+        didSet {
+            // 列表每一行都要知道「自己是不是正在下载」。
+            // 如果每行都去订阅上面那个每 0.1 秒就变一次的大字典，长列表会被拖垮；
+            // 这里单独维护一个只在「下载集合」变化时才发的轻量集合。
+            let keys = Set(songProgress.keys)
+            if keys != activeKeys { activeKeys = keys }
+        }
+    }
+    /// 正在下载的歌曲 key 集合：低频发布，列表行订阅这个就够了
+    @Published private(set) var activeKeys: Set<String> = []
     private var progressOrder: [String] = []
     private var transferTokens: [String: UUID] = [:]
 

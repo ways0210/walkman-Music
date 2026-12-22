@@ -3,9 +3,11 @@ import Combine
 
 struct SongCell: View {
     @EnvironmentObject private var theme: ThemeStore
-    @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var auth: AuthStore
-    @State private var downloadProgress: SongDownloadProgress?
+    /// 行里只在点按时需要播放器，不做 @EnvironmentObject：
+    /// 那会让每一行跟着播放进度一起重算，列表越长越卡。
+    private var player: PlayerManager? { PlayerManager.shared }
+    @State private var isDownloading = false
     @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
     @AppStorage("beans.showSongVIPBadge") private var showSongVIPBadge = true
     @AppStorage(BeansBackendSettings.downloadUnlockKey) private var downloadFeatureUnlocked = false
@@ -80,24 +82,8 @@ struct SongCell: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
-            if let download = downloadProgress {
-                VStack(spacing: 3) {
-                    if let fraction = download.fractionCompleted {
-                        ProgressView(value: fraction)
-                            .tint(Color.beansAmber)
-                        Text("\(Int((fraction * 100).rounded()))%")
-                            .font(BeansFont.appFont(10, .medium, .monospaced))
-                            .foregroundStyle(Color.beansComment)
-                            .monospacedDigit()
-                    } else {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(Color.beansAmber)
-                    }
-                }
-                .frame(width: 46, height: 32)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("正在下载 \(download.title)")
+            if isDownloading {
+                SongDownloadProgressBadge(songKey: song.identityKey)
             } else if isCurrent && nowPlaying.isPlaying {
                 NowPlayingIndicator()
             } else {
@@ -116,9 +102,9 @@ struct SongCell: View {
         .onTapGesture {
             onTap?()
         }
-        .onReceive(DownloadManager.shared.$songProgress
-            .map { $0[song.identityKey] }
-            .removeDuplicates()) { downloadProgress = $0 }
+        .onReceive(DownloadManager.shared.$activeKeys
+            .map { $0.contains(song.identityKey) }
+            .removeDuplicates()) { isDownloading = $0 }
         .sheet(isPresented: $showSongInfo) {
             SongInfoSheet(song: song)
                 .environmentObject(theme)
@@ -130,7 +116,7 @@ struct SongCell: View {
                 Label("歌曲信息", systemImage: "info.circle")
             }
             Button {
-                player.playNext(song)
+                player?.playNext(song)
             } label: {
                 Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
             }
@@ -151,17 +137,17 @@ struct SongCell: View {
                     } label: {
                         Label("下载歌曲", systemImage: "arrow.down.circle")
                     }
-                    .disabled(downloadProgress != nil)
+                    .disabled(isDownloading)
                 }
             }
             if !isCurrent {
                 Button {
                     if let playbackIndex, !playbackContext.isEmpty {
-                        player.play(songs: playbackContext, startAt: playbackIndex)
-                    } else if let index = player.queue.firstIndex(of: song) {
-                        player.playQueueIndex(index)
+                        player?.play(songs: playbackContext, startAt: playbackIndex)
+                    } else if let manager = player, let index = manager.queue.firstIndex(of: song) {
+                        manager.playQueueIndex(index)
                     } else {
-                        player.play(songs: [song], startAt: 0)
+                        player?.play(songs: [song], startAt: 0)
                     }
                 } label: {
                     Label("立即播放", systemImage: "play.fill")
@@ -195,5 +181,41 @@ struct SongCell: View {
         .offset(y: appeared ? 0 : 8)
         .animation(.easeOut(duration: 0.28), value: appeared)
         .onAppear { appeared = true }
+    }
+}
+
+
+/// 只给「正在下载的那一行」用：单独订阅进度，别的行一点都不参与。
+private struct SongDownloadProgressBadge: View {
+    let songKey: String
+    @State private var download: SongDownloadProgress?
+
+    var body: some View {
+        Group {
+            if let download {
+                VStack(spacing: 3) {
+                    if let fraction = download.fractionCompleted {
+                        ProgressView(value: fraction)
+                            .tint(Color.beansAmber)
+                        Text("\(Int((fraction * 100).rounded()))%")
+                            .font(BeansFont.appFont(10, .medium, .monospaced))
+                            .foregroundStyle(Color.beansComment)
+                            .monospacedDigit()
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
+                            .tint(Color.beansAmber)
+                    }
+                }
+                .frame(width: 46, height: 32)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("正在下载 \(download.title)")
+            } else {
+                Color.clear.frame(width: 46, height: 32)
+            }
+        }
+        .onReceive(DownloadManager.shared.$songProgress
+            .map { $0[songKey] }
+            .removeDuplicates()) { download = $0 }
     }
 }
