@@ -849,6 +849,27 @@ final class PlayerManager: NSObject, ObservableObject {
         seek(to: progress + delta)
     }
 
+    /// 从 MV / 视频页回到音乐：视频那边的播放器把音频输出占走了，
+    /// 光把音乐"标成在播"是没有声音的，必须重新抢回音频会话、再把声音挂上去。
+    func resumeAfterVideoPlayback() {
+        _ = Self.applyAudioMixPreference(mixesWithOthers)
+        guard ensurePlaybackAllowed() else { return }
+        guard let player else {
+            guard currentSong != nil else { return }
+            loadCurrent(resumeAt: progress)
+            return
+        }
+        clearAudioRecoveryIntent()
+        // 先真按一下暂停再起，等于用户手动"暂停→播放"那两下，
+        // 只是替他做了
+        player.pause()
+        player.playImmediately(atRate: Float(rate))
+        isPlaying = true
+        startListeningSegment()
+        startAudioSessionWatchdogIfNeeded()
+        updateNowPlaying()
+    }
+
     /// 从某一句歌词开始播：先跳过去，没在播就直接播起来。
     /// 之前只 seek 不 play，暂停状态下点那句话的播放键看着像"没反应"。
     func seekAndPlay(to seconds: Double) {

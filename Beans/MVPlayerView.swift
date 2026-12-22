@@ -212,8 +212,11 @@ struct MVPlayerScreen: View {
             if forcedLandscape {
                 MVScreenOrientation.set(.portrait)
             }
-            if wasMusicPlaying && !player.isPlaying {
-                player.togglePlayPause()
+            guard wasMusicPlaying else { return }
+            // 视频的播放器释放要一帧时间，抢音频会话得等它让出来，
+            // 否则音乐看着在播、其实一点声音都没有（要手动暂停再播才有声）
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                player.resumeAfterVideoPlayback()
             }
         }
     }
