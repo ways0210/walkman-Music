@@ -93,9 +93,11 @@ struct ArtistHomeSheet: View {
                 .environmentObject(theme)
         }
         .sheet(item: $selectedAlbum) { album in
-            AlbumDetailView(album: album)
-                .environmentObject(player)
-                .environmentObject(theme)
+            if let player = PlayerManager.shared {
+                AlbumDetailView(album: album)
+                    .environmentObject(player)
+                    .environmentObject(theme)
+            }
         }
     }
 
