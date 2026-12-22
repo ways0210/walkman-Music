@@ -139,8 +139,6 @@ enum UnblockService {
                 PlaybackDiag.shared.log("平台 \(candidate.rawValue)：没有可用于该平台的音源，跳过")
                 continue
             }
-                continue
-            }
 
             let cacheKey = resolutionCacheKey(
                 name: name,
