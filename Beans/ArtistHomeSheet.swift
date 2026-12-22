@@ -5,7 +5,6 @@ import SwiftUI
 @MainActor
 struct ArtistHomeSheet: View {
     @EnvironmentObject private var theme: ThemeStore
-    @EnvironmentObject private var player: PlayerManager
     @Environment(\.dismiss) private var dismiss
     let artistName: String
     var artistSource: SongSource = .netease
@@ -247,7 +246,7 @@ struct ArtistHomeSheet: View {
                 HStack(spacing: 12) {
                     GlassButton(title: "播放全部", systemName: "play.fill", prominent: true, expandsHorizontally: true) {
                         BeansHaptics.tap()
-                        player.play(songs: displayedHotSongs, startAt: 0)
+                        PlayerManager.shared?.play(songs: displayedHotSongs, startAt: 0)
                     }
                     followButton
                     if downloadFeatureUnlocked, displayedHotSongs.count > 1 {
@@ -272,7 +271,7 @@ struct ArtistHomeSheet: View {
                     ForEach(Array(displayedHotSongs.enumerated()), id: \.element.identityKey) { index, song in
                         Button {
                             BeansHaptics.tap()
-                            player.play(songs: displayedHotSongs, startAt: index)
+                            PlayerManager.shared?.play(songs: displayedHotSongs, startAt: index)
                         } label: {
                             HStack(spacing: 12) {
                                 Text("\(index + 1)")
@@ -313,12 +312,12 @@ struct ArtistHomeSheet: View {
                         .buttonStyle(.plain)
                         .contextMenu {
                             Button {
-                                player.playNext(song)
+                                PlayerManager.shared?.playNext(song)
                             } label: {
                                 Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
                             }
                             Button {
-                                player.play(songs: displayedHotSongs, startAt: index)
+                                PlayerManager.shared?.play(songs: displayedHotSongs, startAt: index)
                             } label: {
                                 Label("立即播放", systemImage: "play.fill")
                             }

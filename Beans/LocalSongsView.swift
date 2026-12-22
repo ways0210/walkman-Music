@@ -9,7 +9,8 @@ import UniformTypeIdentifiers
 /// 支持按歌曲名 / 歌手名 / 导入时间排序，删除支持单首和全部（不用左右滑动）。
 struct LocalSongsView: View {
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var player: PlayerManager
+    /// 这里不直接观察 player：它每 0.18 秒发一次播放进度，几百首的列表会被拖着一直重算
+    private var player: PlayerManager? { PlayerManager.shared }
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var favorites: FavoritesStore
@@ -196,12 +197,14 @@ struct LocalSongsView: View {
                 }
             }
             .fullScreenCover(isPresented: $showPlayer) {
-                PlayerView(isPresented: $showPlayer)
-                    .environmentObject(favorites)
-                    .environmentObject(player)
-                    .environmentObject(player.clock)
-                    .environmentObject(auth)
-                    .environmentObject(theme)
+                if let player {
+                    PlayerView(isPresented: $showPlayer)
+                        .environmentObject(favorites)
+                        .environmentObject(player)
+                        .environmentObject(player.clock)
+                        .environmentObject(auth)
+                        .environmentObject(theme)
+                }
             }
             .sheet(isPresented: $showDownloadPicker) {
                 DownloadedSongsPicker { urls in
@@ -511,7 +514,7 @@ struct LocalSongsView: View {
     private func deleteItems(_ removed: [LocalSongItem]) {
         guard !removed.isEmpty else { return }
         let removedPaths = Set(removed.map { store.fileURL(for: $0).path })
-        let playingPath = player.currentSong?.localFilePath
+        let playingPath = player?.currentSong?.localFilePath
         let wasPlayingDeleted = playingPath.map { removedPaths.contains($0) } ?? false
         for item in removed { store.delete(item) }
         if wasPlayingDeleted {
@@ -520,30 +523,30 @@ struct LocalSongsView: View {
     }
 
     private func deleteAllItems() {
-        let hadLocalPlaying = player.currentSong?.localFilePath != nil
+        let hadLocalPlaying = player?.currentSong?.localFilePath != nil
         store.deleteAll()
         selected.removeAll()
         isSelecting = false
-        if hadLocalPlaying, player.isPlaying { player.togglePlayPause() }
+        if hadLocalPlaying, player?.isPlaying == true { player?.togglePlayPause() }
         ToastCenter.shared.show("本地歌曲已清空")
     }
 
     private func playRandomLocalSong() {
         let remaining = songs
         guard !remaining.isEmpty else {
-            if player.isPlaying { player.togglePlayPause() }
+            if player?.isPlaying == true { player?.togglePlayPause() }
             ToastCenter.shared.show("本地歌曲已删空，播放已停止")
             return
         }
         let index = Int.random(in: 0..<remaining.count)
-        player.play(songs: remaining.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
+        player?.play(songs: remaining.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
         ToastCenter.shared.show("原歌曲已删除，随机播放《\(remaining[index].title)》")
     }
 
     private func play(from index: Int) {
         let list = displaySongs
         guard list.indices.contains(index) else { return }
-        player.play(songs: list.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
+        player?.play(songs: list.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
         // 直接进正常播放页，返回时回到本地歌曲目录
         showPlayer = true
     }

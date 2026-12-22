@@ -950,18 +950,18 @@ extension View {
 
 private struct BeansDetailMiniPlayerModifier: ViewModifier {
     @EnvironmentObject private var auth: AuthStore
-    @EnvironmentObject private var player: PlayerManager
     @EnvironmentObject private var theme: ThemeStore
     @ObservedObject private var favorites = FavoritesStore.shared
-    /// 这里如果直接看 player.currentSong，整页会跟着每 0.18 秒的播放进度一起重算，
-    /// 列表长一点就明显掉帧。换成只在换歌时变动的轻量广播。
+    /// 这里如果直接观察 player，整页会跟着每 0.18 秒的播放进度一起重算，
+    /// 列表长一点就明显掉帧。换歌状态走轻量广播，播放器实例只从静态弱引用拿。
     @ObservedObject private var nowPlaying = NowPlayingFlag.shared
     @State private var showPlayer = false
 
     func body(content: Content) -> some View {
+        let player = PlayerManager.shared
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if nowPlaying.key != nil {
+                if nowPlaying.key != nil, let player {
                     MiniPlayerView(
                         showPlayer: $showPlayer,
                         presentation: .dock
@@ -976,16 +976,18 @@ private struct BeansDetailMiniPlayerModifier: ViewModifier {
             }
             .fullScreenCover(isPresented: $showPlayer) {
                 // 详情页使用与主页相同的播放页容器，确保顶部下拉手势可以关闭播放器。
-                BeansNowPlayingPresentation(
-                    isPresented: $showPlayer,
-                    usesSystemInteractiveDismissal: false
-                ) {
-                    PlayerView(isPresented: $showPlayer)
-                        .environmentObject(auth)
-                        .environmentObject(player)
-                        .environmentObject(player.clock)
-                        .environmentObject(theme)
-                        .environmentObject(favorites)
+                if let player {
+                    BeansNowPlayingPresentation(
+                        isPresented: $showPlayer,
+                        usesSystemInteractiveDismissal: false
+                    ) {
+                        PlayerView(isPresented: $showPlayer)
+                            .environmentObject(auth)
+                            .environmentObject(player)
+                            .environmentObject(player.clock)
+                            .environmentObject(theme)
+                            .environmentObject(favorites)
+                    }
                 }
             }
     }

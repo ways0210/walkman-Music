@@ -563,8 +563,13 @@ final class PlayerManager: NSObject, ObservableObject {
         }
     }
 
+    /// 不订阅播放状态、只想点歌的地方（歌手主页、下载面板等）从这里拿实例，
+    /// 用 @EnvironmentObject 会被播放进度每 0.18 秒带着整页重画。
+    private(set) static weak var shared: PlayerManager?
+
     override init() {
         super.init()
+        PlayerManager.shared = self
         softwareVolume = min(max(defaults.object(forKey: softwareVolumeKey) as? Double ?? 1.0, 0), 1)
         fadeEnabled = defaults.bool(forKey: fadeEnabledKey)
         fadeDurationMs = defaults.object(forKey: fadeDurationKey) as? Int ?? 1000

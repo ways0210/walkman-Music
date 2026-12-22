@@ -22,6 +22,15 @@ final class DownloadedLibraryIndex: ObservableObject {
     private let directory: URL = DownloadNameOrder.downloadDirectory
     private let workQueue = DispatchQueue(label: "beans.download.index", qos: .utility)
     private var didScanLegacy = false
+    /// 列表里每行都要问一次「下过没」，以前每次都遍历全部条目 + 磁盘 stat，
+    /// 几百首的列表一滑就掉帧。这里把「文件还在不在」和「某首歌有哪些音质」都记在内存里。
+    private var fileSetCache: Set<String>?
+    private var qualityCache: [String: Set<ThirdPartyAudioQuality>] = [:]
+
+    private func invalidateLookupCaches() {
+        fileSetCache = nil
+        qualityCache.removeAll()
+    }
 
     private var manifestURL: URL {
         directory.appendingPathComponent(".download-manifest.json")
@@ -42,6 +51,7 @@ final class DownloadedLibraryIndex: ObservableObject {
     func downloadedQualities(name: String, artist: String) -> Set<ThirdPartyAudioQuality> {
         let key = Self.normalizedKey(name: name, artist: artist)
         guard !key.isEmpty else { return [] }
+        if let cached = qualityCache[key] { return cached }
         var result: Set<ThirdPartyAudioQuality> = []
         for entry in entries where entry.key == key {
             guard fileExists(entry.fileName) else { continue }
@@ -49,6 +59,7 @@ final class DownloadedLibraryIndex: ObservableObject {
                 result.insert(quality)
             }
         }
+        qualityCache[key] = result
         return result
     }
 
@@ -59,7 +70,16 @@ final class DownloadedLibraryIndex: ObservableObject {
     /// 真实文件还在，才算下载过；文件被删或还没落盘都不算。
     func fileExists(_ fileName: String) -> Bool {
         guard !fileName.isEmpty else { return false }
-        return FileManager.default.fileExists(atPath: directory.appendingPathComponent(fileName).path)
+        return existingFileNames().contains(fileName)
+    }
+
+    /// 下载目录里的文件名一次性读进来复用，别每行都去 stat 磁盘
+    private func existingFileNames() -> Set<String> {
+        if let fileSetCache { return fileSetCache }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let set = Set(names.filter { !$0.hasPrefix(".") })
+        fileSetCache = set
+        return set
     }
 
     // MARK: - 写入
@@ -70,6 +90,7 @@ final class DownloadedLibraryIndex: ObservableObject {
         let fileName = fileURL.lastPathComponent
         let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path)
         let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        invalidateLookupCaches()
         entries.removeAll { $0.key == key && $0.fileName == fileName }
         entries.append(
             Entry(
@@ -87,6 +108,7 @@ final class DownloadedLibraryIndex: ObservableObject {
 
     /// 磁盘现状变了（删过歌、换过命名顺序）就重新对账。
     func reload() {
+        invalidateLookupCaches()
         let names = Set((try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [])
             .filter { !$0.hasPrefix(".") }
         let before = entries.count
