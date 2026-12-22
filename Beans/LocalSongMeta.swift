@@ -29,8 +29,10 @@ final class LocalSongMetaStore: ObservableObject {
         return URL(string: raw)
     }
 
-    /// 本地歌曲的歌词缓存 key：用「歌名 + 主歌手 + 时长」而不是文件路径，
-    /// 这样同一首歌下载前后、改过文件名都命中同一份，切歌来回也不会错。
+    /// 本地歌曲的歌词缓存 key。
+    /// 老版本用「歌名 + 主歌手 + 时长」，但时长读不到时是 0、歌手也可能为空，
+    /// 几首歌算出来的 key 会撞在一起，于是出现「这首歌显示上一首的歌词」。
+    /// 现在文件直接用文件名做主键（同目录下唯一，也不怕时长读失败）。
     static func lyricKey(name: String, artist: String, duration: Double) -> String {
         let title = DownloadedLibraryIndex.normalize(name)
         let artistKey = DownloadedLibraryIndex.normalize(DownloadedLibraryIndex.primaryArtist(artist))
@@ -39,37 +41,33 @@ final class LocalSongMetaStore: ObservableObject {
     }
 
     static func lyricKey(for song: Song) -> String {
-        lyricKey(name: song.name, artist: song.artists, duration: song.duration)
+        if let path = song.localFilePath, !path.isEmpty {
+            let file = (path as NSString).lastPathComponent.lowercased()
+            if !file.isEmpty { return "local-file:v2:\(file)" }
+        }
+        return lyricKey(name: song.name, artist: song.artists, duration: song.duration)
     }
 
     /// 按歌曲本身取歌词：先看新 key，再兼容旧的文件路径 key（命中就顺手搬到新 key）
     func cachedLyric(for song: Song) -> [LyricLine]? {
+        // 只认新 key：老 key 里可能躺着别人歌词的错误缓存，宁可从新搜一遍
         let key = Self.lyricKey(for: song)
-        if let cached = LyricsCache.shared.value(for: key) {
-            let parsed = LyricParser.parse(
-                cached.lyric,
-                translationRaw: cached.translation,
-                wordRaw: cached.wordTiming,
-                wordFormat: cached.wordFormat
-            )
-            if !parsed.isEmpty { return parsed }
-        }
-        guard let path = song.localFilePath, !path.isEmpty,
-              let legacy = LyricsCache.shared.value(for: "local:\(path)") else { return nil }
-        LyricsCache.shared.save(
-            lyric: legacy.lyric,
-            translation: legacy.translation,
-            wordTiming: legacy.wordTiming,
-            wordFormat: legacy.wordFormat,
-            for: key
-        )
+        guard let cached = LyricsCache.shared.value(for: key, verifyingTitle: song.name) else { return nil }
         let parsed = LyricParser.parse(
-            legacy.lyric,
-            translationRaw: legacy.translation,
-            wordRaw: legacy.wordTiming,
-            wordFormat: legacy.wordFormat
+            cached.lyric,
+            translationRaw: cached.translation,
+            wordRaw: cached.wordTiming,
+            wordFormat: cached.wordFormat
         )
         return parsed.isEmpty ? nil : parsed
+    }
+
+    /// 清掉这首歌的歌词缓存（重新搜之前先清，免得旧的错歌词一直命中）
+    func clearLyric(for song: Song) {
+        LyricsCache.shared.remove(for: Self.lyricKey(for: song))
+        if let path = song.localFilePath, !path.isEmpty {
+            LyricsCache.shared.remove(for: "local:\(path)")
+        }
     }
 
     func cachedLyric(forPath path: String) -> [LyricLine]? {
@@ -175,12 +173,14 @@ final class LocalSongMetaStore: ObservableObject {
         let key = Self.lyricKey(name: title, artist: artist, duration: duration)
         if LyricsCache.shared.value(for: key) != nil { return }
         if let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: songID),
-           let raw = result.lrc, !raw.isEmpty {
+           let raw = result.lrc, !raw.isEmpty,
+           Self.isUsableLyric(raw) {
             LyricsCache.shared.save(
                 lyric: raw,
                 translation: result.tlyric,
                 wordTiming: result.yrc,
                 wordFormat: result.yrc == nil ? nil : LyricWordFormat.neteaseYRC,
+                title: title,
                 for: key
             )
         }
@@ -200,40 +200,67 @@ final class LocalSongMetaStore: ObservableObject {
             .lowercased()
     }
 
+    /// 只有这种歌词才值得存：太短的、纯占位提示的都不要
+    static func isUsableLyric(_ raw: String) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count >= 30 else { return false }
+        let placeholders = ["纯音乐", "暂无歌词", "歌词加载失败", "instrumental", "Instrumental"]
+        // 整段只有一句占位提示（不超过 120 个字）就丢掉
+        if text.count < 120, placeholders.contains(where: { text.contains($0) }) { return false }
+        return true
+    }
+
     private static func bestMatch(title: String, artist: String, duration: Double, in list: [Song]) -> Song? {
         let targetTitle = normalized(title)
+        guard !targetTitle.isEmpty else { return nil }
         let targetArtist = normalized(artist)
         var best: (Song, Int)?
+        var looseBest: (Song, Int)?
+
         for candidate in list {
             let candidateTitle = normalized(candidate.name)
             guard !candidateTitle.isEmpty else { continue }
+
             let titleScore: Int
             if candidateTitle == targetTitle {
-                titleScore = 100
+                titleScore = 200
             } else if candidateTitle.contains(targetTitle) || targetTitle.contains(candidateTitle) {
-                titleScore = 40
+                // 只差「Live / 伴奏 / 版」这类尾巴才勉强算同一首，
+                // 短名字互相包含（比如「红雨」和「雨」）会配到完全不同的歌，直接不要
+                guard min(candidateTitle.count, targetTitle.count) >= 3 else { continue }
+                titleScore = 60
             } else {
                 continue
             }
+
             let candidateArtists = candidate.artists
                 .components(separatedBy: ["/", "&", "、", ",", "，", ";", "；"])
                 .map(normalized)
                 .filter { !$0.isEmpty }
-            let artistScore = (!targetArtist.isEmpty && candidateArtists.contains { $0.contains(targetArtist) || targetArtist.contains($0) }) ? 60 : 0
-            // 时长是压过同名翻唱最靠谱的一条：差 2 秒内几乎就是同一版，
-            // 差 15 秒以上基本可以判定不是这首歌
+            let artistMatched = !targetArtist.isEmpty && candidateArtists.contains {
+                $0.contains(targetArtist) || targetArtist.contains($0)
+            }
+
             var durationScore = 0
             if duration > 1, candidate.duration > 1 {
                 let diff = abs(candidate.duration - duration)
-                if diff <= 2 { durationScore = 45 }
-                else if diff <= 5 { durationScore = 20 }
-                else if diff > 15 { durationScore = -70 }
+                // 差 8 秒以上基本不是同一版，直接跳过
+                if diff > 8 { continue }
+                durationScore = diff <= 2 ? 80 : (diff <= 5 ? 40 : 10)
             }
-            let score = titleScore + artistScore + durationScore
-            if best == nil || score > best!.1 {
-                best = (candidate, score)
+
+            if !targetArtist.isEmpty, artistMatched {
+                // 歌名对上、歌手也对上：这是我们要的
+                let score = titleScore + 120 + durationScore
+                if best == nil || score > best!.1 { best = (candidate, score) }
+            } else if candidateTitle == targetTitle {
+                // 歌手一路对不上（本地歌手写成「群星」「未知」等情况）：
+                // 只有歌名一模一样、时长也几乎一样才敢用，否则宁可没歌词
+                let score = titleScore + durationScore
+                if duration <= 1 || candidate.duration <= 1 { continue }
+                if looseBest == nil || score > looseBest!.1 { looseBest = (candidate, score) }
             }
         }
-        return best?.0
+        return best?.0 ?? looseBest?.0
     }
 }

@@ -9,13 +9,16 @@ final class LyricsCache {
         let translation: String?
         let wordTiming: String?
         let wordFormat: String?
+        /// 存进来时这首歌叫啥，用来挡住「key 撞车拿到别人歌词」
+        let title: String?
         let savedAt: Date
 
-        init(lyric: String, translation: String?, wordTiming: String?, wordFormat: String?, savedAt: Date) {
+        init(lyric: String, translation: String?, wordTiming: String?, wordFormat: String?, title: String?, savedAt: Date) {
             self.lyric = lyric
             self.translation = translation
             self.wordTiming = wordTiming
             self.wordFormat = wordFormat
+            self.title = title
             self.savedAt = savedAt
         }
 
@@ -25,6 +28,7 @@ final class LyricsCache {
             translation = try container.decodeIfPresent(String.self, forKey: .translation)
             wordTiming = try container.decodeIfPresent(String.self, forKey: .wordTiming)
             wordFormat = try container.decodeIfPresent(String.self, forKey: .wordFormat)
+            title = try container.decodeIfPresent(String.self, forKey: .title)
             savedAt = try container.decode(Date.self, forKey: .savedAt)
         }
     }
@@ -34,21 +38,46 @@ final class LyricsCache {
 
     private init() {}
 
-    func value(for key: String) -> (lyric: String, translation: String?, wordTiming: String?, wordFormat: LyricWordFormat?)? {
+    func value(
+        for key: String,
+        verifyingTitle: String? = nil
+    ) -> (lyric: String, translation: String?, wordTiming: String?, wordFormat: LyricWordFormat?)? {
         let safeKey = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
         guard let data = UserDefaults.standard.data(forKey: prefix + safeKey),
               let entry = try? JSONDecoder().decode(Entry.self, from: data),
               Date().timeIntervalSince(entry.savedAt) < maxAge,
               !entry.lyric.isEmpty else { return nil }
+        // 存的内容不是这首歌的（key 撞车），当成没缓存
+        if let verifyingTitle, let stored = entry.title,
+           !stored.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           Self.titleKey(stored) != Self.titleKey(verifyingTitle) {
+            return nil
+        }
         return (entry.lyric, entry.translation, entry.wordTiming, entry.wordFormat.flatMap(LyricWordFormat.init(rawValue:)))
     }
 
-    func save(lyric: String, translation: String?, wordTiming: String? = nil, wordFormat: LyricWordFormat? = nil, for key: String) {
+    func save(
+        lyric: String,
+        translation: String?,
+        wordTiming: String? = nil,
+        wordFormat: LyricWordFormat? = nil,
+        title: String? = nil,
+        for key: String
+    ) {
         guard !lyric.isEmpty else { return }
         let safeKey = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
-        let entry = Entry(lyric: lyric, translation: translation, wordTiming: wordTiming, wordFormat: wordFormat?.rawValue, savedAt: Date())
+        let entry = Entry(lyric: lyric, translation: translation, wordTiming: wordTiming, wordFormat: wordFormat?.rawValue, title: title, savedAt: Date())
         guard let data = try? JSONEncoder().encode(entry) else { return }
         UserDefaults.standard.set(data, forKey: prefix + safeKey)
+    }
+
+    private static func titleKey(_ value: String) -> String {
+        value
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .replacingOccurrences(of: " ", with: "")
+            .replacingOccurrences(of: "（", with: "(")
+            .replacingOccurrences(of: "）", with: ")")
+            .lowercased()
     }
 
     /// 换掉某首歌的歌词时，把旧的那条删掉，免得缓存越堆越多

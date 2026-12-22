@@ -6471,6 +6471,7 @@ struct PlayerView: View {
                 translation: nil,
                 wordTiming: hit.wordRaw,
                 wordFormat: hit.wordFormat,
+                title: song.localFilePath == nil ? nil : song.name,
                 for: key
             )
             LyricTranslationService.clearMiss(key)

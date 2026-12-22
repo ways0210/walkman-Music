@@ -428,8 +428,16 @@ final class ArtistPortraitStore {
 
     private static func pick(_ artists: [Artist], name: String) -> URL? {
         let target = normalized(name)
+        guard !target.isEmpty else { return nil }
+        // 名字对不上就不拿：以前这里会退到"第一个搜索结果"，
+        // 搜「S.H.E」返回的第一条经常是别人，写真就变成陌生人了
         let matched = artists.first { normalized($0.name) == target }
-        return Self.hd((matched ?? artists.first)?.coverURL)
+            ?? artists.first { candidate in
+                let other = normalized(candidate.name)
+                guard !other.isEmpty else { return false }
+                return other.contains(target) || target.contains(other)
+            }
+        return Self.hd(matched?.coverURL)
     }
 
     private static func search(name: String, source: SongSource) async -> [URL] {
@@ -437,13 +445,8 @@ final class ArtistPortraitStore {
         var found: [URL] = []
         var seen = Set<String>()
 
-        // 先用必应的高清真人写真（观感好），官方歌手图只在后面垫底
-        let web = await Self.bingPortraits(keyword: name)
-        for url in web where seen.insert(url.absoluteString).inserted {
-            found.append(url)
-        }
-
-        // 官方图按「这首歌来自哪个平台」优先，与是否登录无关
+        // 官方歌手图在前：名字是平台给了 id 认过的，不会认错人。
+        // 必应的图虽然清楚，但搜歌手名经常返回同名素人、童年照，只能当补充。
         var order: [SongSource] = []
         for candidate in [source, .netease, .qq, .kugou] where !order.contains(candidate) {
             order.append(candidate)
@@ -469,6 +472,15 @@ final class ArtistPortraitStore {
             }
             guard let url, seen.insert(url.absoluteString).inserted else { continue }
             found.append(url)
+        }
+
+        // 官方图不够热闹时，用必应图补几张（排在后面，轮换也能轮到）
+        if found.count < 3 {
+            let web = await Self.bingPortraits(keyword: name)
+            for url in web where seen.insert(url.absoluteString).inserted {
+                found.append(url)
+                if found.count >= 6 { break }
+            }
         }
 
         return Array(found.prefix(8))
