@@ -189,6 +189,12 @@ final class PlayerManager: NSObject, ObservableObject {
     private var lastListeningProgress: Double?
     private var lastListeningSongKey: String?
     private var pendingListeningDuration: TimeInterval = 0
+    /// 听歌排行：这一轮连续播放攒了多少秒，攒够 60 秒记一次
+    private var playRankSegmentSeconds: TimeInterval = 0
+    private var playRankSegmentKey: String?
+    private var playRankCountedThisRound = false
+    /// 听歌排行：歌名+歌手归一化后 -> 次数（不分平台，本地和网络合并算一首）
+    @Published private(set) var playRank: [String: PlayRankEntry] = [:]
     /// 单调时钟记录当前实际播放片段，不依赖歌曲进度，避免拖动/切歌放大统计。
     private var listeningSegmentStartedUptime: TimeInterval?
     private var lastListeningPublishUptime = 0.0
@@ -608,6 +614,7 @@ final class PlayerManager: NSObject, ObservableObject {
         }
         loadHistory()
         loadPlayCounts()
+        loadPlayRank()
         listeningDuration = Self.storedListeningDuration
         lastListeningPublishUptime = ProcessInfo.processInfo.systemUptime
         restorePersistedPlaybackState()
@@ -2863,6 +2870,10 @@ final class PlayerManager: NSObject, ObservableObject {
             if elapsed > 0 {
                 pendingListeningDuration += elapsed
                 listeningSegmentStartedUptime = now
+                // 听歌排行：同一首连续听，攒满 60 秒才记一次（暂停不清零，暂停期间不计时）
+                if let song = currentSong {
+                    recordPlayRank(song: song, elapsed: elapsed)
+                }
             }
         }
         let uptime = ProcessInfo.processInfo.systemUptime
@@ -3363,6 +3374,71 @@ final class PlayerManager: NSObject, ObservableObject {
         guard let data = defaults.data(forKey: historyKey),
               let saved = try? JSONDecoder().decode([Song].self, from: data) else { return }
         history = saved
+    }
+
+    // MARK: - 听歌排行（同名同歌手不分平台，连续听满 1 分钟才记一次）
+
+    struct PlayRankEntry: Codable, Equatable {
+        var title: String
+        var artist: String
+        var count: Int
+        var lastAt: Date
+    }
+
+    private let playRankKey = "beans.playrank.v1"
+
+    /// 排行用的合并口径：歌名 + 主歌手，忽略大小写、空格和全角半角差异
+    static func playRankIdentity(title: String, artist: String) -> String {
+        func normalize(_ text: String) -> String {
+            let folded = text.folding(options: [.caseInsensitive, .widthInsensitive, .diacriticInsensitive], locale: nil)
+            return folded.replacingOccurrences(of: " ", with: "")
+                .replacingOccurrences(of: "　", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        let primaryArtist = artist
+            .components(separatedBy: CharacterSet(charactersIn: "/、,，&;；"))
+            .first.map { $0 } ?? artist
+        return normalize(title) + "|" + normalize(primaryArtist)
+    }
+
+    private func loadPlayRank() {
+        guard let data = defaults.data(forKey: playRankKey),
+              let saved = try? JSONDecoder().decode([String: PlayRankEntry].self, from: data) else { return }
+        playRank = saved
+    }
+
+    private func recordPlayRank(song: Song, elapsed: TimeInterval) {
+        let key = Self.playRankIdentity(title: song.name, artist: song.artists)
+        if playRankSegmentKey != key {
+            playRankSegmentKey = key
+            playRankSegmentSeconds = 0
+            playRankCountedThisRound = false
+        }
+        playRankSegmentSeconds += elapsed
+        guard !playRankCountedThisRound, playRankSegmentSeconds >= 60 else { return }
+        playRankCountedThisRound = true
+        var entry = playRank[key] ?? PlayRankEntry(
+            title: song.name,
+            artist: song.artists,
+            count: 0,
+            lastAt: Date()
+        )
+        entry.count += 1
+        entry.title = song.name
+        entry.artist = song.artists
+        entry.lastAt = Date()
+        playRank[key] = entry
+        if let data = try? JSONEncoder().encode(playRank) {
+            defaults.set(data, forKey: playRankKey)
+        }
+    }
+
+    /// 听歌排行列表：次数多的在前，次数相同按最近听过排序
+    var playRankList: [PlayRankEntry] {
+        playRank.values.sorted { a, b in
+            if a.count != b.count { return a.count > b.count }
+            return a.lastAt > b.lastAt
+        }
     }
 
     private func bumpPlayCount(_ song: Song) {

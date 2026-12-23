@@ -2383,6 +2383,7 @@ struct SettingsView: View {
     @State private var diagnosticsExpanded = false
     @State private var backupIncludeAccounts = true
     @State private var backupIncludeWallpapers = false
+    @State private var backupIncludePhotos = true
     @State private var backupMessage: String?
     @State private var clearingImageCache = false
     @State private var showAccountHub = false
@@ -4707,7 +4708,11 @@ struct SettingsView: View {
                     .tint(Color.beansAmber)
                     .font(BeansFont.appFont(13))
                 Divider().opacity(0.35)
-                Text("默认不带账号登录信息；关闭壁纸后只备份普通设置，不写入壁纸图片数据")
+                Toggle("备份上传的写真与歌词", isOn: $backupIncludePhotos)
+                    .tint(Color.beansAmber)
+                    .font(BeansFont.appFont(13))
+                Divider().opacity(0.35)
+                Text("默认带账号和上传的写真；关闭壁纸后只备份普通设置，不写入壁纸图片数据")
                     .font(BeansFont.appFont(11))
                     .foregroundStyle(Color.beansComment)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -4719,7 +4724,7 @@ struct SettingsView: View {
             HStack(spacing: 10) {
                 backupActionButton(icon: "square.and.arrow.up", title: "导出备份") {
                     BeansHaptics.tap()
-                    exportBackup(includeAccounts: backupIncludeAccounts, includeWallpapers: backupIncludeWallpapers)
+                    exportBackup(includeAccounts: backupIncludeAccounts, includeWallpapers: backupIncludeWallpapers, includePhotos: backupIncludePhotos)
                 }
                 backupActionButton(icon: "square.and.arrow.down", title: "导入恢复") {
                     BeansHaptics.tap()
@@ -4945,11 +4950,12 @@ struct SettingsView: View {
             || (!includeWallpapers && isWallpaperBackupKey(key))
             || isPrivacyBackupKey(key)
             || key == "beans.backup.meta"
+            || key.hasPrefix("beans.backup.files.")
             || key == "beans.font.restore"
     }
 
     /// 导出：收集本 App 设置，排除账号、搜索记录和日志，交给系统原生导出面板
-    private func exportBackup(includeAccounts: Bool, includeWallpapers: Bool) {
+    private func exportBackup(includeAccounts: Bool, includeWallpapers: Bool, includePhotos: Bool = true) {
         let defaults = UserDefaults.standard
         var payload: [String: Any] = [:]
         if includeWallpapers {
@@ -4981,6 +4987,13 @@ struct SettingsView: View {
                 "name": font.name,
                 "data": font.data.base64EncodedString(),
             ] as [String: Any]
+        }
+        // 上传的写真和自选封面都是文件，单独打包成 base64 一起带走
+        if includePhotos {
+            let photos = ArtistPhotoLibrary.shared.exportForBackup()
+            if !photos.isEmpty { payload["beans.backup.files.artistPhotos"] = photos }
+            let covers = CustomSongCoverStore.shared.exportForBackup()
+            if !covers.isEmpty { payload["beans.backup.files.customCovers"] = covers }
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
         payload["beans.backup.meta"] = [
@@ -5055,6 +5068,15 @@ struct SettingsView: View {
         theme.reloadWallpapersFromBackup()
         // 恢复歌词背景图片：路径变化时按备份的 base64 重建文件
         LyricBackgroundStore.restoreFromBackup()
+        // 恢复上传的写真和自选封面（文件不在 UserDefaults 里，要单独写盘）
+        if let photos = json["beans.backup.files.artistPhotos"] as? [String: Any], !photos.isEmpty {
+            ArtistPhotoLibrary.shared.restoreFromBackup(photos)
+            count += 1
+        }
+        if let covers = json["beans.backup.files.customCovers"] as? [[String: Any]], !covers.isEmpty {
+            CustomSongCoverStore.shared.restoreFromBackup(covers)
+            count += 1
+        }
         // 恢复字体文件
         if let fontPayload = json["beans.font.restore"] as? [String: Any],
            let name = fontPayload["name"] as? String,

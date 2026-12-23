@@ -123,6 +123,43 @@ final class CustomSongCoverStore: ObservableObject {
         pruneMissingFiles()
     }
 
+    // MARK: - 备份与恢复（自选封面/写真也是文件，要跟着备份走）
+
+    func exportForBackup() -> [[String: String]] {
+        var result: [[String: String]] = []
+        for (key, entry) in entries {
+            let url = directory.appendingPathComponent(entry.filename)
+            guard let data = try? Data(contentsOf: url) else { continue }
+            result.append([
+                "songKey": key,
+                "filename": entry.filename,
+                "sourceURL": entry.sourceCoverURL ?? "",
+                "data": data.base64EncodedString(),
+            ])
+        }
+        return result
+    }
+
+    func restoreFromBackup(_ payload: [[String: Any]]) {
+        var restored = 0
+        var merged = entries
+        for item in payload {
+            guard let songKey = item["songKey"] as? String,
+                  let filename = item["filename"] as? String,
+                  let base64 = item["data"] as? String,
+                  let data = Data(base64Encoded: base64) else { continue }
+            let target = directory.appendingPathComponent(filename)
+            guard (try? data.write(to: target)) != nil else { continue }
+            let source = (item["sourceURL"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            merged[songKey] = Entry(filename: filename, sourceCoverURL: source, videoAudioEnabled: nil)
+            restored += 1
+        }
+        entries = merged
+        persist()
+        revision &+= 1
+        BeansLogger.shared.log("恢复自选封面/写真 \(restored) 个", level: .info)
+    }
+
     func url(for song: Song?) -> URL? {
         guard let song, var entry = entries[song.identityKey] else { return nil }
         let url = directory.appendingPathComponent(entry.filename)

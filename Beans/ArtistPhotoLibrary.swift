@@ -161,6 +161,62 @@ final class ArtistPhotoLibrary: ObservableObject {
         return before
     }
 
+    // MARK: - 备份与恢复
+    // 写真图片是文件，不在 UserDefaults 里，不单独打包的话换机恢复后写真会全丢。
+
+    /// 导出全部本地上传的写真：{ 歌手目录名: [压缩后的 base64 图片] }
+    func exportForBackup() -> [String: [String]] {
+        var result: [String: [String]] = [:]
+        let folders = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        for name in folders.sorted() where !name.hasPrefix(".") {
+            var files: [String] = []
+            for url in listPhotos(folderKey: name) {
+                guard let data = try? Data(contentsOf: url),
+                      let image = UIImage(data: data),
+                      let jpeg = Self.backupCompressed(image) else { continue }
+                files.append(jpeg.base64EncodedString())
+            }
+            if !files.isEmpty { result[name] = files }
+        }
+        return result
+    }
+
+    func restoreFromBackup(_ payload: [String: Any]) {
+        var restored = 0
+        let stamp = Int(Date().timeIntervalSince1970 * 1000)
+        for (folderName, value) in payload {
+            guard let list = value as? [String] else { continue }
+            let key = Self.folderKey(folderName)
+            guard !key.isEmpty else { continue }
+            let folder = root.appendingPathComponent(key, isDirectory: true)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (index, base64) in list.enumerated() {
+                guard let data = Data(base64Encoded: base64), UIImage(data: data) != nil else { continue }
+                let name = String(format: "restored-%013d-%02d.jpg", stamp, index)
+                guard (try? data.write(to: folder.appendingPathComponent(name))) != nil else { continue }
+                restored += 1
+            }
+        }
+        cache.removeAll()
+        revision &+= 1
+        BeansLogger.shared.log("恢复本地上传写真 \(restored) 张", level: .info)
+    }
+
+    /// 备份用的压缩：长边压到 1400，够看但不会把备份撑到几百兆
+    private static func backupCompressed(_ image: UIImage) -> Data? {
+        let maxSide: CGFloat = 1400
+        let size = image.size
+        guard size.width > 1, size.height > 1 else { return image.jpegData(compressionQuality: 0.7) }
+        let scale = min(1, maxSide / max(size.width, size.height))
+        guard scale < 1 else { return image.jpegData(compressionQuality: 0.7) }
+        let target = CGSize(width: size.width * scale, height: size.height * scale)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: target, format: format)
+        let resized = renderer.image { _ in image.draw(in: CGRect(origin: .zero, size: target)) }
+        return resized.jpegData(compressionQuality: 0.7)
+    }
+
     // MARK: - 内部
 
     private static let imageExtensions: Set<String> = ["jpg", "jpeg", "png", "heic"]

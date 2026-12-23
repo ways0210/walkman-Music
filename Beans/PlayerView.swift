@@ -1660,6 +1660,10 @@ struct PlayerView: View {
         .onChange(of: iPadLandscapeLayoutData) { newValue in
             IPadLandscapeLayoutStore.save(newValue)
         }
+        // 播放页自己再垫一层主题底色：容器那层的底色在某些入口（本地歌曲这类
+        // 没封面的场景）会被转场再清一次，底部就露出下面那条列表。这层只画在最底下，
+        // 播放页自己画的封面/写真背景仍然盖在它上面。
+        .background(Color.beansBackground.ignoresSafeArea())
         .onAppear {
             // 布局编辑只在当前播放器会话内有效，不保留上次退出时的打开状态。
             UserDefaults.standard.removeObject(forKey: "beans.playerLayoutMode")
