@@ -1017,6 +1017,7 @@ struct LibraryView: View {
                 GlassButton(title: "导入歌单", systemName: "doc.on.clipboard") {
                     showImportPlaylistSheet = true
                 }
+                Spacer(minLength: 8)
                 Button {
                     BeansHaptics.tap()
                     Task { await syncAllCloudPlaylists() }

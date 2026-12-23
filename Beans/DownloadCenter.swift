@@ -110,9 +110,8 @@ final class DownloadCenter: ObservableObject {
                     try? FileManager.default.removeItem(at: downloaded.url)
                     DownloadedLibraryIndex.shared.reload()
                     self.update(id) { $0.detail = "已替换本地歌曲 \(downloaded.actualQuality.displayName)" }
-                } else {
-                    ToastCenter.shared.show("下载完成：\(song.name)", duration: 2.6)
                 }
+                // 下载成功不再弹提示：进度和结果都写在「下载管理」的列表里，别打断听歌。
                 BeansLogger.shared.log("队列下载完成：\(song.name)（\(downloaded.actualQuality.rawValue)）", level: .info)
             case .failure(let error):
                 self.update(id) {

@@ -17,6 +17,24 @@ private struct BeansProfileGlobalFrameKey: PreferenceKey {
     }
 }
 
+/// 「我的」页内容实际高度：用来判断一屏放不放得下，放得下就把上下滑动关掉。
+private struct BeansProfileContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// 「我的」页可视区域高度（ScrollView 自己的高度），和内容高度比就知道要不要关掉滑动。
+private struct BeansProfileViewportHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
 private struct BeansProfileThemeRevealOverlay: View {
     let snapshot: UIImage
     let origin: CGPoint
@@ -155,6 +173,8 @@ struct ProfileView: View {
     @State private var themeRevealOrigin = CGPoint.zero
     @State private var themeRevealProgress: CGFloat = 0
     @State private var profileGlobalFrame = CGRect.zero
+    @State private var profileContentHeight: CGFloat = 0
+    @State private var profileViewportHeight: CGFloat = 0
     /// 手动检查更新
     @State private var checkingUpdate = false
     @State private var updateResult: UpdateChecker.CheckResult?
@@ -392,9 +412,15 @@ struct ProfileView: View {
     /// 顶部只有一个颜色切换按钮（标题已去掉，页面本身就是设置）
     private var header: some View {
         HStack(alignment: .center) {
-            Text("设置")
-                .font(BeansFont.appFont(30, .bold))
-                .foregroundStyle(Color.beansLabel)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("设置")
+                    .font(BeansFont.appFont(30, .bold))
+                    .foregroundStyle(Color.beansLabel)
+                // 版本号从页面最底下提到标题下面，页面才能收紧到一屏
+                Text(appVersionText)
+                    .font(BeansFont.appFont(11))
+                    .foregroundStyle(Color.beansComment.opacity(0.8))
+            }
             Spacer()
             profileThemeToggleButton
         }
@@ -404,9 +430,14 @@ struct ProfileView: View {
     private var appleHeader: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(alignment: .center) {
-                Text("设置")
-                    .font(BeansFont.appFont(30, .bold))
-                    .foregroundStyle(Color.beansLabel)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("设置")
+                        .font(BeansFont.appFont(30, .bold))
+                        .foregroundStyle(Color.beansLabel)
+                    Text(appVersionText)
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment.opacity(0.8))
+                }
                 Spacer(minLength: 12)
                 profileThemeToggleButton
             }
@@ -616,7 +647,7 @@ struct ProfileView: View {
             // 实例级 UITabBar 清透风格（固定全透明，无需调节）
             TabBarAppearanceConfigurator()
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: isNativeClean ? 26 : 22) {
+                VStack(alignment: .leading, spacing: isNativeClean ? 18 : 15) {
                     if isNativeClean {
                         appleHeader
                     } else {
@@ -633,10 +664,10 @@ struct ProfileView: View {
                     profileEntryCard(for: .theme) { focusedSettingsGroup = .theme }
                     profileEntryCard(for: .playback) { focusedSettingsGroup = .playback }
                     profileEntryCard(for: .account) { focusedSettingsGroup = .account }
+                    // 下载管理比备份更常用，往上挪；备份清理这类低频操作压到最后
+                    downloadManagerCard
                     profileEntryCard(for: .backup) { focusedSettingsGroup = .backup }
                     sourceManagerCard
-                    downloadManagerCard
-                    profileVersionFooter
                     if BeansDeveloperAccess.isAuthorized {
                         developerToolsCard
                     }
@@ -645,9 +676,34 @@ struct ProfileView: View {
                 .padding(.top, isNativeClean ? 14 : 8)
                 .padding(.bottom, 24)
                 .beansAdaptiveContentWidth()
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: BeansProfileContentHeightKey.self,
+                            value: proxy.size.height
+                        )
+                    }
+                }
             }
             .beansScrollIndicatorsHidden()
             .scrollBounceBehavior(.basedOnSize)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear.preference(
+                        key: BeansProfileViewportHeightKey.self,
+                        value: proxy.size.height
+                    )
+                }
+            }
+            // 「我的」页内容在一屏里放得下时就把滑动关掉，整页钉住不动；
+            // 小屏或者开了开发者工具放不下时仍然允许滑动，免得底下的入口被裁没。
+            .scrollDisabled(
+                profileContentHeight > 0
+                    && profileViewportHeight > 0
+                    && profileContentHeight <= profileViewportHeight - 2
+            )
+            .onPreferenceChange(BeansProfileContentHeightKey.self) { profileContentHeight = $0 }
+            .onPreferenceChange(BeansProfileViewportHeightKey.self) { profileViewportHeight = $0 }
             .sheet(item: $focusedSettingsGroup) { group in
                 Group {
                     if group == .theme {
@@ -2163,9 +2219,9 @@ enum SettingsGroupFocus: String, Identifiable, Hashable {
     var title: String {
         switch self {
         case .account: return "账号登录"
-        case .theme: return "主题与壁纸"
+        case .theme: return "主题壁纸"
         case .playback: return "播放设置"
-        case .backup: return "备份、缓存与诊断"
+        case .backup: return "备份清理"
         }
     }
 

@@ -113,8 +113,9 @@ struct DownloadLibraryView: View {
                         Text(task.artist.isEmpty ? "未知歌手" : task.artist)
                             .lineLimit(1)
                         Text("·")
-                        Text(task.qualityLabel)
-                        if let detail = task.detail, !detail.isEmpty {
+                        Text(Self.friendlyQuality(task.qualityLabel))
+                        // 完成后的实际音质如果和点的那档一样就不再重复一遍「128k · 128k」
+                        if let detail = task.detail, !detail.isEmpty, detail != task.qualityLabel {
                             Text("·")
                             Text(detail).lineLimit(1)
                         }
@@ -157,7 +158,18 @@ struct DownloadLibraryView: View {
                 }
             }
         } footer: {
-            Text("点下载只会加入队列，前台不再挂进度浮窗，下载完成的提示会单独弹一次。")
+            Text("点下载只会加入队列，进度显示在这一行右侧；下载成功不弹提示，失败才会单独提醒。")
+        }
+    }
+
+    /// 音质档位说人话：128k 直接标「标准」，别让人对着码率猜
+    private static func friendlyQuality(_ label: String) -> String {
+        switch label {
+        case "128k": return "标准"
+        case "320k": return "高品质"
+        case "无损 FLAC", "FLAC": return "无损"
+        case "FLAC 24 位", "FLAC 24-bit": return "无损 24bit"
+        default: return label
         }
     }
 
