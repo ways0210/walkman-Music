@@ -1458,16 +1458,6 @@ final class PlayerManager: NSObject, ObservableObject {
                         qqOfficialBR = official.br
                         attemptedQQOfficialBRs = official.attemptedBRs
                     }
-                    // 选了「官方」，但官方这条线没给地址（cookie 过期、版权限制等），
-                    // 别让整首歌直接判失败，有启用的音源就先兜一下，不然会一路自动跳下一首。
-                    if urlString == nil, resolvedThirdParty == nil, externalSourcesEnabled {
-                        PlaybackDiag.shared.log("官方没拿到地址，改用第三方音源兜底")
-                        resolvedThirdParty = await resolveThirdParty(
-                            song: song,
-                            quality: thirdPartyQuality,
-                            strict: strictUnlock
-                        )
-                    }
                 } else {
                     // 自动：官方和所有已启用的第三方音源同时开工，谁先拿到能播的地址就用谁
                     if enableUnblock {
@@ -2391,12 +2381,18 @@ final class PlayerManager: NSObject, ObservableObject {
                 "Playback failed: \(playbackFailureMessage(for: failedSong, reason: reason, english: true))"
             )
         }
+        let officialHint = PlaybackSourcePreference.effective == .official
+            ? beansLocalized(
+                "（这个平台可能没有这首歌的播放权限，需要会员；可以改成自动或第三方）",
+                " (This platform may not have playback rights for this song. Try Auto or Third-party.)"
+            )
+            : ""
         let shownMessage = hitFailureLimit
             ? beansLocalized(
                 "连着 \(consecutivePlaybackFailures) 首都播放失败，已经停下来，不再自动切歌",
                 "The last \(consecutivePlaybackFailures) songs all failed to play. Auto skip stopped."
             )
-            : failureMessage
+            : failureMessage + officialHint
         Task { @MainActor in
             ToastCenter.shared.show(shownMessage, duration: 3)
         }
