@@ -787,14 +787,19 @@ final class PlayerManager: NSObject, ObservableObject {
             isPlaying = false
             // 暂停必须立刻生效：之前先做 1 秒淡出再暂停，听感上就是「点了半天没停」。
             // 淡出只留给切歌/换源这类会真的换音频流的场景。
+            // AVPlayer 的音频管线里还压着几百毫秒已解码的缓冲，光调 pause 偶尔还能听见尾巴，
+            // 所以暂停瞬间同时把这一路静音，过一会儿再解除（播放前也会强制解除）。
             cancelFade()
             player.pause()
             player.volume = Float(softwareVolume)
+            player.isMuted = true
+            schedulePauseMuteRelease()
             stopListeningSegment()
             resetListeningProgress()
             stopAudioSessionWatchdog()
         } else {
             clearAudioRecoveryIntent()
+            releasePauseMute()
             player.playImmediately(atRate: Float(rate))
             isPlaying = true
             startFadeIn()
@@ -1153,9 +1158,36 @@ final class PlayerManager: NSObject, ObservableObject {
         fadeTask = nil
     }
 
+    // MARK: - 暂停静音兜底
+    // AVPlayer 暂停时，音频管线里已经解码的缓冲还会继续往扬声器送几百毫秒，
+    // 表现就是「点了暂停还在响一下」。暂停瞬间把这一路静音，0.4 秒后再解除，
+    // 播放动作（点继续、切歌）会先强制解除，保证不会出现「点了播放没声」。
+
+    private var pauseMuteWorkItem: DispatchWorkItem?
+
+    private func schedulePauseMuteRelease() {
+        pauseMuteWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if self.isPlaying { return }
+            self.player?.isMuted = false
+            self.pauseMuteWorkItem = nil
+        }
+        pauseMuteWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    private func releasePauseMute() {
+        pauseMuteWorkItem?.cancel()
+        pauseMuteWorkItem = nil
+        player?.isMuted = false
+    }
+
     /// 从 0 渐到当前音量（切歌、继续播放时用）
     func startFadeIn() {
         guard let player else { return }
+        // 任何「开始出声」的路径都先解除暂停时的静音兜底，别出现点了播放没声
+        releasePauseMute()
         guard fadeEnabled else {
             player.volume = Float(softwareVolume)
             return
@@ -1212,7 +1244,11 @@ final class PlayerManager: NSObject, ObservableObject {
         isPlaying = false
         cancelFade()
         player?.pause()
-        if let player { player.volume = Float(softwareVolume) }
+        if let player {
+            player.volume = Float(softwareVolume)
+            player.isMuted = true
+            schedulePauseMuteRelease()
+        }
         stopListeningSegment()
         stopAudioSessionWatchdog()
         updateNowPlaying()
