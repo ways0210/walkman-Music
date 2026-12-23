@@ -351,8 +351,6 @@ final class ArtistPortraitStore {
     }
 
     private func buildCachedURLs(name: String, source: SongSource) -> [URL] {
-        // 本地上传的、手动「应用」过的、联网搜到的，全部合成一个池一起轮换。
-        // 之前是"谁优先级高就用谁"，本地和网络混在一起时就只会固定其中一张。
         var pool: [URL] = []
         var seen = Set<String>()
         func collect(_ urls: [URL]) {
@@ -363,7 +361,17 @@ final class ArtistPortraitStore {
             }
         }
 
-        // 本机文件排前面：不用等网络，打开就是它
+        // 自己上传过写真（或手动应用过一组）的歌手：只用自己这些，绝不掺网络图。
+        // 以前是本地和网络混成一个池轮换，用户「取消了」也没用，因为网络那几张一直在池子里。
+        let ownPhotos = ArtistPhotoLibrary.shared.photos(for: name)
+        let ownMixed = mixedURLs(name: name)
+        if !ownPhotos.isEmpty || !ownMixed.isEmpty {
+            collect(ownMixed)
+            collect(ownPhotos)
+            return pool
+        }
+
+        // 手上没有本地写真：才轮到联网缓存下来的那些
         collect(mixedURLs(name: name))
         collect(ArtistPhotoLibrary.shared.photos(for: name))
         if let pinned = pins[cacheKey(name, source)], let url = URL(string: pinned) {
@@ -400,6 +408,8 @@ final class ArtistPortraitStore {
     func candidates(name: String, source: SongSource) async -> [URL] {
         let cached = cachedURLs(name: name, source: source)
         if !cached.isEmpty { return cached }
+        // 自己上传过写真就够了，不再去网上搜——以前这里会照样联网，搜回来还塞进轮换
+        if !ArtistPhotoLibrary.shared.photos(for: name).isEmpty { return cached }
         let key = cacheKey(name, source)
         if let existing = inFlight[key] {
             return await existing.value

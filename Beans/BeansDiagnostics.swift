@@ -13,6 +13,10 @@ final class BeansDiagnostics: ObservableObject {
     @Published private(set) var lastRoute = "启动"
     @Published private(set) var lastSnapshotDate: Date?
     @Published private(set) var lastCrashFile: URL?
+    /// 最近一次性能采样的摘要（帧率 / 内存 / 掉帧次数），诊断面板直接显示
+    @Published private(set) var perfLine = "采样中…"
+    /// 最近一次卡顿的描述，卡顿时能看到是哪个页面卡的
+    @Published private(set) var lastJankLine = "暂时没卡过"
     @Published var enabled: Bool {
         didSet { UserDefaults.standard.set(enabled, forKey: Self.enabledKey) }
     }
@@ -41,6 +45,7 @@ final class BeansDiagnostics: ObservableObject {
         UIDevice.current.isBatteryMonitoringEnabled = true
         route("应用启动")
         recordAction("应用启动")
+        BeansJankMonitor.shared.start()
         startPerformanceSampler()
     }
 
@@ -118,15 +123,38 @@ final class BeansDiagnostics: ObservableObject {
     }
 
     private func startPerformanceSampler() {
+        // 30 秒一条就够定位问题了；以前 10 秒一条纯上下文，日志涨得快却看不到指标
         let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "Beans.Diagnostics.Performance"))
-        timer.schedule(deadline: .now() + 5, repeating: 10)
+        timer.schedule(deadline: .now() + 5, repeating: 30)
         timer.setEventHandler { [weak self] in
             guard let self, self.enabled else { return }
-            DispatchQueue.main.async { [weak self] in self?.mainBeat = Date() }
-            self.record(self.diagnosticContext(reason: "性能采样"), level: .debug)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.mainBeat = Date()
+                let line = BeansJankMonitor.shared.statusLine()
+                self.perfLine = line
+                self.lastJankLine = BeansJankMonitor.shared.lastJankNote
+                self.record("perf \(line)", level: .debug)
+            }
         }
         performanceTimer = timer
         timer.resume()
+    }
+
+    /// 掉帧 / 卡顿：记清卡了多久、几帧、最差一帧和当时在哪个页面
+    func recordJank(duration: TimeInterval, frames: Int, worst: TimeInterval, fps: Double) {
+        let message = String(
+            format: "jank duration=%.0fms frames=%d worstFrame=%.0fms fps=%.0f",
+            duration * 1000,
+            frames,
+            worst * 1000,
+            fps
+        )
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.lastJankLine = BeansJankMonitor.shared.lastJankNote
+            self.record(message, level: .warn)
+        }
     }
 
     private func diagnosticContext(reason: String, includeMetrics: Bool = true) -> String {
@@ -188,11 +216,13 @@ struct BeansDiagnosticsSettingsView: View {
                             .foregroundStyle(Color.beansAmber)
                         Toggle("启用诊断记录", isOn: $diagnostics.enabled)
                             .tint(Color.beansAmber)
-                        Text("记录页面进入、点击、网络摘要、卡顿前上下文和系统诊断。账号、Cookie、密码与令牌会自动脱敏。")
+                        Text("记录页面进入、点击、网络摘要、掉帧与卡顿（卡了多久、几帧、最差一帧、当时在哪个页面）、主线程冻住和内存占用。账号、Cookie、密码与令牌会自动脱敏。")
                             .font(BeansFont.appFont(12))
                             .foregroundStyle(Color.beansComment)
                         diagnosticRow("最近操作", value: "\(diagnostics.breadcrumbCount) 条")
                         diagnosticRow("当前页面", value: diagnostics.lastRoute)
+                        diagnosticRow("运行状态", value: diagnostics.perfLine)
+                        diagnosticRow("最近卡顿", value: diagnostics.lastJankLine)
                         diagnosticRow("系统", value: "\(UIDevice.current.systemName) \(UIDevice.current.systemVersion)")
                         HStack(spacing: 10) {
                             actionButton("camera.viewfinder", "记录快照") { _ = diagnostics.snapshot() ; ToastCenter.shared.show("诊断快照已记录") }

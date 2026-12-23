@@ -221,6 +221,10 @@ struct PlayerView: View {
     @State private var layoutPreviewShowQueue = false
     /// 调整页使用真实播放器视口比例，避免 iPad 预览与实际布局不一致。
     @State private var playerViewportSize: CGSize = .zero
+    /// 刚打开的头 0.7 秒关掉隐式布局动画，避免异步内容到位时尺寸变化被放大成"跳"
+    @State private var suppressLayoutAnimation = true
+    /// 播放页尺寸变化只记前几条，够定位就行
+    @State private var viewportChangeLogs = 0
     /// 歌词布局：对齐样式 / 水平偏移 / 垂直重心（底部更多或顶部更多歌词）
     @AppStorage("beans.lyricAlignRaw") private var lyricAlignRaw = "center"
     @AppStorage("beans.lyricOffsetX") private var lyricOffsetX = 0.0
@@ -1602,12 +1606,33 @@ struct PlayerView: View {
             }
         }
 
+        // 刚出现的前 0.7 秒先不做隐式布局动画：异步的写真/歌词/封面陆续到位时，
+        // 尺寸一变就会被动画放大成"跳一下"。动画关掉，尺寸变化就是静的。
+        .transaction { transaction in
+            if suppressLayoutAnimation { transaction.animation = nil }
+        }
         .onAppear {
             playerViewportSize = rootGeometry.size
             syncPlaybackRenderingSuppression()
+            suppressLayoutAnimation = true
+            BeansDiagnostics.shared.record(
+                "playerAppear viewport=\(Int(rootGeometry.size.width))x\(Int(rootGeometry.size.height)) song=\(song?.name ?? "-")",
+                level: .debug
+            )
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                suppressLayoutAnimation = false
+            }
         }
         .onChange(of: rootGeometry.size) { newSize in
             playerViewportSize = newSize
+            // 只在头几次记，用来定位"跳"到底是不是尺寸在变
+            if viewportChangeLogs < 4 {
+                viewportChangeLogs += 1
+                BeansDiagnostics.shared.record(
+                    "playerViewportChanged to=\(Int(newSize.width))x\(Int(newSize.height))",
+                    level: .debug
+                )
+            }
         }
         }
         .background {
@@ -2985,7 +3010,16 @@ struct PlayerView: View {
 
     /// 封面尺寸：固定算法，与布局时序无关
     private func coverSize(in geo: GeometryProxy) -> CGFloat {
-        min(280, min(geo.size.width * 0.60, geo.size.height * 0.44))
+        // 从迷你条往上展开的那几帧里，GeometryReader 有时会先给一个临时尺寸，
+        // 封面按临时尺寸算完再弹回最终值，看起来就是"打开播放页往上跳一下"。
+        // 尺寸明显不像整屏时，改用屏幕尺寸算，跳的那一下就没有了。
+        let screen = UIScreen.main.bounds.size
+        let expected = CGSize(
+            width: min(screen.width, screen.height),
+            height: max(screen.width, screen.height)
+        )
+        let size = abs(geo.size.height - expected.height) > 40 ? expected : geo.size
+        return min(280, min(size.width * 0.60, size.height * 0.44))
     }
 
     /// 专辑模式：封面居中 + 歌名/歌手 + 轻点提示（VStack 自动居中）

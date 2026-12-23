@@ -31,11 +31,12 @@ struct SongCell: View {
     @State private var showAddToPlaylist = false
     @State private var showSongInfo = false
     @State private var showDownloadPicker = false
-    @ObservedObject private var library = DownloadedLibraryIndex.shared
+    /// 下载库只在长按菜单里读一次，不订阅：批量下载时 entries 每完成一首就发一次通知，
+    /// 整个列表跟着重绘，正是滚动掉帧的来源之一
+    private var library: DownloadedLibraryIndex { DownloadedLibraryIndex.shared }
     /// 只看「当前是哪首、在不在播」的轻量广播；
     /// 直接观察 PlayerManager 会被每 0.18 秒的播放进度拖着重算，长列表就掉帧
     @ObservedObject private var nowPlaying = NowPlayingFlag.shared
-    @State private var appeared = false
 
     private var isCurrent: Bool {
         nowPlaying.key == song.identityKey
@@ -177,10 +178,8 @@ struct SongCell: View {
                 rowContent
             }
         }
-        .opacity(appeared ? 1 : 0)
-        .offset(y: appeared ? 0 : 8)
-        .animation(.easeOut(duration: 0.28), value: appeared)
-        .onAppear { appeared = true }
+        // 行不再做「渐入 + 上移」入场动画：长列表快速滑动时每一行进入视口都要跑一遍
+        // 0.28 秒动画，帧率就是这么掉下去的
     }
 }
 
