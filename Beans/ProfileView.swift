@@ -2165,7 +2165,7 @@ enum SettingsGroupFocus: String, Identifiable, Hashable {
         case .account: return "账号登录"
         case .theme: return "主题与壁纸"
         case .playback: return "播放设置"
-        case .backup: return "备份与恢复"
+        case .backup: return "备份、缓存与诊断"
         }
     }
 
@@ -2812,7 +2812,15 @@ struct SettingsView: View {
                                     equalizerSection
                                 }
                             case .backup:
-                                SettingsCatalogGroup { backupSection }
+                                SettingsCatalogGroup {
+                                    // 「我的」页点进来的是这个专注面板，
+                                    // 缓存清理和分析诊断也必须在这里出现，不能只放在整页设置里。
+                                    cacheCleanupSection
+                                    catalogDivider
+                                    diagnosticsSection
+                                    catalogDivider
+                                    backupSection
+                                }
                             }
                         }
                         .padding(.horizontal, 16)
