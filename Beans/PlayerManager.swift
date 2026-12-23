@@ -156,6 +156,9 @@ final class PlayerManager: NSObject, ObservableObject {
     private var customCoverObserver: NSObjectProtocol?
     private var listeningStatsObserver: NSObjectProtocol?
     private var playbackConfirmed = false
+    /// 「拿到的是几十秒试听片段」的重试计数，每首歌重置
+    private var previewRetryKey = ""
+    private var previewRetryCount = 0
     private var pendingThirdPartyVIPNotice: ThirdPartyVIPNotice?
     private var sessionConfigured = false
     private var systemPlaybackPrepared = false
@@ -1772,6 +1775,34 @@ final class PlayerManager: NSObject, ObservableObject {
     }
 
     @discardableResult
+    /// 播起来之后再核一次：实际音频比这首歌短一大截，就是拿到了几十秒的试听片段
+    /// （酷我这类没会员的账号很常见，前面还会带一句口播）。这种直接换源，别让它当整首播。
+    @discardableResult
+    private func handlePreviewPieceIfNeeded(
+        item: AVPlayerItem,
+        song: Song,
+        isThirdParty: Bool,
+        host: String?
+    ) -> Bool {
+        let actual = item.duration.seconds
+        guard actual.isFinite, actual > 0, song.duration > 60 else { return false }
+        let looksLikePreview = actual < 45 || actual < song.duration * 0.5
+        guard looksLikePreview else { return false }
+        if previewRetryKey != song.identityKey {
+            previewRetryKey = song.identityKey
+            previewRetryCount = 0
+        }
+        guard previewRetryCount < 2 else {
+            PlaybackDiag.shared.log("拿到的是 \(Int(actual)) 秒试听片段，换过两轮还是，先这样播")
+            return false
+        }
+        previewRetryCount += 1
+        PlaybackDiag.shared.log("播放内容只有 \(Int(actual)) 秒（这首 \(Int(song.duration)) 秒），是试听片段，换源")
+        if isThirdParty, retryThirdPartyIfNeeded(excludingHost: host) { return true }
+        if !isThirdParty, fallbackOfficialToThirdPartyIfNeeded() { return true }
+        return false
+    }
+
     private func retryThirdPartyIfNeeded(excludingHost: String? = nil) -> Bool {
         guard PlaybackSourcePreference.effective != .official else { return false }
         guard let song = currentSong,
@@ -2184,6 +2215,12 @@ final class PlayerManager: NSObject, ObservableObject {
                           !self.playbackConfirmed else { return }
                     self.playbackConfirmed = true
                     self.showPendingThirdPartyVIPNoticeIfNeeded()
+                    if self.handlePreviewPieceIfNeeded(
+                        item: item,
+                        song: loadedSong,
+                        isThirdParty: isThirdParty,
+                        host: url.host
+                    ) { return }
                 }
                 self.playbackConfirmationWorkItem = confirmation
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: confirmation)
