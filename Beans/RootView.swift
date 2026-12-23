@@ -1420,6 +1420,12 @@ struct BeansNowPlayingPresentation<Content: View>: View {
         GeometryReader { proxy in
             let isPhone = proxy.size.width < 720
             let playerSurface = ZStack(alignment: .top) {
+                // 这层容器在非系统转场时会把 fullScreenCover 的宿主背景清空（为了实现下拉看到下层），
+                // 于是播放页自己没铺满的地方就会露出下面的列表和迷你播放条——本地歌曲没有封面时最明显。
+                // 先垫一层主题底色，盖住那一条，播放页自己的背景仍然画在它上面。
+                Color.beansBackground
+                    .ignoresSafeArea()
+
                 content
 
                 if isPhone {

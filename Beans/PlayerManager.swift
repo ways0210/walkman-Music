@@ -785,7 +785,11 @@ final class PlayerManager: NSObject, ObservableObject {
         if player.timeControlStatus == .playing {
             clearAudioRecoveryIntent()
             isPlaying = false
-            fadeOutThenPause(player)
+            // 暂停必须立刻生效：之前先做 1 秒淡出再暂停，听感上就是「点了半天没停」。
+            // 淡出只留给切歌/换源这类会真的换音频流的场景。
+            cancelFade()
+            player.pause()
+            player.volume = Float(softwareVolume)
             stopListeningSegment()
             resetListeningProgress()
             stopAudioSessionWatchdog()
@@ -1206,7 +1210,9 @@ final class PlayerManager: NSObject, ObservableObject {
     private func pausePlayback() {
         clearAudioRecoveryIntent()
         isPlaying = false
-        if let player { fadeOutThenPause(player) } else { player?.pause() }
+        cancelFade()
+        player?.pause()
+        if let player { player.volume = Float(softwareVolume) }
         stopListeningSegment()
         stopAudioSessionWatchdog()
         updateNowPlaying()

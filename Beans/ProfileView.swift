@@ -2322,6 +2322,9 @@ struct SettingsView: View {
     @State private var showSourceManager = false
     @State private var showEqualizer = false
     @State private var backupExpanded = false
+    /// 缓存清理 / 分析诊断：一级菜单里的两个折叠入口，默认收起
+    @State private var cacheCleanupExpanded = false
+    @State private var diagnosticsExpanded = false
     @State private var backupIncludeAccounts = true
     @State private var backupIncludeWallpapers = false
     @State private var backupMessage: String?
@@ -2938,13 +2941,15 @@ struct SettingsView: View {
     private var showAudioSettings: Bool { settingsMatches("音源 音质 网络 Wi-Fi 蜂窝 导入") }
     private var showPlaybackSettings: Bool { settingsMatches("播放 触感 锁屏 灵动岛 收藏") }
     private var showEqualizerSettings: Bool { settingsMatches("均衡器 音效") }
-    private var showBackupSettings: Bool { settingsMatches("备份 恢复 导出 导入 缓存") }
+    private var showBackupSettings: Bool { settingsMatches("备份 恢复 导出 导入") }
+    private var showCacheSettings: Bool { settingsMatches("缓存 清理 试听 写真 歌词 空间") }
+    private var showDiagnosticsSettings: Bool { settingsMatches("诊断 播放诊断 崩溃 日志") }
     private var showChangelogSettings: Bool { false }
     private var showSupportSettings: Bool { false }
     private var hasSettingsSearchResults: Bool {
         showAccountSettings || showAppearanceSettings || showWallpaperSettings || showPlatformSettings
             || showAudioSettings || showPlaybackSettings || showEqualizerSettings
-            || showBackupSettings
+            || showBackupSettings || showCacheSettings || showDiagnosticsSettings
     }
 
     @ViewBuilder
@@ -2977,7 +2982,10 @@ struct SettingsView: View {
     private var utilitySettingsGroup: some View {
         SettingsCatalogGroup {
             if showBackupSettings { backupSection }
-            if showBackupSettings { catalogDivider }
+            if showBackupSettings && (showCacheSettings || showDiagnosticsSettings) { catalogDivider }
+            if showCacheSettings { cacheCleanupSection }
+            if showCacheSettings && showDiagnosticsSettings { catalogDivider }
+            if showDiagnosticsSettings { diagnosticsSection }
             // 下载文件命名与下载换源顺序已挪到「我的 → 下载管理」里，设置页不再重复。
         }
     }
@@ -4664,82 +4672,137 @@ struct SettingsView: View {
                 }
             }
             .disabled(clearingImageCache)
-            // 试听缓存：显示占用 + 手动清理 + 自动清理周期
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: "internaldrive.fill")
-                        .foregroundStyle(Color.beansAmber)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("试听缓存")
-                            .font(BeansFont.appFont(14, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                        Text(TryListenCacheCleaner.sizeText(listenCacheBytes))
-                            .font(BeansFont.appFont(11))
-                            .foregroundStyle(Color.beansComment)
-                    }
-                    Spacer()
-                    Button {
-                        BeansHaptics.tap()
-                        _ = TryListenCacheCleaner.clearAll()
-                        listenCacheBytes = TryListenCacheCleaner.currentSize()
-                        backupMessage = "已清理试听缓存（已下载歌曲和设置不受影响）"
-                        ToastCenter.shared.show("已清理试听缓存")
-                    } label: {
-                        Text("清理")
-                            .font(BeansFont.appFont(12, .semibold))
-                            .foregroundStyle(Color.beansAmber)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Color.beansAmber.opacity(0.12), in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                }
-                Divider().opacity(0.35)
-                HStack(spacing: 10) {
-                    Text("自动清理")
-                        .font(BeansFont.appFont(13))
-                        .foregroundStyle(Color.beansLabel)
-                    Spacer()
-                    Picker("自动清理", selection: $listenCacheAutoCleanDays) {
-                        Text("不清理").tag(0)
-                        Text("1 天").tag(1)
-                        Text("3 天").tag(3)
-                        Text("7 天").tag(7)
-                        Text("每次打开").tag(-1)
-                    }
-                    .pickerStyle(.menu)
-                    .tint(Color.beansAmber)
-                }
-                Text("只清试听留下的临时文件（封面、试听音频等），已下载歌曲和所有设置都不会动。")
-                    .font(BeansFont.appFont(10))
-                    .foregroundStyle(Color.beansComment)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(14)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            }
-            .task { listenCacheBytes = TryListenCacheCleaner.currentSize() }
 
-            portraitAndLyricCacheSection
 
-            // 播放诊断：播不出来时看记录到哪一步
-            backupActionButton(icon: "stethoscope", title: "播放诊断") {
-                BeansHaptics.tap()
-                showPlaybackDiagSheet = true
-            }
-
-            // 崩溃诊断：闪退、卡死、持续掉帧的现场记录
-            backupActionButton(icon: "waveform.path.ecg", title: "崩溃诊断") {
-                BeansHaptics.tap()
-                showCrashDiagSheet = true
-            }
             if let backupMessage {
                 Text(backupMessage)
                     .font(BeansFont.appFont(11))
                     .foregroundStyle(Color.beansComment)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            }
+        }
+    }
+
+    /// 缓存清理：试听缓存 / 歌手写真 / 歌词，三个清理口子收在一个一级折叠入口里
+    private var cacheCleanupSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BeansHaptics.select()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    cacheCleanupExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "trash.circle.fill")
+                        .foregroundStyle(Color.beansAmber)
+                    Text("缓存清理")
+                        .font(BeansFont.appFont(15))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer()
+                    Image(systemName: cacheCleanupExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(Color.beansComment)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+            }
+            .buttonStyle(.plain)
+
+            if cacheCleanupExpanded {
+                // 试听缓存：显示占用 + 手动清理 + 自动清理周期
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "internaldrive.fill")
+                            .foregroundStyle(Color.beansAmber)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("试听缓存")
+                                .font(BeansFont.appFont(14, .semibold))
+                                .foregroundStyle(Color.beansLabel)
+                            Text(TryListenCacheCleaner.sizeText(listenCacheBytes))
+                                .font(BeansFont.appFont(11))
+                                .foregroundStyle(Color.beansComment)
+                        }
+                        Spacer()
+                        Button {
+                            BeansHaptics.tap()
+                            _ = TryListenCacheCleaner.clearAll()
+                            listenCacheBytes = TryListenCacheCleaner.currentSize()
+                            ToastCenter.shared.show("已清理试听缓存")
+                        } label: {
+                            Text("清理")
+                                .font(BeansFont.appFont(12, .semibold))
+                                .foregroundStyle(Color.beansAmber)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Color.beansAmber.opacity(0.12), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Divider().opacity(0.35)
+                    HStack(spacing: 10) {
+                        Text("自动清理")
+                            .font(BeansFont.appFont(13))
+                            .foregroundStyle(Color.beansLabel)
+                        Spacer()
+                        Picker("自动清理", selection: $listenCacheAutoCleanDays) {
+                            Text("不清理").tag(0)
+                            Text("1 天").tag(1)
+                            Text("3 天").tag(3)
+                            Text("7 天").tag(7)
+                            Text("每次打开").tag(-1)
+                        }
+                        .pickerStyle(.menu)
+                        .tint(Color.beansAmber)
+                    }
+                    Text("只清试听留下的临时文件（封面、试听音频等），已下载歌曲和所有设置都不会动。")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(14)
+                .background {
+                    BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+                .task { listenCacheBytes = TryListenCacheCleaner.currentSize() }
+
+                portraitAndLyricCacheSection
+            }
+        }
+    }
+
+    /// 分析诊断：播放诊断 / 崩溃诊断，收在一个一级折叠入口里
+    private var diagnosticsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BeansHaptics.select()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    diagnosticsExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "stethoscope.circle.fill")
+                        .foregroundStyle(Color.beansAmber)
+                    Text("分析诊断")
+                        .font(BeansFont.appFont(15))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer()
+                    Image(systemName: diagnosticsExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(Color.beansComment)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+            }
+            .buttonStyle(.plain)
+
+            if diagnosticsExpanded {
+                backupActionButton(icon: "stethoscope", title: "播放诊断") {
+                    BeansHaptics.tap()
+                    showPlaybackDiagSheet = true
+                }
+                backupActionButton(icon: "waveform.path.ecg", title: "崩溃诊断") {
+                    BeansHaptics.tap()
+                    showCrashDiagSheet = true
+                }
             }
         }
     }

@@ -723,21 +723,6 @@ struct SearchView: View {
 
     private var hotSection: some View {
         VStack(alignment: .leading, spacing: 18) {
-            VStack(spacing: 12) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 48, weight: .light))
-                    .foregroundStyle(Color.beansComment.opacity(0.72))
-                    .padding(.top, 44)
-                Text("搜索歌曲、歌手、专辑或歌单")
-                    .font(BeansFont.appFont(18, .semibold))
-                    .foregroundStyle(Color.beansLabel)
-                Text("使用搜索框开始，聚合搜索也可以切换到单个平台。")
-                    .font(BeansFont.appFont(13))
-                    .foregroundStyle(Color.beansComment)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Label("热门搜索", systemImage: "flame.fill")
