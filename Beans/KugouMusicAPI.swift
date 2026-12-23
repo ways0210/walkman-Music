@@ -1350,7 +1350,10 @@ final class KugouMusicAPI {
     private func modernPlaylistSongs(globalCollectionID: String) async throws -> [Song] {
         let pageSize = 300
         let maxSongs = 10_000
-        var page = 1
+        // 服务端不一定真给满 300 首（有的歌单每页只回 280 左右），
+        // 以前按固定 300 推进 begin_idx、又用「不满一页就当到头」判断，
+        // 结果 1000 多首的歌单只进来两百多首。改成按实际返回条数推进。
+        var offset = 0
         var result: [Song] = []
         var seen = Set<String>()
 
@@ -1359,7 +1362,7 @@ final class KugouMusicAPI {
                 "/pubsongs/v2/get_other_list_file_nofilt",
                 params: [
                     "area_code": "1",
-                    "begin_idx": "\((page - 1) * pageSize)",
+                    "begin_idx": "\(offset)",
                     "plat": "1",
                     "type": "1",
                     "mode": "1",
@@ -1375,16 +1378,20 @@ final class KugouMusicAPI {
             )
             let batch = raw.compactMap(Self.mapCompleteTrack)
             BeansLogger.shared.log(
-                "酷狗新版歌单歌曲：globalID=\(globalCollectionID) page=\(page) 返回 \(batch.count) 首",
+                "酷狗新版歌单歌曲：globalID=\(globalCollectionID) offset=\(offset) 返回 \(batch.count) 首",
                 level: .debug
             )
+            if batch.isEmpty { break }
+            var added = 0
             for song in batch where seen.insert(song.identityKey).inserted {
                 result.append(song)
+                added += 1
                 if result.count >= maxSongs { return Array(result.prefix(maxSongs)) }
             }
-            if batch.count < pageSize { break }
-            page += 1
-        } while page <= maxSongs / pageSize
+            // 这一页全是已经拿到过的歌，说明已经到底，再往前推只会空转
+            if added == 0 { break }
+            offset += batch.count
+        } while offset < maxSongs
 
         BeansLogger.shared.log(
             "酷狗新版歌单歌曲：globalID=\(globalCollectionID) 最终返回 \(result.count) 首",

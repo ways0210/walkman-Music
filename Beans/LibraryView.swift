@@ -74,6 +74,10 @@ struct LibraryView: View {
     @State private var showHistory = false
     @State private var showWebDAV = false
     @State private var showImportPlaylistSheet = false
+    /// 网络歌单主页的「同步歌单」：强制重新拉一遍所有已登录平台的歌单
+    @State private var cloudSyncRunning = false
+    @State private var cloudSyncStatus: String?
+    @State private var cloudSyncMessage: String?
     @State private var showNeteaseCloud = false
     @State private var showQQCloud = false
     @State private var showKugouCloud = false
@@ -643,6 +647,69 @@ struct LibraryView: View {
         .beansCardShadow(radius: isNativeClean ? 1 : 6, y: isNativeClean ? 0.5 : 2)
     }
 
+    /// 网络歌单主页的「同步歌单」：把已登录平台的云端歌单强制重新拉一遍，边拉边报进度
+    private func syncAllCloudPlaylists() async {
+        guard !cloudSyncRunning else { return }
+        cloudSyncRunning = true
+        cloudSyncMessage = nil
+        let neteaseOn = auth.isLoggedIn
+        let qqOn = qqAuth.isLoggedIn
+        let kugouOn = kugouAuth.isLoggedIn
+        let total = [neteaseOn, qqOn, kugouOn].filter { $0 }.count
+        guard total > 0 else {
+            cloudSyncRunning = false
+            cloudSyncMessage = "还没登录任何平台，先去「账号登录」登一个再同步"
+            return
+        }
+        var step = 0
+        var summary: [String] = []
+        var failures: [String] = []
+
+        if neteaseOn {
+            step += 1
+            cloudSyncStatus = "同步网易云 \(step)/\(total)"
+            let before = auth.playlists.count
+            await auth.loadLibrary(force: true)
+            let after = auth.playlists.count
+            if after == 0 {
+                failures.append("网易云（没拿到歌单）")
+            } else {
+                summary.append("网易云 \(after) 个" + (after != before ? "（更新）" : ""))
+            }
+        }
+        if qqOn {
+            step += 1
+            cloudSyncStatus = "同步 QQ \(step)/\(total)"
+            await loadQQPlaylists(force: true)
+            if qqPlaylists.isEmpty {
+                failures.append("QQ（没拿到歌单）")
+            } else {
+                summary.append("QQ \(qqPlaylists.count) 个")
+            }
+        }
+        if kugouOn {
+            step += 1
+            cloudSyncStatus = "同步酷狗 \(step)/\(total)"
+            await loadKugouPlaylists(force: true)
+            if kugouPlaylists.isEmpty {
+                failures.append("酷狗（没拿到歌单）")
+            } else {
+                summary.append("酷狗 \(kugouPlaylists.count) 个")
+            }
+        }
+
+        cloudSyncRunning = false
+        cloudSyncStatus = nil
+        if failures.isEmpty {
+            cloudSyncMessage = "同步完成：" + summary.joined(separator: "、")
+        } else if summary.isEmpty {
+            cloudSyncMessage = "同步失败：" + failures.joined(separator: "、") + "，检查一下网络或登录状态"
+        } else {
+            cloudSyncMessage = "部分完成：" + summary.joined(separator: "、") + "；没拿到：" + failures.joined(separator: "、")
+        }
+        ToastCenter.shared.show(cloudSyncMessage ?? "同步结束")
+    }
+
     private func refreshCurrentSource(force: Bool) async {
         switch source {
         case .netease:
@@ -946,8 +1013,39 @@ struct LibraryView: View {
     @ViewBuilder
     private var cloudFolderContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            GlassButton(title: "导入歌单", systemName: "doc.on.clipboard") {
-                showImportPlaylistSheet = true
+            HStack(spacing: 10) {
+                GlassButton(title: "导入歌单", systemName: "doc.on.clipboard") {
+                    showImportPlaylistSheet = true
+                }
+                Button {
+                    BeansHaptics.tap()
+                    Task { await syncAllCloudPlaylists() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if cloudSyncRunning {
+                            ProgressView()
+                                .controlSize(.mini)
+                        } else {
+                            Image(systemName: "arrow.triangle.2.circlepath")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        Text(cloudSyncRunning ? (cloudSyncStatus ?? "正在同步…") : "同步歌单")
+                            .font(BeansFont.appFont(14, .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(Color.beansAmber)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background { BeansSurface(shape: Capsule()) }
+                }
+                .buttonStyle(.plain)
+                .disabled(cloudSyncRunning)
+            }
+            if let message = cloudSyncMessage, !cloudSyncRunning {
+                Text(message)
+                    .font(BeansFont.appFont(12))
+                    .foregroundStyle(Color.beansComment)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             cloudGroup(
                 title: "网易云云端歌单",

@@ -32,8 +32,15 @@ enum BeansPlaylistImportError: LocalizedError {
 /// It deliberately only imports metadata; playback continues to use Beans' source resolver.
 enum BeansPlaylistImportService {
     static func importPlaylist(from input: String) async throws -> BeansImportedPlaylist {
-        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { throw BeansPlaylistImportError.emptyInput }
+
+        // 各平台 App 里点「分享」复制出来的是带话术的整段文字（"分享歌单《xxx》https://…（来自QQ音乐）"），
+        // 以前只认"整串就是一个链接"，所以必须先去浏览器打开再复制。这里把里面第一条链接抠出来。
+        let looksLikeBareURL = URL(string: value)?.scheme?.lowercased().hasPrefix("http") ?? false
+        if !looksLikeBareURL, let extracted = firstHTTPURL(in: value) {
+            value = extracted
+        }
 
         if let url = URL(string: value), let scheme = url.scheme?.lowercased(),
            scheme == "http" || scheme == "https" {
@@ -57,6 +64,23 @@ enum BeansPlaylistImportService {
         }
 
         throw BeansPlaylistImportError.invalidFormat
+    }
+
+    /// 从一段分享话术里抠出第一条 http/https 链接（分享文案里常常前后都带中文和括号）
+    private static func firstHTTPURL(in text: String) -> String? {
+        guard let regex = try? NSRegularExpression(
+            pattern: "https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&'()*+,;=%]+",
+            options: []
+        ) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: range),
+              let matchRange = Range(match.range, in: text) else { return nil }
+        // 中文标点和右括号常被误吞进来，统一剪掉
+        var candidate = String(text[matchRange])
+        while let last = candidate.last, "，。、）)】」』".contains(last) {
+            candidate.removeLast()
+        }
+        return candidate.isEmpty ? nil : candidate
     }
 
     // MARK: - QQ 音乐公开歌单（不需要登录）
