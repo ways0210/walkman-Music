@@ -77,7 +77,13 @@ final class KuwoMusicAPI {
         let data = (root["data"] as? [String: Any]) ?? root
         if let text = data["url"] as? String, text.hasPrefix("http") {
             // 关键：这个接口对没登录/没会员的账号，给的是别人上传的十来秒片段
-            // （就是那段「酷我音乐已开启…」口播），它会自己报出 duration，拿它跟真实时长一比就知道。
+            // （就是那段「酷我音乐已开启…」口播），而且会串歌——请求 A 却回 B。
+            // 先核对它回的编号是不是我们要的那首，再核对时长。
+            let returnedID = doubleValue(data["rid"]) ?? doubleValue(data["musicrid"])
+            if let returnedID, Int(returnedID) != rid {
+                PlaybackDiag.shared.log("酷我官方：移动接口串歌了（要 \(rid) 回了 \(Int(returnedID))），丢弃")
+                return nil
+            }
             let pieceDuration = doubleValue(data["duration"])
             if let pieceDuration, isPreviewPiece(pieceDuration: pieceDuration, expected: expectedDuration) {
                 PlaybackDiag.shared.log("酷我官方：移动接口只给了 \(Int(pieceDuration)) 秒试听片段，丢弃")
@@ -139,16 +145,22 @@ final class KuwoMusicAPI {
         return text.replacingOccurrences(of: "http://", with: "https://")
     }
 
-    /// 返回的时长跟整首差太多，就是试听片段
+    /// 返回的时长跟整首差太多，就是试听片段。
+    /// 注意歌曲时长未知（0）时也要拦：这种十来秒的片段一律不能播。
     private func isPreviewPiece(pieceDuration: Double, expected: Double) -> Bool {
+        guard pieceDuration > 0 else { return false }
+        if pieceDuration < 45 {
+            // 短于 45 秒基本就是片段；只有确认歌曲本身也很短时才放行
+            return expected <= 0 || expected > pieceDuration + 15
+        }
         guard expected > 40 else { return false }
-        if pieceDuration <= 0 { return false }
         return pieceDuration < min(expected * 0.6, expected - 20)
     }
 
     /// 看文件大小判断是不是片段
     private func isTruncatedFile(_ urlString: String, expectedDuration: Double) async -> Bool {
-        guard expectedDuration > 40, let url = URL(string: urlString) else { return false }
+        // 不知道这首歌多长就没法判断这个文件是不是片段，宁可不要（交给第三方）
+        guard expectedDuration > 40, let url = URL(string: urlString) else { return true }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         do {
