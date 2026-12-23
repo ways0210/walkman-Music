@@ -385,6 +385,22 @@ final class DownloadManager: ObservableObject {
             }
             return [currentSourceID]
         }()
+        // 酷我：官方那条接口现在能稳定给整首（带 user 参数），下载先走它，
+        // 拿不到再交给第三方，跟播放保持一致。
+        if song.source == .kuwo,
+           let urlString = await KuwoMusicAPI.shared.songURL(
+               rid: song.id,
+               quality: quality.beansQuality,
+               expectedDuration: song.duration
+           ),
+           let url = URL(string: urlString) {
+            BeansLogger.shared.log(
+                "下载使用酷我官方：\(song.name) 请求音质=\(quality.rawValue)",
+                level: .info
+            )
+            return ResolvedDownloadURL(url: url, actualQuality: quality, sourceName: nil)
+        }
+
         if let resolved = await UnblockService.resolve(
             name: song.name,
             artists: song.artists,
@@ -437,7 +453,9 @@ final class DownloadManager: ObservableObject {
         request.timeoutInterval = 30
         request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:80.0) Gecko/20100101 Firefox/80.0", forHTTPHeaderField: "User-Agent")
 
-        if isQQHost(url.host) {
+        if url.host?.lowercased().contains("kuwo") == true {
+            request.setValue("https://www.kuwo.cn/", forHTTPHeaderField: "Referer")
+        } else if isQQHost(url.host) {
             request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
             let cookie = QQMusicAuth.shared.cookieHeader
             if !cookie.isEmpty {
