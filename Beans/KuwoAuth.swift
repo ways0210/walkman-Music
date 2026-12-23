@@ -27,9 +27,16 @@ final class KuwoAuth: ObservableObject {
         isLoggedIn = Self.hasLoginCookie(cookie)
     }
 
-    /// 酷我网页登录后一定会下发 kw_token
+    /// 判断是不是「真的登上了」。
+    /// 注意 kw_token 是酷我的 csrf 令牌，没登录也有，不能当登录凭证；
+    /// 登录后才会出现 userid / user / Hm_Iuvt（用户 token，名字带随机后缀）。
     static func hasLoginCookie(_ cookie: String) -> Bool {
-        cookie.isEmpty ? false : cookie.lowercased().contains("kw_token=")
+        guard !cookie.isEmpty else { return false }
+        let lower = cookie.lowercased()
+        if lower.contains("hm_iuvt") { return true }
+        if lower.contains("userid=") { return true }
+        if lower.contains("user=") { return true }
+        return false
     }
 
     func save(cookie: String, nickname: String?) {

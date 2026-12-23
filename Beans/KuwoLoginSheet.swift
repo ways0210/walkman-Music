@@ -71,19 +71,21 @@ struct KuwoWebLoginPanel: View {
     @State private var pageLoaded = false
     @State private var syncing = false
     @State private var message = ""
+    @State private var webView: WKWebView?
     let onSuccess: () -> Void
 
     var body: some View {
         let _ = theme.accent
         VStack(spacing: 10) {
-            Text("在下方网页里登录酷我（右上角「登录」），登录完成后手动点「同步登录状态」")
+            Text("下方是酷我网页版（已缩小显示整页）。点右上角「登录」，可以用微信扫码或手机号登录；登录完再点「同步登录状态」")
                 .font(BeansFont.appFont(12))
                 .foregroundStyle(Color.beansComment)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 20)
 
             ZStack {
-                KuwoWebView(onLoaded: { pageLoaded = true })
+                KuwoWebView(onLoaded: { pageLoaded = true }, onReady: { webView = $0 })
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
                     .padding(.horizontal, 20)
@@ -132,24 +134,41 @@ struct KuwoWebLoginPanel: View {
         message = ""
         WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
             var dict: [String: String] = [:]
-            for cookie in cookies where cookie.domain.lowercased().contains("kuwo.cn") {
+            for cookie in cookies where cookie.domain.lowercased().contains("kuwo") {
                 dict[cookie.name] = cookie.value
             }
-            let header = KuwoAuth.cookieHeader(from: dict)
-            DispatchQueue.main.async {
-                syncing = false
-                guard KuwoAuth.hasLoginCookie(header) else {
-                    message = "还没读到登录状态，先在网页里登录完成再点一次"
-                    return
+            // 有些站点的登录态只写在页面自己的 document.cookie 里，
+            // store 里没有凭证时再让页面交一次兜底。
+            if !KuwoAuth.hasLoginCookie(KuwoAuth.cookieHeader(from: dict)), let view = webView {
+                view.evaluateJavaScript("document.cookie") { value, _ in
+                    var merged = dict
+                    if let text = value as? String {
+                        for (name, value) in KuwoAuth.parseCookieHeader(text) { merged[name] = value }
+                    }
+                    DispatchQueue.main.async { finishSync(merged) }
                 }
-                KuwoAuth.shared.save(cookie: header, nickname: nil)
-                message = "✓ 酷我音乐登录成功"
-                BeansHaptics.success()
-                ToastCenter.shared.show("酷我音乐登录成功")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                    onSuccess()
-                }
+            } else {
+                DispatchQueue.main.async { finishSync(dict) }
             }
+        }
+    }
+
+    private func finishSync(_ dict: [String: String]) {
+        let header = KuwoAuth.cookieHeader(from: dict)
+        let names = dict.keys.sorted().joined(separator: "、")
+        syncing = false
+        guard KuwoAuth.hasLoginCookie(header) else {
+            message = dict.isEmpty
+                ? "没读到酷我的 cookie，可能是网页还没加载完或登录没提交成功，稍等一下再点一次"
+                : "读到了 \(dict.count) 个 cookie（\(names)），但没有登录凭证。再确认一下网页里是不是真的显示已登录，然后立刻点一次同步"
+            return
+        }
+        KuwoAuth.shared.save(cookie: header, nickname: nil)
+        message = "✓ 酷我音乐登录成功"
+        BeansHaptics.success()
+        ToastCenter.shared.show("酷我音乐登录成功")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            onSuccess()
         }
     }
 }
@@ -227,6 +246,7 @@ struct KuwoCookieImportPanel: View {
 
 struct KuwoWebView: UIViewRepresentable {
     let onLoaded: () -> Void
+    var onReady: ((WKWebView) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator {
         Coordinator(onLoaded: onLoaded)
@@ -237,9 +257,15 @@ struct KuwoWebView: UIViewRepresentable {
         config.websiteDataStore = .default()
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
+        // 酷我网页版是宽屏布局，1:1 在手机上会把右侧的「登录」挤到屏幕外，
+        // 整页缩到 0.62，右上角登录入口和微信扫码按钮才点得到。
+        webView.pageZoom = 0.62
         webView.navigationDelegate = context.coordinator
         if let url = URL(string: "https://www.kuwo.cn/") {
             webView.load(URLRequest(url: url))
+        }
+        if let onReady {
+            DispatchQueue.main.async { onReady(webView) }
         }
         return webView
     }
