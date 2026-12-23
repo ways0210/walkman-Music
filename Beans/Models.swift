@@ -233,6 +233,7 @@ enum PlaybackSourcePreference: String, CaseIterable, Identifiable {
         if UserDefaults.standard.data(forKey: "beans.user") != nil { return true }
         if QQMusicAuth.shared.isLoggedIn { return true }
         if KugouMusicAuth.shared.isLoggedIn { return true }
+        if KuwoAuth.shared.isLoggedIn { return true }
         return false
     }
 
