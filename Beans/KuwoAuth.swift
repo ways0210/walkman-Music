@@ -32,10 +32,12 @@ final class KuwoAuth: ObservableObject {
     /// 登录后才会出现 userid / user / Hm_Iuvt（用户 token，名字带随机后缀）。
     static func hasLoginCookie(_ cookie: String) -> Bool {
         guard !cookie.isEmpty else { return false }
-        let lower = cookie.lowercased()
-        if lower.contains("hm_iuvt") { return true }
-        if lower.contains("userid=") { return true }
-        if lower.contains("user=") { return true }
+        let dict = parseCookieHeader(cookie)
+        // Hm_Iuvt_* 是酷我的匿名访客 token，没登录也会下发，绝不能当登录凭证，
+        // 否则会显示「已登录」但其实一句都没登上。
+        if let uid = dict["userid"], !uid.isEmpty, uid != "0" { return true }
+        if let user = dict["user"], !user.isEmpty { return true }
+        if let token = dict["token"], !token.isEmpty { return true }
         return false
     }
 

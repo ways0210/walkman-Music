@@ -20,11 +20,12 @@ final class KuwoMusicAPI {
     private let browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15"
 
     /// 主入口：拿酷我官方直链，失败返回 nil
-    func songURL(rid: Int, quality: BeansAudioQuality) async -> String? {
+    /// expectedDuration 是这首歌的真实时长，用来识破「试听片段」
+    func songURL(rid: Int, quality: BeansAudioQuality, expectedDuration: Double) async -> String? {
         guard rid > 0 else { return nil }
         if let url = await webPlayURL(rid: rid) { return url }
-        if let url = await mobileConvertURL(rid: rid, quality: quality) { return url }
-        if let url = await antiServerURL(rid: rid, quality: quality) { return url }
+        if let url = await mobileConvertURL(rid: rid, quality: quality, expectedDuration: expectedDuration) { return url }
+        if let url = await antiServerURL(rid: rid, quality: quality, expectedDuration: expectedDuration) { return url }
         return nil
     }
 
@@ -60,7 +61,7 @@ final class KuwoMusicAPI {
 
     // MARK: - 2. 移动端转换接口（不需要登录，音质可控）
 
-    private func mobileConvertURL(rid: Int, quality: BeansAudioQuality) async -> String? {
+    private func mobileConvertURL(rid: Int, quality: BeansAudioQuality, expectedDuration: Double) async -> String? {
         var components = URLComponents(string: "https://mobi.kuwo.cn/mobi.s")!
         components.queryItems = [
             URLQueryItem(name: "f", value: "web"),
@@ -75,6 +76,13 @@ final class KuwoMusicAPI {
         guard let root = await fetchJSON(request) else { return nil }
         let data = (root["data"] as? [String: Any]) ?? root
         if let text = data["url"] as? String, text.hasPrefix("http") {
+            // 关键：这个接口对没登录/没会员的账号，给的是别人上传的十来秒片段
+            // （就是那段「酷我音乐已开启…」口播），它会自己报出 duration，拿它跟真实时长一比就知道。
+            let pieceDuration = doubleValue(data["duration"])
+            if let pieceDuration, isPreviewPiece(pieceDuration: pieceDuration, expected: expectedDuration) {
+                PlaybackDiag.shared.log("酷我官方：移动接口只给了 \(Int(pieceDuration)) 秒试听片段，丢弃")
+                return nil
+            }
             PlaybackDiag.shared.log("酷我官方：移动接口取歌成功")
             return normalize(text)
         }
@@ -83,7 +91,7 @@ final class KuwoMusicAPI {
 
     // MARK: - 3. 老 anti 接口（纯文本返回，兜底）
 
-    private func antiServerURL(rid: Int, quality: BeansAudioQuality) async -> String? {
+    private func antiServerURL(rid: Int, quality: BeansAudioQuality, expectedDuration: Double) async -> String? {
         var components = URLComponents(string: "https://antiserver.kuwo.cn/anti.s")!
         components.queryItems = [
             URLQueryItem(name: "type", value: "convert_url"),
@@ -101,8 +109,14 @@ final class KuwoMusicAPI {
                   let text = String(data: data, encoding: .utf8)?
                     .trimmingCharacters(in: .whitespacesAndNewlines),
                   text.hasPrefix("http") else { return nil }
+            let finalURL = normalize(text)
+            // anti 接口不报时长，用文件大小反推：128k 每秒约 16KB，明显小于整首就是片段
+            if await isTruncatedFile(finalURL, expectedDuration: expectedDuration) {
+                PlaybackDiag.shared.log("酷我官方：anti 接口只给了片段，丢弃")
+                return nil
+            }
             PlaybackDiag.shared.log("酷我官方：anti 接口取歌成功")
-            return normalize(text)
+            return finalURL
         } catch {
             return nil
         }
@@ -123,6 +137,37 @@ final class KuwoMusicAPI {
     private func normalize(_ raw: String) -> String {
         let text = raw.replacingOccurrences(of: "\n", with: "").trimmingCharacters(in: .whitespaces)
         return text.replacingOccurrences(of: "http://", with: "https://")
+    }
+
+    /// 返回的时长跟整首差太多，就是试听片段
+    private func isPreviewPiece(pieceDuration: Double, expected: Double) -> Bool {
+        guard expected > 40 else { return false }
+        if pieceDuration <= 0 { return false }
+        return pieceDuration < min(expected * 0.6, expected - 20)
+    }
+
+    /// 看文件大小判断是不是片段
+    private func isTruncatedFile(_ urlString: String, expectedDuration: Double) async -> Bool {
+        guard expectedDuration > 40, let url = URL(string: urlString) else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        do {
+            let (_, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse,
+                  let lengthText = http.value(forHTTPHeaderField: "Content-Length"),
+                  let length = Double(lengthText), length > 0 else { return false }
+            // 按 128k 估算整首大小（16KB/秒），不到一半就认定是片段
+            let expectedBytes = expectedDuration * 16_000 * 0.5
+            return length < expectedBytes
+        } catch {
+            return false
+        }
+    }
+
+    private func doubleValue(_ value: Any?) -> Double? {
+        if let number = value as? NSNumber { return number.doubleValue }
+        if let text = value as? String { return Double(text) }
+        return nil
     }
 
     private func brParameter(for quality: BeansAudioQuality) -> String {

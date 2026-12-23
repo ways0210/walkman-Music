@@ -397,7 +397,11 @@ final class PlayerManager: NSObject, ObservableObject {
             result.third = pair.1
         } else if song.source == .kuwo {
             // 酷我官方直链：拿到就不走第三方了，声音也是完整的（不再带试听口播）
-            result.url = await KuwoMusicAPI.shared.songURL(rid: song.id, quality: quality)
+            result.url = await KuwoMusicAPI.shared.songURL(
+                rid: song.id,
+                quality: quality,
+                expectedDuration: song.duration
+            )
             if result.url == nil {
                 result.third = await resolveThirdParty(
                     song: song,
