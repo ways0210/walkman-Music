@@ -2981,11 +2981,13 @@ struct SettingsView: View {
     @ViewBuilder
     private var utilitySettingsGroup: some View {
         SettingsCatalogGroup {
-            if showBackupSettings { backupSection }
-            if showBackupSettings && (showCacheSettings || showDiagnosticsSettings) { catalogDivider }
+            // 缓存清理、分析诊断放在这一组最前面：以前藏在「备份与恢复」里面，
+            // 折叠起来根本看不见，挪成同级入口后也优先露出来。
             if showCacheSettings { cacheCleanupSection }
             if showCacheSettings && showDiagnosticsSettings { catalogDivider }
             if showDiagnosticsSettings { diagnosticsSection }
+            if (showCacheSettings || showDiagnosticsSettings) && showBackupSettings { catalogDivider }
+            if showBackupSettings { backupSection }
             // 下载文件命名与下载换源顺序已挪到「我的 → 下载管理」里，设置页不再重复。
         }
     }
@@ -4696,9 +4698,14 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "trash.circle.fill")
                         .foregroundStyle(Color.beansAmber)
-                    Text("缓存清理")
-                        .font(BeansFont.appFont(15))
-                        .foregroundStyle(Color.beansLabel)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("缓存清理")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("试听缓存 · 歌手写真 · 歌词")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
                     Spacer()
                     Image(systemName: cacheCleanupExpanded ? "chevron.up" : "chevron.down")
                         .foregroundStyle(Color.beansComment)
@@ -4782,9 +4789,14 @@ struct SettingsView: View {
                 HStack(spacing: 12) {
                     Image(systemName: "stethoscope.circle.fill")
                         .foregroundStyle(Color.beansAmber)
-                    Text("分析诊断")
-                        .font(BeansFont.appFont(15))
-                        .foregroundStyle(Color.beansLabel)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("分析诊断")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("播放诊断 · 崩溃诊断")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
                     Spacer()
                     Image(systemName: diagnosticsExpanded ? "chevron.up" : "chevron.down")
                         .foregroundStyle(Color.beansComment)
