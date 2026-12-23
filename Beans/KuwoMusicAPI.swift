@@ -89,8 +89,15 @@ final class KuwoMusicAPI {
                 PlaybackDiag.shared.log("酷我官方：移动接口只给了 \(Int(pieceDuration)) 秒试听片段，丢弃")
                 return nil
             }
+            let finalURL = normalize(text)
+            // 播放前再量一下文件大小：片段文件只有一两百 KB，跟整首差太远就丢掉，
+            // 免得先播出一句口播再跳走。
+            if await isTruncatedFile(finalURL, expectedDuration: expectedDuration) {
+                PlaybackDiag.shared.log("酷我官方：移动接口给的地址文件太小，是片段，丢弃")
+                return nil
+            }
             PlaybackDiag.shared.log("酷我官方：移动接口取歌成功")
-            return normalize(text)
+            return finalURL
         }
         return nil
     }

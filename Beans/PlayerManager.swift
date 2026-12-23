@@ -159,6 +159,9 @@ final class PlayerManager: NSObject, ObservableObject {
     /// 「拿到的是几十秒试听片段」的重试计数，每首歌重置
     private var previewRetryKey = ""
     private var previewRetryCount = 0
+    /// 连着几首播不了就停手，别一路自动跳到队列末尾
+    private var consecutivePlaybackFailures = 0
+    private let maxConsecutivePlaybackFailures = 3
     private var pendingThirdPartyVIPNotice: ThirdPartyVIPNotice?
     private var sessionConfigured = false
     private var systemPlaybackPrepared = false
@@ -1455,6 +1458,16 @@ final class PlayerManager: NSObject, ObservableObject {
                         qqOfficialBR = official.br
                         attemptedQQOfficialBRs = official.attemptedBRs
                     }
+                    // 选了「官方」，但官方这条线没给地址（cookie 过期、版权限制等），
+                    // 别让整首歌直接判失败，有启用的音源就先兜一下，不然会一路自动跳下一首。
+                    if urlString == nil, resolvedThirdParty == nil, externalSourcesEnabled {
+                        PlaybackDiag.shared.log("官方没拿到地址，改用第三方音源兜底")
+                        resolvedThirdParty = await resolveThirdParty(
+                            song: song,
+                            quality: thirdPartyQuality,
+                            strict: strictUnlock
+                        )
+                    }
                 } else {
                     // 自动：官方和所有已启用的第三方音源同时开工，谁先拿到能播的地址就用谁
                     if enableUnblock {
@@ -1792,8 +1805,9 @@ final class PlayerManager: NSObject, ObservableObject {
             previewRetryCount = 0
         }
         guard previewRetryCount < 2 else {
-            PlaybackDiag.shared.log("拿到的是 \(Int(actual)) 秒试听片段，换过两轮还是，先这样播")
-            return false
+            PlaybackDiag.shared.log("只有 \(Int(actual)) 秒试听片段，换过两轮还是，直接放弃这首")
+            finishUnrecoverablePlaybackFailure(song: song, reason: "只拿到试听片段")
+            return true
         }
         previewRetryCount += 1
         PlaybackDiag.shared.log("播放内容只有 \(Int(actual)) 秒（这首 \(Int(song.duration)) 秒），是试听片段，换源")
@@ -2213,6 +2227,7 @@ final class PlayerManager: NSObject, ObservableObject {
                           item.status == .readyToPlay,
                           !self.playbackConfirmed else { return }
                     self.playbackConfirmed = true
+                    self.consecutivePlaybackFailures = 0
                     self.showPendingThirdPartyVIPNoticeIfNeeded()
                     if self.handlePreviewPieceIfNeeded(
                         item: item,
@@ -2358,7 +2373,12 @@ final class PlayerManager: NSObject, ObservableObject {
         stopListeningSegment()
         stopAudioSessionWatchdog()
         finalizedFailureSongKey = failedSong.identityKey
-        let shouldAutoSkip = defaults.object(forKey: autoSkipOnFailureKey) as? Bool ?? true
+        consecutivePlaybackFailures += 1
+        let hitFailureLimit = consecutivePlaybackFailures >= maxConsecutivePlaybackFailures
+        let shouldAutoSkip = (defaults.object(forKey: autoSkipOnFailureKey) as? Bool ?? true) && !hitFailureLimit
+        if hitFailureLimit {
+            PlaybackDiag.shared.log("连着 \(consecutivePlaybackFailures) 首都没播成，停止自动切歌")
+        }
         let failureMessage: String
         if shouldAutoSkip && queue.count > 1 {
             failureMessage = beansLocalized(
@@ -2371,8 +2391,14 @@ final class PlayerManager: NSObject, ObservableObject {
                 "Playback failed: \(playbackFailureMessage(for: failedSong, reason: reason, english: true))"
             )
         }
+        let shownMessage = hitFailureLimit
+            ? beansLocalized(
+                "连着 \(consecutivePlaybackFailures) 首都播放失败，已经停下来，不再自动切歌",
+                "The last \(consecutivePlaybackFailures) songs all failed to play. Auto skip stopped."
+            )
+            : failureMessage
         Task { @MainActor in
-            ToastCenter.shared.show(failureMessage, duration: 3)
+            ToastCenter.shared.show(shownMessage, duration: 3)
         }
         guard shouldAutoSkip, queue.count > 1 else { return }
         let failedSongKey = failedSong.identityKey
