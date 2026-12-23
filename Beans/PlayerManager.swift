@@ -1774,7 +1774,6 @@ final class PlayerManager: NSObject, ObservableObject {
         return true
     }
 
-    @discardableResult
     /// 播起来之后再核一次：实际音频比这首歌短一大截，就是拿到了几十秒的试听片段
     /// （酷我这类没会员的账号很常见，前面还会带一句口播）。这种直接换源，别让它当整首播。
     @discardableResult
