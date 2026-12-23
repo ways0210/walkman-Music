@@ -84,6 +84,8 @@ struct LibraryView: View {
     /// 歌单页的两个大入口：网络歌单 / 本地歌单（点进去才展开）
     @State private var libraryFolder: LibraryFolder?
     @State private var showRecentPlayed = false
+    /// 听歌排行：跟在「最近播放」下面，默认折叠
+    @State private var showPlayRank = false
     @State private var showFollowedArtists = false
     @StateObject private var followedStore = FollowedArtistStore.shared
     @State private var showLibraryPlatformMenu = false
@@ -926,10 +928,87 @@ struct LibraryView: View {
                 historySection
                     .padding(.horizontal, 4)
             }
+
+            Divider()
+                .opacity(0.35)
+                .padding(.horizontal, 16)
+
+            // 听歌排行：次数多的在前，同歌名同歌手不分平台合并算一首
+            Button {
+                BeansHaptics.tap()
+                withAnimation(.easeInOut(duration: 0.2)) { showPlayRank.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chart.bar.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.beansAmber)
+                    Text("听歌排行")
+                        .font(BeansFont.appFont(15, .semibold))
+                        .foregroundStyle(Color.beansLabel)
+                    Spacer(minLength: 8)
+                    Image(systemName: showPlayRank ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.beansComment.opacity(0.7))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 14)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if showPlayRank {
+                playRankSection
+                    .padding(.horizontal, 4)
+                    .padding(.bottom, 12)
+            }
         }
         .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .beansCardShadow(radius: 8, y: 3)
+    }
+
+    /// 听歌排行内容：名次 + 歌名/歌手 + 次数
+    @ViewBuilder
+    private var playRankSection: some View {
+        let entries = player.playRankList
+        if entries.isEmpty {
+            Text("还没有统计到。同一首歌连续听满 1 分钟才算一次，本地和网络里的同一首会合并算。")
+                .font(BeansFont.appFont(12))
+                .foregroundStyle(Color.beansComment)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+        } else {
+            VStack(spacing: 0) {
+                ForEach(Array(entries.prefix(20).enumerated()), id: \.offset) { index, entry in
+                    HStack(spacing: 12) {
+                        Text("\(index + 1)")
+                            .font(BeansFont.appFont(12, .semibold, .monospaced))
+                            .foregroundStyle(index < 3 ? Color.beansAmber : Color.beansComment)
+                            .frame(width: 22, alignment: .trailing)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(entry.title)
+                                .font(BeansFont.appFont(14, .medium))
+                                .foregroundStyle(Color.beansLabel)
+                                .lineLimit(1)
+                            Text(entry.artist.isEmpty ? "未知歌手" : entry.artist)
+                                .font(BeansFont.appFont(11))
+                                .foregroundStyle(Color.beansComment)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Text("\(entry.count) 次")
+                            .font(BeansFont.appFont(12, .semibold))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
+                    if index != min(entries.count, 20) - 1 {
+                        Divider().opacity(0.3).padding(.leading, 46)
+                    }
+                }
+            }
+        }
     }
 
     private func libraryFolderCard(_ folder: LibraryFolder, icon: String, title: String, subtitle: String) -> some View {

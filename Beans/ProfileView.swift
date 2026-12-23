@@ -17,24 +17,6 @@ private struct BeansProfileGlobalFrameKey: PreferenceKey {
     }
 }
 
-/// 「我的」页内容实际高度：用来判断一屏放不放得下，放得下就把上下滑动关掉。
-private struct BeansProfileContentHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
-/// 「我的」页可视区域高度（ScrollView 自己的高度），和内容高度比就知道要不要关掉滑动。
-private struct BeansProfileViewportHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct BeansProfileThemeRevealOverlay: View {
     let snapshot: UIImage
     let origin: CGPoint
@@ -173,8 +155,6 @@ struct ProfileView: View {
     @State private var themeRevealOrigin = CGPoint.zero
     @State private var themeRevealProgress: CGFloat = 0
     @State private var profileGlobalFrame = CGRect.zero
-    @State private var profileContentHeight: CGFloat = 0
-    @State private var profileViewportHeight: CGFloat = 0
     /// 手动检查更新
     @State private var checkingUpdate = false
     @State private var updateResult: UpdateChecker.CheckResult?
@@ -647,7 +627,7 @@ struct ProfileView: View {
             // 实例级 UITabBar 清透风格（固定全透明，无需调节）
             TabBarAppearanceConfigurator()
             ScrollView {
-                VStack(alignment: .leading, spacing: isNativeClean ? 18 : 15) {
+                LazyVStack(alignment: .leading, spacing: isNativeClean ? 26 : 22) {
                     if isNativeClean {
                         appleHeader
                     } else {
@@ -676,34 +656,9 @@ struct ProfileView: View {
                 .padding(.top, isNativeClean ? 14 : 8)
                 .padding(.bottom, 24)
                 .beansAdaptiveContentWidth()
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear.preference(
-                            key: BeansProfileContentHeightKey.self,
-                            value: proxy.size.height
-                        )
-                    }
-                }
             }
             .beansScrollIndicatorsHidden()
             .scrollBounceBehavior(.basedOnSize)
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: BeansProfileViewportHeightKey.self,
-                        value: proxy.size.height
-                    )
-                }
-            }
-            // 「我的」页内容在一屏里放得下时就把滑动关掉，整页钉住不动；
-            // 小屏或者开了开发者工具放不下时仍然允许滑动，免得底下的入口被裁没。
-            .scrollDisabled(
-                profileContentHeight > 0
-                    && profileViewportHeight > 0
-                    && profileContentHeight <= profileViewportHeight - 2
-            )
-            .onPreferenceChange(BeansProfileContentHeightKey.self) { profileContentHeight = $0 }
-            .onPreferenceChange(BeansProfileViewportHeightKey.self) { profileViewportHeight = $0 }
             .sheet(item: $focusedSettingsGroup) { group in
                 Group {
                     if group == .theme {
