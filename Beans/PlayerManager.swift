@@ -1643,9 +1643,32 @@ final class PlayerManager: NSObject, ObservableObject {
             let fallback = try? await NetEaseAPI.shared.songURLInfo(ids: [song.id], level: "standard")
             info = fallback?[song.id]
         }
+        // 新版接口连标准档都不给地址时，改走老接口要一次（同一平台，仍属官方音源）
+        if info?.url == nil || info?.freeTrial == true {
+            if let legacy = try? await NetEaseAPI.shared.songURLInfoLegacy(ids: [song.id], br: 320000),
+               let better = legacy[song.id], better.url != nil, better.freeTrial == false {
+                info = better
+            }
+        }
         // 试听片段 / 无 URL 一律不直接播放，交给第三方解锁，避免"只能试听"
         if let u = info?.url, info?.freeTrial != true {
             urlString = u
+        } else {
+            // 把网易云的真实回答写进诊断：code=404 是无版权/无权限，freeTrial 是只给试听
+            let code = info?.code ?? -999
+            let reason: String
+            if infos == nil {
+                reason = "接口没回应"
+            } else if info == nil {
+                reason = "返回里没有这首(id 不匹配)"
+            } else if info?.freeTrial == true {
+                reason = "只给试听片段"
+            } else if code == 404 {
+                reason = "没版权/这个账号没权限(code404)"
+            } else {
+                reason = "没给地址(code\(code))"
+            }
+            PlaybackDiag.shared.log("网易云官方：\(song.name) \(reason)")
         }
         if urlString == nil, enableUnblock {
             resolved = await UnblockService.resolve(

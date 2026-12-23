@@ -870,6 +870,7 @@ final class QQMusicAPI {
         let fallbackBRs = [preferredBR, "F000", "M800", "M500", "C400"]
         var seenBRs = Set<String>()
         var attemptedBRs: [String] = []
+        let note = QQDiagBox()
         for br in fallbackBRs where seenBRs.insert(br).inserted {
             attemptedBRs.append(br)
             if let url = try await vkeyURL(
@@ -879,11 +880,16 @@ final class QQMusicAPI {
                 uin: uin,
                 loginKey: loginKey,
                 guid: guid,
-                qqAuth: qqAuth
+                qqAuth: qqAuth,
+                note: note
             ) {
                 return SongURLResult(url: url, br: br, attemptedBRs: attemptedBRs)
             }
         }
+        let loginState = qqAuth.isLoggedIn
+            ? "已登录(音乐key=\(loginKey.isEmpty ? "缺" : "有"))"
+            : "未登录"
+        PlaybackDiag.shared.log("QQ官方：\(attemptedBRs.count) 档都没地址 \(loginState) → \(note.all.joined(separator: " | "))")
         return nil
     }
 
@@ -916,7 +922,7 @@ final class QQMusicAPI {
     }
 
     /// 单次 vkey 请求（GET musicu.fcg，data 参数格式与 wp_MusicApi 完全一致）
-    private func vkeyURL(songmid: String, mediaMid: String?, br: String, uin: String, loginKey: String, guid: String, qqAuth: QQMusicAuth) async throws -> String? {
+    private func vkeyURL(songmid: String, mediaMid: String?, br: String, uin: String, loginKey: String, guid: String, qqAuth: QQMusicAuth, note: QQDiagBox? = nil) async throws -> String? {
         // 音质与扩展名：M500/M800 为 mp3，F000（无损）为 flac
         let ext: String
         if br.hasPrefix("F") {
@@ -986,9 +992,21 @@ final class QQMusicAPI {
               let json = parseJSON(responseData),
               let req = json["req_0"] as? [String: Any],
               let reqData = req["data"] as? [String: Any],
-              let infos = reqData["midurlinfo"] as? [[String: Any]] else { return nil }
+              let infos = reqData["midurlinfo"] as? [[String: Any]] else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let code = (parseJSON(responseData)?["req_0"] as? [String: Any])?["code"] as? Int ?? -999
+            note?.add("\(br) HTTP\(status)/code\(code)")
+            return nil
+        }
         let playableInfos = infos.filter { ($0["purl"] as? String)?.isEmpty == false }
         guard !playableInfos.isEmpty else {
+            // 最常见的失败：接口答了，但每个文件名的 purl 都为空（无权限 / 档位不存在 / 风控）。
+            let detail = infos.prefix(2).map { info -> String in
+                let result = info["result"] as? Int ?? -999
+                let code = info["code"] as? Int ?? -999
+                return "code\(code)·result\(result)"
+            }
+            note?.add("\(br) 全空[\(detail.joined(separator: " "))]")
             return nil
         }
         let sips = reqData["sip"] as? [String] ?? []
@@ -1024,7 +1042,24 @@ final class QQMusicAPI {
         if let unverifiedCandidate {
             return unverifiedCandidate
         }
+        note?.add("\(br) 地址探测不通")
         return nil
+    }
+
+    /// 收集 QQ 官方取歌失败原因，最后合成一条写入播放诊断。
+    final class QQDiagBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var items: [String] = []
+        func add(_ text: String) {
+            lock.lock()
+            items.append(text)
+            lock.unlock()
+        }
+        var all: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return items
+        }
     }
 
     private enum AudioProbeResult {

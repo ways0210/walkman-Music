@@ -291,6 +291,8 @@ final class NetEaseAPI {
         let url: String?
         /// 存在 freeTrialInfo 表示仅返回试听片段（VIP 歌曲）
         let freeTrial: Bool
+        /// 接口返回的单曲状态码（200 正常 / 404 无权限 / 其他为风控或参数问题）
+        let code: Int
     }
 
     func songURLInfo(ids: [Int], level: String = "standard") async throws -> [Int: SongURLInfo] {
@@ -303,7 +305,26 @@ final class NetEaseAPI {
             let rawURL = item["url"] as? String
             let url = (rawURL?.isEmpty ?? true) ? nil : rawURL
             let freeTrial = (item["freeTrialInfo"] as? [String: Any]) != nil
-            result[id] = SongURLInfo(url: url, freeTrial: freeTrial)
+            let code = item["code"] as? Int ?? -1
+            result[id] = SongURLInfo(url: url, freeTrial: freeTrial, code: code)
+        }
+        return result
+    }
+
+    /// 老版取播放地址接口（weapi，按码率要地址）。
+    /// 新版 eapi 对部分免费歌也直接回 null，这条老接口常能给到 128k/320k 的 mp3 直链。
+    func songURLInfoLegacy(ids: [Int], br: Int = 320000) async throws -> [Int: SongURLInfo] {
+        let idsString = "[" + ids.map(String.init).joined(separator: ",") + "]"
+        let json = try await request("/api/song/enhance/player/url", payload: ["ids": idsString, "br": br], crypto: "weapi")
+        let data = json["data"] as? [[String: Any]] ?? []
+        var result: [Int: SongURLInfo] = [:]
+        for item in data {
+            guard let id = item["id"] as? Int else { continue }
+            let rawURL = item["url"] as? String
+            let url = (rawURL?.isEmpty ?? true) ? nil : rawURL
+            let freeTrial = (item["freeTrialInfo"] as? [String: Any]) != nil
+            let code = item["code"] as? Int ?? -1
+            result[id] = SongURLInfo(url: url, freeTrial: freeTrial, code: code)
         }
         return result
     }
