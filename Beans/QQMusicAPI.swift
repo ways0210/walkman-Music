@@ -1003,10 +1003,17 @@ final class QQMusicAPI {
             // 最常见的失败：接口答了，但每个文件名的 purl 都为空（无权限 / 档位不存在 / 风控）。
             let detail = infos.prefix(2).map { info -> String in
                 let result = info["result"] as? Int ?? -999
-                let code = info["code"] as? Int ?? -999
-                return "code\(code)·result\(result)"
+                switch result {
+                case 104003:
+                    // QQ 对需要会员/付费的歌曲统一回 104003，跟有没有登录无关
+                    return "要会员"
+                case 0:
+                    return "这档没有"
+                default:
+                    return "码\(result)"
+                }
             }
-            note?.add("\(br) 全空[\(detail.joined(separator: " "))]")
+            note?.add("\(br) \(detail.joined(separator: "/"))")
             return nil
         }
         let sips = reqData["sip"] as? [String] ?? []

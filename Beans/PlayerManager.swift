@@ -1659,10 +1659,12 @@ final class PlayerManager: NSObject, ObservableObject {
             let reason: String
             if infos == nil {
                 reason = "接口没回应"
+            } else if infos?.isEmpty ?? true {
+                reason = "接口没回数据（可能登录态没带上）"
             } else if info == nil {
-                reason = "返回里没有这首(id 不匹配)"
+                reason = "返回里没这首（id 不匹配）"
             } else if info?.freeTrial == true {
-                reason = "只给试听片段"
+                reason = "只给试听片段（要会员）"
             } else if code == 404 {
                 reason = "没版权/这个账号没权限(code404)"
             } else {
