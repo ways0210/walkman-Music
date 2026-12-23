@@ -59,47 +59,71 @@ final class KuwoMusicAPI {
         return nil
     }
 
-    // MARK: - 2. 移动端转换接口（不需要登录，音质可控）
+    // MARK: - 2. 移动端转换接口（实测：带上 user 参数才会给完整音频）
 
+    /// 这条接口的怪脾气：请求里带一个非空的 user，多数时候才给整首；
+    /// 不带就是固定那十几秒的片段（还会串歌）。user 哪个值有效看起来没规律，
+    /// 所以这里准备几个候选轮着试，最多试三个，命中就返回。
     private func mobileConvertURL(rid: Int, quality: BeansAudioQuality, expectedDuration: Double) async -> String? {
-        var components = URLComponents(string: "https://mobi.kuwo.cn/mobi.s")!
-        components.queryItems = [
-            URLQueryItem(name: "f", value: "web"),
-            URLQueryItem(name: "source", value: "kwplayer_ar_9.3.0.0_B_jiakong_vh.apk"),
-            URLQueryItem(name: "type", value: "convert_url_with_sign"),
-            URLQueryItem(name: "br", value: brParameter(for: quality)),
-            URLQueryItem(name: "rid", value: String(rid)),
-        ]
-        guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
-        request.setValue(browserUA, forHTTPHeaderField: "User-Agent")
-        guard let root = await fetchJSON(request) else { return nil }
-        let data = (root["data"] as? [String: Any]) ?? root
-        if let text = data["url"] as? String, text.hasPrefix("http") {
-            // 关键：这个接口对没登录/没会员的账号，给的是别人上传的十来秒片段
-            // （就是那段「酷我音乐已开启…」口播），而且会串歌——请求 A 却回 B。
-            // 先核对它回的编号是不是我们要的那首，再核对时长。
+        for user in userCandidates() {
+            guard let url = mobileConvertURLCandidate(rid: rid, quality: quality, user: user) else { continue }
+            var request = URLRequest(url: url)
+            request.setValue("tpp/1.2", forHTTPHeaderField: "User-Agent")
+            guard let root = await fetchJSON(request) else { continue }
+            let data = (root["data"] as? [String: Any]) ?? root
+            guard let text = data["url"] as? String, text.hasPrefix("http") else { continue }
+
+            // 先核对它回的编号是不是我们要的那首（这接口会串歌），再核对时长。
             let returnedID = doubleValue(data["rid"]) ?? doubleValue(data["musicrid"])
             if let returnedID, Int(returnedID) != rid {
-                PlaybackDiag.shared.log("酷我官方：移动接口串歌了（要 \(rid) 回了 \(Int(returnedID))），丢弃")
-                return nil
+                PlaybackDiag.shared.log("酷我官方：移动接口串歌了（要 \(rid) 回了 \(Int(returnedID))），换下一个")
+                continue
             }
             let pieceDuration = doubleValue(data["duration"])
             if let pieceDuration, isPreviewPiece(pieceDuration: pieceDuration, expected: expectedDuration) {
-                PlaybackDiag.shared.log("酷我官方：移动接口只给了 \(Int(pieceDuration)) 秒试听片段，丢弃")
-                return nil
+                PlaybackDiag.shared.log("酷我官方：移动接口只给了 \(Int(pieceDuration)) 秒片段（user=\(user)），换下一个")
+                continue
             }
             let finalURL = normalize(text)
-            // 播放前再量一下文件大小：片段文件只有一两百 KB，跟整首差太远就丢掉，
-            // 免得先播出一句口播再跳走。
             if await isTruncatedFile(finalURL, expectedDuration: expectedDuration) {
-                PlaybackDiag.shared.log("酷我官方：移动接口给的地址文件太小，是片段，丢弃")
-                return nil
+                PlaybackDiag.shared.log("酷我官方：移动接口地址文件太小（user=\(user)），换下一个")
+                continue
             }
-            PlaybackDiag.shared.log("酷我官方：移动接口取歌成功")
+            PlaybackDiag.shared.log("酷我官方：移动接口取歌成功（user=\(user)）")
             return finalURL
         }
         return nil
+    }
+
+    private func mobileConvertURLCandidate(rid: Int, quality: BeansAudioQuality, user: String) -> URL? {
+        var components = URLComponents(string: "https://mobi.kuwo.cn/mobi.s")!
+        components.queryItems = [
+            URLQueryItem(name: "f", value: "web"),
+            URLQueryItem(name: "source", value: "kwplayercar_ar_6.0.0.9_B_jiakong_vh.apk"),
+            URLQueryItem(name: "type", value: "convert_url_with_sign"),
+            URLQueryItem(name: "br", value: brParameter(for: quality)),
+            URLQueryItem(name: "rid", value: String(rid)),
+            URLQueryItem(name: "user", value: user),
+            URLQueryItem(name: "loginUid", value: "0"),
+        ]
+        return components.url
+    }
+
+    /// 候选 user：优先用登录 cookie 里的账号标识，再退到几个固定值
+    private func userCandidates() -> [String] {
+        var list: [String] = []
+        let cookie = KuwoAuth.shared.cookieHeader
+        if !cookie.isEmpty {
+            let dict = KuwoAuth.parseCookieHeader(cookie)
+            for key in ["userid", "user", "uid"] {
+                if let value = dict[key], !value.isEmpty, value != "0" { list.append(value) }
+            }
+        }
+        for fallback in ["1111", "2222", "8888"] where !list.contains(fallback) {
+            list.append(fallback)
+        }
+        // 哪个 user 有效没规律，顺序打乱一下，长期看命中率更高
+        return Array(list.prefix(3)).shuffled()
     }
 
     // MARK: - 3. 老 anti 接口（纯文本返回，兜底）
