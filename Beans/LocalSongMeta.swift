@@ -40,15 +40,30 @@ final class LocalSongMetaStore: ObservableObject {
         return "local-song:\(title)|\(artistKey)|\(seconds)"
     }
 
-    /// 按文件路径算 key：同一首本地歌不管从哪儿进来都是同一个 key
-    static func lyricKey(forPath path: String) -> String {
+    /// 按文件路径算 key。
+    /// 只用文件名会出事：不同目录下的同名文件（01.mp3、下载/03.mp3 这种）会撞成一个 key，
+    /// 歌词就互相串——切到下一首还唱着上一首的歌词，多半就是这么来的。
+    /// 现在把歌名和主歌手也拼进去：同名文件不是同一首歌就不会共享歌词。
+    static func lyricKey(forPath path: String, title: String? = nil, artist: String? = nil) -> String {
+        let file = (path as NSString).lastPathComponent.lowercased()
+        guard !file.isEmpty else { return "" }
+        let titleKey = DownloadedLibraryIndex.normalize(title ?? "")
+        let artistKey = DownloadedLibraryIndex.normalize(DownloadedLibraryIndex.primaryArtist(artist ?? ""))
+        if titleKey.isEmpty && artistKey.isEmpty {
+            return "local-file:v2:\(file)"
+        }
+        return "local-file:v3:\(file)|\(titleKey)|\(artistKey)"
+    }
+
+    /// 老版本的「只有文件名」key，用来把以前存的歌词迁过来
+    static func legacyLyricKey(forPath path: String) -> String {
         let file = (path as NSString).lastPathComponent.lowercased()
         return file.isEmpty ? "" : "local-file:v2:\(file)"
     }
 
     static func lyricKey(for song: Song) -> String {
         if let path = song.localFilePath, !path.isEmpty {
-            let key = lyricKey(forPath: path)
+            let key = lyricKey(forPath: path, title: song.name, artist: song.artists)
             if !key.isEmpty { return key }
         }
         return lyricKey(name: song.name, artist: song.artists, duration: song.duration)
@@ -65,6 +80,28 @@ final class LocalSongMetaStore: ObservableObject {
                 wordFormat: cached.wordFormat
             )
             if !parsed.isEmpty { return parsed }
+        }
+        // 老版本只按文件名存的（v2）：歌名对得上就搬到新 key 接着用，省得整首重搜
+        if let path = song.localFilePath, !path.isEmpty {
+            let legacyPathKey = Self.legacyLyricKey(forPath: path)
+            if legacyPathKey != key,
+               let legacy = LyricsCache.shared.value(for: legacyPathKey, verifyingTitle: song.name) {
+                LyricsCache.shared.save(
+                    lyric: legacy.lyric,
+                    translation: legacy.translation,
+                    wordTiming: legacy.wordTiming,
+                    wordFormat: legacy.wordFormat,
+                    title: song.name,
+                    for: key
+                )
+                let parsed = LyricParser.parse(
+                    legacy.lyric,
+                    translationRaw: legacy.translation,
+                    wordRaw: legacy.wordTiming,
+                    wordFormat: legacy.wordFormat
+                )
+                if !parsed.isEmpty { return parsed }
+            }
         }
         // 老版本按「歌名|歌手|时长」存的：歌名对得上就搬过来接着用，不用整首重搜。
         // 但时长或歌手缺一个，老 key 就可能跟别的歌撞在一起，这种情况宁可不搬。
@@ -166,7 +203,7 @@ final class LocalSongMetaStore: ObservableObject {
     }
 
     private func performResolve(path: String, title: String, artist: String, duration: Double) async {
-        let pathKey = Self.lyricKey(forPath: path)
+        let pathKey = Self.lyricKey(forPath: path, title: title, artist: artist)
         let key = pathKey.isEmpty
             ? Self.lyricKey(name: title, artist: artist, duration: duration)
             : pathKey
