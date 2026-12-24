@@ -13,27 +13,37 @@ struct MiniPlayerView: View {
     }
 
     @EnvironmentObject private var player: PlayerManager
-    @EnvironmentObject private var clock: PlaybackClock
+    /// 迷你条常驻在每个页面底部。以前它订阅播放时钟，每 0.18 秒整条重算一次，
+    /// 页面再滑也在它上面多一层重绘。现在只在「歌词真的换行」时更新一次。
+    private var clock: PlaybackClock { player.clock }
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Binding var showPlayer: Bool
     var presentation: Presentation = .dock
     var transitionNamespace: Namespace.ID?
     @State private var miniLyrics: [LyricLine] = []
+    @State private var tickProgress: Double = 0
+    @State private var lastLyricIndex: Int = -1
     /// 歌词快慢按单曲记，跟着当前这首歌走
     private var lyricOffset: Double {
         LyricOffsetStore.offset(for: player.currentSong)
     }
 
     private var currentLyricLine: LyricLine? {
-        guard !miniLyrics.isEmpty else { return nil }
-        let progress = LyricTiming.effectiveProgress(clock.progress, userOffset: lyricOffset)
+        let index = lyricIndex(for: tickProgress)
+        guard index >= 0, miniLyrics.indices.contains(index) else { return nil }
+        return miniLyrics[index]
+    }
+
+    private func lyricIndex(for progress: Double) -> Int {
+        guard !miniLyrics.isEmpty else { return -1 }
+        let target = LyricTiming.effectiveProgress(progress, userOffset: lyricOffset)
         var low = 0
         var high = miniLyrics.count - 1
-        var answer: LyricLine?
+        var answer = -1
         while low <= high {
             let middle = (low + high) / 2
-            if miniLyrics[middle].time <= progress {
-                answer = miniLyrics[middle]
+            if miniLyrics[middle].time <= target {
+                answer = middle
                 low = middle + 1
             } else {
                 high = middle - 1
@@ -42,10 +52,21 @@ struct MiniPlayerView: View {
         return answer
     }
 
+    private func syncTick(_ progress: Double) {
+        let index = lyricIndex(for: progress)
+        if index != lastLyricIndex {
+            lastLyricIndex = index
+            tickProgress = progress
+        }
+    }
+
     var body: some View {
         playerBarSurface
             .simultaneousGesture(expandGesture)
             .transitionSource(in: transitionNamespace)
+            .onReceive(player.clock.$progress) { progress in
+                syncTick(progress)
+            }
             .task(id: player.currentSong?.identityKey) {
                 await loadMiniLyrics()
             }
@@ -57,7 +78,7 @@ struct MiniPlayerView: View {
             content
                 .background {
                     if #available(iOS 26.0, *) {
-                        BeansGlass(shape: Capsule(), forceLiquid: true)
+                        BeansGlass(shape: Capsule(), forceLiquid: true, cheap: true)
                     } else {
                         Capsule().fill(miniPlayerMaterial)
                     }
@@ -171,8 +192,18 @@ struct MiniPlayerView: View {
 
     private func loadMiniLyrics() async {
         miniLyrics = []
+        lastLyricIndex = -1
+        tickProgress = player.clock.progress
         guard let song = player.currentSong else { return }
         let identity = song.identityKey
+        // 本地歌曲走本地歌词缓存：以前这里只认平台 ID，本地歌在迷你条上一直没有歌词
+        if song.localFilePath != nil {
+            if let cached = LocalSongMetaStore.shared.cachedLyric(for: song), !cached.isEmpty {
+                miniLyrics = cached
+                syncTick(player.clock.progress)
+                return
+            }
+        }
         var raw: String?
         if song.source == .kugou, let hash = song.kugouHash {
             raw = await KugouMusicAPI.shared.lyric(hash: hash, duration: song.duration)
@@ -184,6 +215,8 @@ struct MiniPlayerView: View {
         guard !Task.isCancelled, let raw else { return }
         guard player.currentSong?.identityKey == identity else { return }
         miniLyrics = LyricParser.parse(raw)
+        lastLyricIndex = -1
+        syncTick(player.clock.progress)
     }
 }
 

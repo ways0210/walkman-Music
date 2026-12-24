@@ -241,7 +241,9 @@ struct GlobalFloatingEffectView: View {
     var body: some View {
         Group {
             if effect != .off {
-            TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: scenePhase != .active)) { timeline in
+            // 全局漂浮效果会盖在所有页面之上，帧率高就等于每个页面都在持续重绘。
+            // 12fps 肉眼几乎看不出差别，滚动时的手感差别很明显。
+            TimelineView(.animation(minimumInterval: 1.0 / 12.0, paused: scenePhase != .active)) { timeline in
                 let time = timeline.date.timeIntervalSinceReferenceDate * max(0.25, min(speed, 2.0))
                 let accent = theme.customAccent ?? (colorScheme == .dark ? Color.beansAmber : Color.beansHighlight)
                 let count = max(8, min(64, Int((18 * density).rounded())))
