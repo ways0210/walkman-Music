@@ -180,7 +180,6 @@ struct RootView: View {
     @State private var tabVisibility = BeansTabVisibility.load()
     @AppStorage("beans.queueOverlayPresented") private var queueOverlayPresented = false
     @AppStorage("beans.homeSource") private var homeSourceRaw = SearchProvider.netease.rawValue
-    @AppStorage("beans.developer.homeFrameMeter") private var homeFrameMeterEnabled = true
     @AppStorage("beans.legacyTabCornerRadius") private var legacyTabCornerRadius = 32.0
     @AppStorage("beans.legacyTabWidth") private var legacyTabWidth = 356.0
     @AppStorage("beans.legacyTabOffsetX") private var legacyTabOffsetX = 0.0
@@ -417,7 +416,6 @@ struct RootView: View {
             CrashReporter.shared.markLaunchCompleted()
             if disclaimerAccepted { ChangelogStore.markSeen() }
             HighRefreshKeeper.shared.startIfNeeded()
-            DeveloperFPSOverlayWindow.shared.setVisible(homeFrameMeterEnabled)
             normalizeTabSelection()
             guard !rootLayoutSettled else { return }
             DispatchQueue.main.async {
@@ -427,9 +425,6 @@ struct RootView: View {
                     rootLayoutSettled = true
                 }
             }
-        }
-        .onChange(of: homeFrameMeterEnabled) { enabled in
-            DeveloperFPSOverlayWindow.shared.setVisible(enabled)
         }
         .onChange(of: player.playerPresentationRequest) { _ in
             // 任何列表点歌都会走到这里：自动打开播放页，重复点同一首也只是把界面显示出来
