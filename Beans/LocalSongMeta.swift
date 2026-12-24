@@ -248,42 +248,40 @@ final class LocalSongMetaStore: ObservableObject {
             }
         }
 
+        let titleOnly = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let keyword = [title, artist]
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
-        guard !keyword.isEmpty else { return }
+        guard !titleOnly.isEmpty || !keyword.isEmpty else { return }
 
-        // 每次都按「歌名 + 歌手 + 时长」重新挑一遍：
-        // 老版本只按名字匹配，存下来的 id 可能是同名的别的版本（现场、翻唱），
-        // 一直复用就会一直错，宁可多一次搜索。
+        // 每次都重新挑一遍（不长期复用旧 id），否则碰上同名现场版会一直错。
         var songID: Int?
         var cover: URL? = cachedCover(forPath: path).map { $0 }
 
-        if let list = try? await NetEaseAPI.shared.search(keyword: keyword, limit: 12) {
-            // 同名不同版本（现场、翻唱、伴奏）光看名字会配错，时长必须参与比对
-            if let best = Self.bestMatch(title: title, artist: artist, duration: duration, in: list) {
-                songID = best.id
-                matches[path] = best.id
-                UserDefaults.standard.set(matches, forKey: matchKey)
-                if let pic = best.coverURL {
-                    cover = ArtistPortraitStore.hd(pic) ?? pic
-                }
+        func accept(_ best: Song) {
+            songID = best.id
+            matches[path] = best.id
+            UserDefaults.standard.set(matches, forKey: matchKey)
+            if let pic = best.coverURL {
+                cover = ArtistPortraitStore.hd(pic) ?? pic
             }
         }
 
-        // 歌手是从文件名里拆出来的，写错的不少；严格匹配不上就只用歌名再搜一次，
-        // 这跟你在搜索页手动打歌名的效果一样。
-        if songID == nil {
-            let titleOnly = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !titleOnly.isEmpty, titleOnly != keyword,
-               let best = await Self.searchByTitleOnly(title: titleOnly, duration: duration) {
-                songID = best.id
-                matches[path] = best.id
-                UserDefaults.standard.set(matches, forKey: matchKey)
-                if let pic = best.coverURL {
-                    cover = ArtistPortraitStore.hd(pic) ?? pic
-                }
+        // 先只拿歌名搜：本地文件的歌手是从文件名里拆出来的，写错的特别多，
+        // 带上歌手反而搜不到、搜偏。只搜歌名一次就够，跟你在搜索页打歌名的结果一致。
+        if !titleOnly.isEmpty,
+           let list = try? await NetEaseAPI.shared.search(keyword: titleOnly, limit: 12),
+           !list.isEmpty {
+            let picked = Self.bestMatch(title: title, artist: artist, duration: duration, in: list) ?? list.first
+            if let picked { accept(picked) }
+        }
+
+        // 只搜歌名还是没挑到合适的，才把歌手一起带上再试一次
+        if songID == nil, !keyword.isEmpty, keyword != titleOnly,
+           let list = try? await NetEaseAPI.shared.search(keyword: keyword, limit: 12) {
+            if let best = Self.bestMatch(title: title, artist: artist, duration: duration, in: list) {
+                accept(best)
             }
         }
 
@@ -333,12 +331,6 @@ final class LocalSongMetaStore: ObservableObject {
         // 整段只有一句占位提示（不超过 120 个字）就丢掉
         if text.count < 120, placeholders.contains(where: { text.contains($0) }) { return false }
         return true
-    }
-
-    private static func searchByTitleOnly(title: String, duration: Double) async -> Song? {
-        guard let list = try? await NetEaseAPI.shared.search(keyword: title, limit: 12), !list.isEmpty else { return nil }
-        if let best = bestMatch(title: title, artist: "", duration: duration, in: list) { return best }
-        return list.first
     }
 
     private static func bestMatch(title: String, artist: String, duration: Double, in list: [Song]) -> Song? {

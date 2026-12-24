@@ -285,6 +285,9 @@ struct PlayerView: View {
     @State private var coverSwitchPulse = false
     @State private var animatedSongKey = ""
     @State private var animatedSongTitle = ""
+    /// 上一次展示过的本地文件路径：判断「是不是同一首歌换了身份」只认同一个文件，
+    /// 光是歌名+歌手一样不算（本地那几组同名重复歌会因此串着上一首的歌词）
+    @State private var animatedSongPath = ""
     @State private var showSourcePicker = false
 
     private var song: Song? { player.currentSong }
@@ -1665,10 +1668,14 @@ struct PlayerView: View {
             let songKey = song?.identityKey ?? ""
             await MainActor.run {
                 let songTitleNow = song.map { $0.name + "|" + $0.artists } ?? ""
+                let pathNow = song?.localFilePath ?? ""
                 // 判断是不是"同一首歌换了个身份"。本地歌刚打开时路径、时长会被补齐，
-                // identityKey 跟着变，歌其实没变。这时候要是清掉配色和歌词，
-                // 背景会从写真/模糊退成默认渐变再淡回来 —— 用户看到的就是"跳一下"。
-                let sameSong = !animatedSongTitle.isEmpty && animatedSongTitle == songTitleNow
+                // identityKey 跟着变，歌其实没变。这种情况必须是「同一个文件」才算，
+                // 否则同名的另一首歌会被当成没切歌，继续挂着上一首的歌词。
+                let sameSong = !animatedSongTitle.isEmpty
+                    && animatedSongTitle == songTitleNow
+                    && !pathNow.isEmpty
+                    && pathNow == animatedSongPath
                 if !sameSong {
                     dominantColor = nil
                     lyrics = []
@@ -1689,6 +1696,7 @@ struct PlayerView: View {
                 let shouldPulse = !animatedSongTitle.isEmpty && animatedSongTitle != songTitle && !sameSong
                 animatedSongTitle = songTitle
                 animatedSongKey = songKey
+                animatedSongPath = pathNow
                 coverSwitchPulse = shouldPulse
                 if shouldPulse {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
