@@ -967,46 +967,109 @@ struct LibraryView: View {
         .beansCardShadow(radius: 8, y: 3)
     }
 
-    /// 听歌排行内容：名次 + 歌名/歌手 + 次数
+    /// 排行的时间窗：nil = 全部记录
+    @State private var rankWindowDays: Int? = nil
+
+    /// 听歌排行内容：时间窗 + 名次 + 歌名/歌手 + 次数，点一下直接播
     @ViewBuilder
     private var playRankSection: some View {
-        let entries = player.playRankList
-        if entries.isEmpty {
-            Text("还没有统计到。同一首歌连续听满 1 分钟才算一次，本地和网络里的同一首会合并算。")
-                .font(BeansFont.appFont(12))
-                .foregroundStyle(Color.beansComment)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-        } else {
-            VStack(spacing: 0) {
-                ForEach(Array(entries.prefix(20).enumerated()), id: \.offset) { index, entry in
-                    HStack(spacing: 12) {
-                        Text("\(index + 1)")
-                            .font(BeansFont.appFont(12, .semibold, .monospaced))
-                            .foregroundStyle(index < 3 ? Color.beansAmber : Color.beansComment)
-                            .frame(width: 22, alignment: .trailing)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.title)
-                                .font(BeansFont.appFont(14, .medium))
-                                .foregroundStyle(Color.beansLabel)
-                                .lineLimit(1)
-                            Text(entry.artist.isEmpty ? "未知歌手" : entry.artist)
-                                .font(BeansFont.appFont(11))
-                                .foregroundStyle(Color.beansComment)
-                                .lineLimit(1)
-                        }
-                        Spacer(minLength: 8)
-                        Text("\(entry.count) 次")
-                            .font(BeansFont.appFont(12, .semibold))
-                            .foregroundStyle(Color.beansComment)
-                    }
+        let entries = player.playRankList(windowDays: rankWindowDays)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                rankChip("全部", value: nil)
+                rankChip("近 30 天", value: 30)
+                rankChip("近 7 天", value: 7)
+                Spacer(minLength: 0)
+                Text("共 \(entries.count) 首")
+                    .font(BeansFont.appFont(11))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+
+            if entries.isEmpty {
+                Text("这段时间还没统计到。同一首歌连续听满 1 分钟才算一次，本地和网络里的同一首会合并算。")
+                    .font(BeansFont.appFont(12))
+                    .foregroundStyle(Color.beansComment)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    if index != min(entries.count, 20) - 1 {
-                        Divider().opacity(0.3).padding(.leading, 46)
-                    }
+                    .padding(.vertical, 10)
+            } else {
+                ForEach(Array(entries.prefix(20).enumerated()), id: \.offset) { index, entry in
+                    playRankRow(entry, index: index, total: min(entries.count, 20))
                 }
+            }
+        }
+    }
+
+    private func rankChip(_ title: String, value: Int?) -> some View {
+        let selected = rankWindowDays == value
+        return Button {
+            BeansHaptics.tap()
+            rankWindowDays = value
+        } label: {
+            Text(title)
+                .font(BeansFont.appFont(11, .semibold))
+                .foregroundStyle(selected ? Color.white : Color.beansComment)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background {
+                    Capsule().fill(selected ? Color.beansAmber : Color.beansComment.opacity(0.12))
+                }
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func playRankRow(_ entry: PlayerManager.PlayRankEntry, index: Int, total: Int) -> some View {
+        Button {
+            guard let song = entry.sampleSong else {
+                ToastCenter.shared.show("这首歌没留下可播的记录，去搜索页找一下吧")
+                return
+            }
+            player.play(songs: [song], startAt: 0)
+        } label: {
+            HStack(spacing: 12) {
+                Text("\(index + 1)")
+                    .font(BeansFont.appFont(12, .semibold, .monospaced))
+                    .foregroundStyle(index < 3 ? Color.beansAmber : Color.beansComment)
+                    .frame(width: 22, alignment: .trailing)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(entry.title)
+                        .font(BeansFont.appFont(14, .medium))
+                        .foregroundStyle(Color.beansLabel)
+                        .lineLimit(1)
+                    Text(entry.artist.isEmpty ? "未知歌手" : entry.artist)
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text("\(entry.count) 次")
+                    .font(BeansFont.appFont(12, .semibold))
+                    .foregroundStyle(Color.beansComment)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .contextMenu {
+            Button {
+                if let song = entry.sampleSong { player.playNext(song) }
+            } label: {
+                Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button {
+                if let song = entry.sampleSong { player.play(songs: [song], startAt: 0) }
+            } label: {
+                Label("立即播放", systemImage: "play.fill")
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if index != total - 1 {
+                Divider().opacity(0.3).padding(.leading, 46)
             }
         }
     }

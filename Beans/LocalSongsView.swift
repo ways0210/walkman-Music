@@ -380,6 +380,11 @@ struct LocalSongsView: View {
                         Label("播放", systemImage: "play.fill")
                     }
                     Button {
+                        playNext(item)
+                    } label: {
+                        Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+                    }
+                    Button {
                         beginRename(item)
                     } label: {
                         Label("重命名", systemImage: "pencil")
@@ -404,6 +409,16 @@ struct LocalSongsView: View {
             }
         }
         .contextMenu {
+            Button {
+                play(from: index)
+            } label: {
+                Label("播放", systemImage: "play.fill")
+            }
+            Button {
+                playNext(item)
+            } label: {
+                Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
             Button {
                 beginRename(item)
             } label: {
@@ -563,6 +578,13 @@ struct LocalSongsView: View {
         player?.play(songs: list.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
         // 直接进正常播放页，返回时回到本地歌曲目录
         showPlayer = true
+    }
+
+    /// 长按 / 菜单里「下一首播放」：插到当前歌后面，不打断正在播的这首
+    private func playNext(_ item: LocalSongItem) {
+        player?.playNext(store.song(for: item))
+        BeansHaptics.tap()
+        ToastCenter.shared.show("已安排下一首：\(item.title)")
     }
 
     private func importExternal(_ urls: [URL]) async {

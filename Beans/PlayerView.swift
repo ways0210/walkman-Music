@@ -1,11 +1,18 @@
 import SwiftUI
 import UIKit
+import Combine
 
 
 struct PlayerView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var player: PlayerManager
-    @EnvironmentObject private var clock: PlaybackClock
+    /// 进度一律走 player.clock：播放页整体不订阅它，只按自己的节奏取快照，
+    /// 否则整页每 0.18 秒重排一次，滑动歌词就掉帧
+    private var clock: PlaybackClock { player.clock }
+    /// 播放页自己用的进度快照（0.3 秒一档，歌词高亮和秒数完全够用）
+    @State private var tickProgress: Double = 0
+    @State private var tickDuration: Double = 0
+    @State private var lastTickAt: CFTimeInterval = 0
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var favorites: FavoritesStore
     @ObservedObject private var localLibrary = LocalLibraryStore.shared
@@ -1613,6 +1620,8 @@ struct PlayerView: View {
         }
         .onAppear {
             playerViewportSize = rootGeometry.size
+            tickProgress = player.clock.progress
+            tickDuration = player.clock.duration
             syncPlaybackRenderingSuppression()
             suppressLayoutAnimation = true
             BeansDiagnostics.shared.record(
@@ -1622,6 +1631,18 @@ struct PlayerView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
                 suppressLayoutAnimation = false
             }
+        }
+        .onReceive(player.clock.$progress) { value in
+            // 播放页只按 0.3 秒一档取进度：进度条和滑块在自己的小视图里另有高频订阅，
+            // 歌词高亮和秒数根本用不着每 0.18 秒重排整页
+            let now = CACurrentMediaTime()
+            if now - lastTickAt >= 0.3 {
+                lastTickAt = now
+                tickProgress = value
+            }
+        }
+        .onReceive(player.clock.$duration) { value in
+            if abs(value - tickDuration) > 0.5 { tickDuration = value }
         }
         .onChange(of: rootGeometry.size) { newSize in
             playerViewportSize = newSize
@@ -1642,10 +1663,17 @@ struct PlayerView: View {
         }
         .task(id: song?.identityKey) {
             let songKey = song?.identityKey ?? ""
-            dominantColor = nil
             await MainActor.run {
+                let songTitleNow = song.map { $0.name + "|" + $0.artists } ?? ""
+                // 判断是不是"同一首歌换了个身份"。本地歌刚打开时路径、时长会被补齐，
+                // identityKey 跟着变，歌其实没变。这时候要是清掉配色和歌词，
+                // 背景会从写真/模糊退成默认渐变再淡回来 —— 用户看到的就是"跳一下"。
+                let sameSong = !animatedSongTitle.isEmpty && animatedSongTitle == songTitleNow
+                if !sameSong {
+                    dominantColor = nil
+                    lyrics = []
+                }
                 coverDrag = .zero
-                lyrics = []
                 vinylFocusedLyricIndex = nil
                 vinylSelectedLyricIndex = nil
                 vinylIsDraggingLyrics = false
@@ -1658,7 +1686,7 @@ struct PlayerView: View {
                 // 本地歌进页面时路径/时长会被补齐一次，identityKey 会跟着变，
                 // 那不是换歌，缩一下就变成用户说的「打开播放页抖一下」。
                 let songTitle = song.map { $0.name + "|" + $0.artists } ?? ""
-                let shouldPulse = !animatedSongTitle.isEmpty && animatedSongTitle != songTitle
+                let shouldPulse = !animatedSongTitle.isEmpty && animatedSongTitle != songTitle && !sameSong
                 animatedSongTitle = songTitle
                 animatedSongKey = songKey
                 coverSwitchPulse = shouldPulse
@@ -3472,7 +3500,7 @@ struct PlayerView: View {
 
     private var vinylCurrentLyricIndex: Int? {
         guard !lyrics.isEmpty else { return nil }
-        let progress = LyricTiming.effectiveProgress(clock.progress, userOffset: lyricOffset)
+        let progress = LyricTiming.effectiveProgress(tickProgress, userOffset: lyricOffset)
         var low = 0
         var high = lyrics.count - 1
         var answer: Int?
@@ -4015,7 +4043,7 @@ struct PlayerView: View {
         var answer: Int?
         while low <= high {
             let mid = (low + high) / 2
-            if lyrics[mid].time <= LyricTiming.effectiveProgress(clock.progress, userOffset: lyricOffset) {
+            if lyrics[mid].time <= LyricTiming.effectiveProgress(tickProgress, userOffset: lyricOffset) {
                 answer = mid
                 low = mid + 1
             } else {
@@ -4087,7 +4115,7 @@ struct PlayerView: View {
                             .truncationMode(.tail)
                             .contentShape(Rectangle())
                             .onTapGesture { openArtistHome() }
-                        Text(beansTimeString(clock.progress))
+                        Text(beansTimeString(tickProgress))
                             .font(BeansFont.appFont(11, .medium))
                             .foregroundStyle(palette.secondary.opacity(0.78))
                             .monospacedDigit()
@@ -4462,12 +4490,12 @@ struct PlayerView: View {
                 if !isAppleMusicStyle {
                     seekPillButton("gobackward.15") { player.seekBy(-15) }
                 }
-                Text(beansTimeString(clock.progress))
+                Text(beansTimeString(tickProgress))
                     .font(BeansFont.appFont(10, .regular, .monospaced))
                     .foregroundStyle(timeColor)
                     .frame(minWidth: 34, alignment: .leading)
                 Spacer(minLength: 0)
-                Text(beansTimeString(clock.duration))
+                Text(beansTimeString(tickDuration))
                     .font(BeansFont.appFont(10, .regular, .monospaced))
                     .foregroundStyle(timeColor)
                     .frame(minWidth: 34, alignment: .trailing)

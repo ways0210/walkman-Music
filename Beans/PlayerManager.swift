@@ -3383,6 +3383,11 @@ final class PlayerManager: NSObject, ObservableObject {
         var artist: String
         var count: Int
         var lastAt: Date
+        /// 每天各听了几次（"2026-12-24" → 次数），用来做最近 7 天 / 30 天；
+        /// 用可选，老数据没有这个字段也能正常解出来，不会把整张排行弄丢
+        var days: [String: Int]?
+        /// 最后一次听到的那首歌本身，点排行能直接播（找不到就退回按歌名搜）
+        var sampleSong: Song?
     }
 
     private let playRankKey = "beans.playrank.v1"
@@ -3427,10 +3432,36 @@ final class PlayerManager: NSObject, ObservableObject {
         entry.title = song.name
         entry.artist = song.artists
         entry.lastAt = Date()
+        entry.sampleSong = song
+        var days = entry.days ?? [:]
+        days[Self.playRankDayKey(Date()), default: 0] += 1
+        // 只留最近 120 天，别让这份记录无限长
+        if days.count > 120 {
+            let keep = days.keys.sorted().suffix(120)
+            days = days.filter { keep.contains($0.key) }
+        }
+        entry.days = days
         playRank[key] = entry
+        // 长年累月下来条目会很多，只留次数最高的 400 首
+        if playRank.count > 400 {
+            let keep = Set(playRankList.prefix(400).map { Self.playRankIdentity(title: $0.title, artist: $0.artist) })
+            playRank = playRank.filter { keep.contains($0.key) }
+        }
         if let data = try? JSONEncoder().encode(playRank) {
             defaults.set(data, forKey: playRankKey)
         }
+    }
+
+    /// 排行按天统计用的日期 key
+    private static let playRankDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        return formatter
+    }()
+
+    private static func playRankDayKey(_ date: Date) -> String {
+        playRankDayFormatter.string(from: date)
     }
 
     /// 听歌排行列表：次数多的在前，次数相同按最近听过排序
@@ -3439,6 +3470,32 @@ final class PlayerManager: NSObject, ObservableObject {
             if a.count != b.count { return a.count > b.count }
             return a.lastAt > b.lastAt
         }
+    }
+
+    /// 指定时间窗的排行：windowDays 传 nil 就是全部记录
+    func playRankList(windowDays: Int?) -> [PlayRankEntry] {
+        guard let windowDays else { return playRankList }
+        let cutoffDate = Date().addingTimeInterval(-Double(max(1, windowDays) - 1) * 86400)
+        let cutoff = Self.playRankDayKey(cutoffDate)
+        return playRank
+            .compactMap { _, entry -> PlayRankEntry? in
+                let days = entry.days ?? [:]
+                let inWindow = days.filter { $0.key >= cutoff }.values.reduce(0, +)
+                guard inWindow > 0 else { return nil }
+                var copy = entry
+                copy.count = inWindow
+                // 时间窗里的"最近"也只能按这个窗口算
+                return copy
+            }
+            .sorted { a, b in
+                if a.count != b.count { return a.count > b.count }
+                return a.lastAt > b.lastAt
+            }
+    }
+
+    /// 最近在听的几首（按最后一次听的时间）
+    func recentlyRanked(limit: Int = 5) -> [PlayRankEntry] {
+        playRank.values.sorted { $0.lastAt > $1.lastAt }.prefix(limit).map { $0 }
     }
 
     private func bumpPlayCount(_ song: Song) {
