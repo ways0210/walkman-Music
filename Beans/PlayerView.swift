@@ -1636,7 +1636,7 @@ struct PlayerView: View {
             // 播放页只按 0.3 秒一档取进度：进度条和滑块在自己的小视图里另有高频订阅，
             // 歌词高亮和秒数根本用不着每 0.18 秒重排整页
             let now = CACurrentMediaTime()
-            if now - lastTickAt >= 0.3 {
+            if now - lastTickAt >= 0.6 {
                 lastTickAt = now
                 tickProgress = value
             }
@@ -2394,7 +2394,7 @@ struct PlayerView: View {
                 } label: {
                     FavoriteHeartView(mark: favoriteMark(for: song), size: 17, inactiveColor: albumTitleColor.opacity(0.78))
                         .frame(width: 38, height: 38)
-                        .background { BeansGlass(shape: Circle(), forceLiquid: true) }
+                        .background { BeansGlass(shape: Circle(), forceLiquid: true, cheap: true) }
                         .clipShape(Circle())
                         .contentShape(Rectangle())
                 }
@@ -2410,7 +2410,7 @@ struct PlayerView: View {
                             .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(albumTitleForeground.opacity(0.78))
                             .frame(width: 38, height: 38)
-                            .background { BeansGlass(shape: Circle(), forceLiquid: true) }
+                            .background { BeansGlass(shape: Circle(), forceLiquid: true, cheap: true) }
                             .clipShape(Circle())
                             .contentShape(Rectangle())
                     }
@@ -2452,7 +2452,7 @@ struct PlayerView: View {
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(albumTitleForeground.opacity(0.78))
                         .frame(width: 38, height: 38)
-                        .background { BeansGlass(shape: Circle(), forceLiquid: true) }
+                        .background { BeansGlass(shape: Circle(), forceLiquid: true, cheap: true) }
                         .clipShape(Circle())
                         .contentShape(Rectangle())
                 }
@@ -2478,7 +2478,7 @@ struct PlayerView: View {
                     .frame(width: 42, height: 42)
                     .background {
                         if layoutRenderingStyle == .classic {
-                            BeansGlass(shape: Circle())
+                            BeansGlass(shape: Circle(), cheap: true)
                         } else {
                             playerButtonSurface(size: 42)
                         }
@@ -2517,7 +2517,7 @@ struct PlayerView: View {
                         .frame(width: 42, height: 42)
                         .background {
                             if layoutRenderingStyle == .classic {
-                                BeansGlass(shape: Circle())
+                                BeansGlass(shape: Circle(), cheap: true)
                             }
                         }
                 }
@@ -2533,7 +2533,7 @@ struct PlayerView: View {
                         .frame(width: 42, height: 42)
                         .background {
                             if layoutRenderingStyle == .classic {
-                                BeansGlass(shape: Circle())
+                                BeansGlass(shape: Circle(), cheap: true)
                             }
                         }
                 }
@@ -2705,7 +2705,7 @@ struct PlayerView: View {
                             .frame(width: size * 1.38, height: size * 1.38)
                             .blur(radius: 34)
 
-                        BeansGlass(shape: Circle())
+                        BeansGlass(shape: Circle(), cheap: true)
                             .frame(width: size * 1.10, height: size * 1.10)
                             .shadow(color: .black.opacity(0.28), radius: 22, y: 10)
 
@@ -2954,7 +2954,7 @@ struct PlayerView: View {
         .padding(14)
         .frame(width: 292)
         .background {
-            BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous), cheap: true)
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .beansCardShadow(radius: 14, y: 8)
@@ -3625,12 +3625,12 @@ struct PlayerView: View {
                                 .scaleEffect(1.0)
                             // 液态玻璃托盘（圆形模式用圆形托盘）
                             if circularCover {
-                                BeansGlass(shape: Circle())
+                                BeansGlass(shape: Circle(), cheap: true)
                                     .frame(width: size * 1.10, height: size * 1.10)
                                     .shadow(color: .black.opacity(0.28), radius: 26, y: 12)
                                     .offset(y: 0)
                             } else {
-                                BeansGlass(shape: RoundedRectangle(cornerRadius: min(30, size * 0.10), style: .continuous))
+                                BeansGlass(shape: RoundedRectangle(cornerRadius: min(30, size * 0.10), style: .continuous), cheap: true)
                                     .frame(width: size * 1.10, height: size * 1.10)
                                     .shadow(color: .black.opacity(0.28), radius: 26, y: 12)
                                     .offset(y: 0)
@@ -3924,7 +3924,7 @@ struct PlayerView: View {
     private func controlPanelSurface(corner: CGFloat) -> some View {
         let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         return ZStack {
-            BeansGlass(shape: shape)
+            BeansGlass(shape: shape, cheap: true)
             shape
                 .fill(
                     LinearGradient(
@@ -4195,7 +4195,7 @@ struct PlayerView: View {
                     .padding(.horizontal, 26)
                     .padding(.vertical, 10)
                     .background {
-                                                BeansGlass(shape: Capsule())
+                                                BeansGlass(shape: Capsule(), cheap: true)
                     }
             }
             .buttonStyle(GlassPressButtonStyle())
@@ -4641,7 +4641,7 @@ struct PlayerView: View {
         switch playerButtonStyle {
         case .glass:
             ZStack {
-                BeansGlass(shape: Circle())
+                BeansGlass(shape: Circle(), cheap: true)
                 if primary {
                     Circle()
                         .fill(
@@ -6885,8 +6885,7 @@ private struct WaveBar: View {
         ZStack(alignment: .leading) {
             // 辉光底层光晕（已播放段模糊扩散，辉光渐变氛围）
             WaveShape(phase: phase)
-                .stroke(accent.opacity(0.5), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .blur(radius: 8)
+                .stroke(accent.opacity(0.22), style: StrokeStyle(lineWidth: 11, lineCap: .round))
                 .frame(width: width, height: 16)
                 .frame(width: max(0, width * CGFloat(ratio)), alignment: .leading)
                 .clipped()
@@ -6912,9 +6911,6 @@ private struct WaveBar: View {
                 .clipped()
         }
         .frame(height: 20)
-        // 波形三层（含一层 8pt 模糊 + 两层光晕）如果各自实时重绘，播放时等于一直 60fps 做高斯模糊，
-        // 拉进度条会更明显。合成成一张小图层再动，代价小很多。
-        .drawingGroup()
         .onAppear {
             if isPlaying, phase == 0 { phase = 1 }
         }
@@ -7903,7 +7899,7 @@ struct PlayerSettingsSheet: View {
                             }
                             .font(BeansFont.appFont(14, .semibold))
                             .padding(14)
-                            .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 14)) }
+                            .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 14), cheap: true) }
                         }
                         .buttonStyle(.plain)
                     }
@@ -8619,7 +8615,7 @@ private struct PlayerSettingsLiquidGlass<S: Shape>: View {
     let shape: S
 
     var body: some View {
-        BeansGlass(shape: shape)
+        BeansGlass(shape: shape, cheap: true)
     }
 
 }
