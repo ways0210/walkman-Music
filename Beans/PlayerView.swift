@@ -6767,7 +6767,10 @@ struct SeekBar: View {
                                 .shadow(color: .white.opacity(0.7), radius: 2)
                         }
                         .offset(x: max(2, thumbX - 5) * flowPhase)
-                        .animation(.linear(duration: 2.4).repeatForever(autoreverses: true), value: flowPhase)
+                        .animation(
+                            scrubbing ? nil : .linear(duration: 2.4).repeatForever(autoreverses: true),
+                            value: flowPhase
+                        )
                     }
                 }
 
@@ -6906,6 +6909,9 @@ private struct WaveBar: View {
                 .clipped()
         }
         .frame(height: 20)
+        // 波形三层（含一层 8pt 模糊 + 两层光晕）如果各自实时重绘，播放时等于一直 60fps 做高斯模糊，
+        // 拉进度条会更明显。合成成一张小图层再动，代价小很多。
+        .drawingGroup()
         .onAppear {
             if isPlaying, phase == 0 { phase = 1 }
         }

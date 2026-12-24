@@ -15,7 +15,7 @@ struct AmbientGlowView: View {
     var breath: Double = 0.6
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying || dustMode != .snow)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: !isPlaying || dustMode != .snow)) { timeline in
             Canvas { context, size in
                 guard size.width > 0, size.height > 0 else { return }
                 let t = dustMode == .snow ? timeline.date.timeIntervalSinceReferenceDate : 1.7
@@ -62,6 +62,8 @@ struct AmbientGlowView: View {
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .drawingGroup()
+        // 这里原来是整屏 drawingGroup：等于每帧重建一张全屏离屏纹理，
+        // 开雪花时和播放页其它图层叠在一起特别吃性能。Canvas 自己就是批量绘制，去掉更快。
+        
     }
 }
