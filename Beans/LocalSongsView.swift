@@ -35,7 +35,10 @@ struct LocalSongsView: View {
     @State private var localSearchText = ""
 
     private var sort: LocalSongSort { LocalSongSort(rawValue: sortRaw) ?? .importedAt }
-    private var songs: [LocalSongItem] { store.sorted(sort) }
+    /// 排好序的列表：以前每次 body 重算都要把几百首重新按本地化规则比一遍，
+    /// 滚动时等于每帧都在排序，主线程全被这个吃掉了。现在只在歌单或排序变了才重排
+    @State private var sortedSongs: [LocalSongItem] = []
+    private var songs: [LocalSongItem] { sortedSongs }
 
     /// 搜索时用这一份；没搜就是全部
     private var displaySongs: [LocalSongItem] {
@@ -194,6 +197,7 @@ struct LocalSongsView: View {
             // 底下留一个小播放条，跟歌单、歌手主页那些页面对齐，一抬手就能播/暂停
             .beansDetailMiniPlayer(hidden: isSelecting)
             .onAppear {
+                refreshSortedSongs()
                 // 进来先按「已下载」的记录把歌名/歌手顺序纠正一次，
                 // 以前按反了的那些歌，写真和歌词就都能对上人了
                 let fixed = store.repairMetadataFromDownloads()
@@ -201,6 +205,8 @@ struct LocalSongsView: View {
                     ToastCenter.shared.show("已修正 \(fixed) 首歌名/歌手顺序")
                 }
             }
+            .onChange(of: sortRaw) { _ in refreshSortedSongs() }
+            .onChange(of: store.items) { _ in refreshSortedSongs() }
             .sheet(isPresented: $showDocPicker) {
                 LocalSongDocumentPicker { urls in
                     Task { await importExternal(urls) }
@@ -585,6 +591,11 @@ struct LocalSongsView: View {
         player?.playNext(store.song(for: item))
         BeansHaptics.tap()
         ToastCenter.shared.show("已安排下一首：\(item.title)")
+    }
+
+    /// 只在歌单/排序变化时重排一次，滚动过程中不再重算
+    private func refreshSortedSongs() {
+        sortedSongs = store.sorted(sort)
     }
 
     private func importExternal(_ urls: [URL]) async {
