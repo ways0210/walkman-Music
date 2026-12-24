@@ -150,21 +150,34 @@ struct PlayerView: View {
             artistPortraitURL = known
             return
         }
-        artistPortraitURL = await ArtistPortraitStore.shared.portrait(name: name, source: song.source, seed: portraitSeed)
+        let resolved = await ArtistPortraitStore.shared.portrait(name: name, source: song.source, seed: portraitSeed)
+        // 网络请求还在飞的时候可能已经切歌/切歌手了：这时候回来的图不能往屏幕上放，
+        // 否则会先闪一下上一位歌手的人脸，再被下一次加载顶掉。
+        guard artistBackdropActive, artistBackdropName == name else { return }
+        artistPortraitURL = resolved
     }
 
-    /// 取图 + 多张时每 10 秒随机换一张（跟着 .task(id:) 的生命周期走）
+    /// 取图 + 多张时每 10 秒随机换一张（全局只保留一个轮播循环）
     private func loadArtistPortrait() async {
+        portraitRotationTask?.cancel()
+        portraitRotationTask = nil
         await applyArtistPortraitOnce()
         guard artistBackdropActive, let name = artistBackdropName, let song else { return }
+        // 只轮换本机文件：网络图是「按歌手名搜来的」，偶尔会混进别人的脸，
+        // 轮播时突然冒一张别的歌手，一闪而过。本机文件是按歌手存的，绝不会串。
         let pool = ArtistPortraitStore.shared.cachedURLs(name: name, source: song.source)
+            .filter { $0.isFileURL }
         guard pool.count > 1 else { return }
-        while !Task.isCancelled {
-            try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
-            guard !Task.isCancelled else { return }
-            let next = pool.filter { $0 != artistPortraitURL }.randomElement() ?? pool.randomElement()
-            guard let next else { return }
-            artistPortraitURL = next
+        portraitRotationTask = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10 * 1_000_000_000)
+                guard !Task.isCancelled else { return }
+                // 这中间可能已经换歌手了，换过就别再动当前这张
+                guard artistBackdropActive, artistBackdropName == name else { return }
+                let next = pool.filter { $0 != artistPortraitURL }.randomElement() ?? pool.randomElement()
+                guard let next else { return }
+                artistPortraitURL = next
+            }
         }
     }
     @AppStorage("beans.djVisual") private var djVisualEnabled = false
@@ -288,6 +301,9 @@ struct PlayerView: View {
     /// 上一次展示过的本地文件路径：判断「是不是同一首歌换了身份」只认同一个文件，
     /// 光是歌名+歌手一样不算（本地那几组同名重复歌会因此串着上一首的歌词）
     @State private var animatedSongPath = ""
+    /// 写真轮播只有一个循环：以前每次重载都另起一个，谁也不取消，
+    /// 切几次歌就有好几路在同时换图，还拿着上一首歌手的图池
+    @State private var portraitRotationTask: Task<Void, Never>?
     @State private var showSourcePicker = false
 
     private var song: Song? { player.currentSong }
@@ -1752,6 +1768,9 @@ struct PlayerView: View {
         }
         .onDisappear {
             releasePlaybackRenderingSuppression()
+            // 离开播放页就把写真轮播停掉，不要留在后台继续换图
+            portraitRotationTask?.cancel()
+            portraitRotationTask = nil
         }
         .modifier(PlayerScreenAwakeModifier())
         .task(id: song?.identityKey) {
