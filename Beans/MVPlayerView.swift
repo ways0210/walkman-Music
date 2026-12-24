@@ -215,8 +215,13 @@ struct MVPlayerScreen: View {
             guard wasMusicPlaying else { return }
             // 视频的播放器释放要一帧时间，抢音频会话得等它让出来，
             // 否则音乐看着在播、其实一点声音都没有（要手动暂停再播才有声）
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                 player.resumeAfterVideoPlayback()
+                // 偶尔视频那边还会多占一会儿，0.9 秒后再确认一次：
+                // 界面显示在播但其实没出声的话，再顶一次
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
+                    player.ensureAudibleAfterVideo()
+                }
             }
         }
     }
@@ -837,6 +842,10 @@ final class MVPlaybackModel: ObservableObject {
         hideTask?.cancel()
         hideTask = nil
         avPlayer.pause()
+        // 关键：视频播完/退出时把 item 摘掉，AVPlayer 才会立刻把音频会话还回来。
+        // 只 pause 不放 item 的话，它会继续占着这会儿的播放通道，
+        // 音乐这边看着在播、其实一点声都没有（要手动暂停再播才有声）
+        avPlayer.replaceCurrentItem(with: nil)
         if let timeObserver {
             avPlayer.removeTimeObserver(timeObserver)
             self.timeObserver = nil

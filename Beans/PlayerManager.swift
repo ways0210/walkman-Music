@@ -921,6 +921,14 @@ final class PlayerManager: NSObject, ObservableObject {
         updateNowPlaying()
     }
 
+    /// 视频退出后确认真的有声音：界面显示在播、但底层其实被视频占着音轨的情况，
+    /// 再顶一次（视频播放器释放音频会话偶尔要更久一点）
+    func ensureAudibleAfterVideo() {
+        guard isPlaying, let player, currentSong != nil else { return }
+        guard player.timeControlStatus != .playing || player.rate == 0 else { return }
+        resumeAfterVideoPlayback()
+    }
+
     /// 从某一句歌词开始播：先跳过去，没在播就直接播起来。
     /// 之前只 seek 不 play，暂停状态下点那句话的播放键看着像"没反应"。
     func seekAndPlay(to seconds: Double) {
