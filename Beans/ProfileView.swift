@@ -2838,46 +2838,52 @@ struct SettingsView: View {
     private var content: some View {
         if let focus {
             ZStack {
-                // 和整页设置完全一样的容器，避免分组页少了玻璃底层导致崩溃
-                GlassBackdrop(
-                    customColor: theme.customBackground,
-                    homeMode: true
-                )
-                SettingsCompactGlassSurface()
+                // 分组面板只用纯色打底：以前这里还叠了 GlassBackdrop 和
+                // SettingsCompactGlassSurface 两层 UIKit 玻璃，在 sheet 里首次
+                // 呈现时容易出问题，去掉后视觉上几乎看不出差别。
+                Color.beansBackground
                 if settingsContentReady || focus != nil {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
+                            // 这里每一块都必须用 AnyView 擦掉具体类型。
+                            // iOS 27 上这几组直接内联渲染时，SwiftUI 会把
+                            // 泛型嵌套拼成极长的类型名，运行时递归解析名字
+                            // 直接把栈打穿（SIGSEGV / 爆栈），所以「播放设置」
+                            // 「账号登录」「备份清理」一点就闪退。整页设置那边
+                            // 一直用 AnyView 包着，所以从来没崩过。
                             switch focus {
                             case .account:
-                                SettingsCatalogGroup { accountSection }
+                                AnyView(SettingsCatalogGroup {
+                                    AnyView(accountSection)
+                                })
                             case .theme:
-                                SettingsCatalogGroup {
-                                    appearanceSection
+                                AnyView(SettingsCatalogGroup {
+                                    AnyView(appearanceSection)
                                     catalogDivider
-                                    wallpaperSection
-                                }
+                                    AnyView(wallpaperSection)
+                                })
                             case .playback:
-                                SettingsCatalogGroup {
-                                    platformSection
+                                AnyView(SettingsCatalogGroup {
+                                    AnyView(platformSection)
                                     catalogDivider
-                                    searchFilterSection
+                                    AnyView(searchFilterSection)
                                     catalogDivider
-                                    audioQualitySection
+                                    AnyView(audioQualitySection)
                                     catalogDivider
-                                    playbackSection
+                                    AnyView(playbackSection)
                                     catalogDivider
-                                    equalizerSection
-                                }
+                                    AnyView(equalizerSection)
+                                })
                             case .backup:
-                                SettingsCatalogGroup {
+                                AnyView(SettingsCatalogGroup {
                                     // 「我的」页点进来的是这个专注面板，
                                     // 缓存清理和分析诊断也必须在这里出现，不能只放在整页设置里。
-                                    cacheCleanupSection
+                                    AnyView(cacheCleanupSection)
                                     catalogDivider
-                                    diagnosticsSection
+                                    AnyView(diagnosticsSection)
                                     catalogDivider
-                                    backupSection
-                                }
+                                    AnyView(backupSection)
+                                })
                             }
                         }
                         .padding(.horizontal, 16)
@@ -3052,11 +3058,11 @@ struct SettingsView: View {
             if showCacheSettings && showDiagnosticsSettings { catalogDivider }
             if showDiagnosticsSettings { diagnosticsSection }
             if (showCacheSettings || showDiagnosticsSettings) && showBackupSettings { catalogDivider }
-            if showBackupSettings { backupSection }
+            if showBackupSettings { AnyView(backupSection) }
             if showBackupSettings { catalogDivider }
-            if showBackupSettings { updateSection }
+            if showBackupSettings { AnyView(updateSection) }
             if showBackupSettings { catalogDivider }
-            if showBackupSettings { aboutSection }
+            if showBackupSettings { AnyView(aboutSection) }
             // 下载文件命名与下载换源顺序已挪到「我的 → 下载管理」里，设置页不再重复。
         }
     }
@@ -6505,7 +6511,9 @@ private struct FocusedSettingsSheet: View {
             SettingsView(focus: group)
         }
         .background(Color.beansBackground.ignoresSafeArea())
-        .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
+        // 埋点：万一还是闪退，下次启动的「崩溃诊断」里能看到最后停在哪个面板
+        .onAppear { CrashReporter.shared.beginContext("focus-\(group.rawValue)") }
+        .onDisappear { CrashReporter.shared.endContext("focus-\(group.rawValue)") }
     }
 }
 

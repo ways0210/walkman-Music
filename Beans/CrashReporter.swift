@@ -48,7 +48,9 @@ final class CrashReporter {
         }
 
         // 崩溃信号
-        for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE] {
+        // SIGTRAP 也要记：Swift 的 swift_unexpectedError / 断言失败走的是
+        // EXC_BREAKPOINT（SIGTRAP），以前不在列表里，这类闪退一条日志都留不下。
+        for sig in [SIGABRT, SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGTRAP] {
             signal(sig, Self.signalHandler)
         }
     }
@@ -87,7 +89,7 @@ final class CrashReporter {
 
     /// 崩溃信号处理：记录信号类型后恢复默认并重新抛出，保持系统崩溃行为
     private static let signalHandler: @convention(c) (Int32) -> Void = { sig in
-        let names: [Int32: String] = [SIGABRT: "SIGABRT", SIGSEGV: "SIGSEGV", SIGBUS: "SIGBUS", SIGILL: "SIGILL", SIGFPE: "SIGFPE"]
+        let names: [Int32: String] = [SIGABRT: "SIGABRT", SIGSEGV: "SIGSEGV", SIGBUS: "SIGBUS", SIGILL: "SIGILL", SIGFPE: "SIGFPE", SIGTRAP: "SIGTRAP"]
         CrashReporter.writeCrash("[崩溃信号] \(names[sig] ?? "\(sig)")")
         signal(sig, SIG_DFL)
         raise(sig)
