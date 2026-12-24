@@ -6976,7 +6976,11 @@ private struct LyricCenterPreferenceKey: PreferenceKey {
 
 struct LyricsSection: View {
     @EnvironmentObject private var player: PlayerManager
-    @EnvironmentObject private var clock: PlaybackClock
+    /// 不订阅时钟：以前每 0.18s 一次进度更新都会让整套歌词（几十行 + 光晕 + 模糊 + 位置上报）
+    /// 全部重算一遍，滚起来就卡。现在只在「真的换行」时更新一次，一秒钟最多一两回。
+    private var clock: PlaybackClock { player.clock }
+    @State private var tickProgress: Double = 0
+    @State private var lastTickIndex: Int? = nil
     let lyrics: [LyricLine]
     let accent: Color
     let secondary: Color
@@ -7033,13 +7037,17 @@ struct LyricsSection: View {
 
     /// 二分查找当前行（歌词按时间升序），避免逐行扫描降低 CPU
     private var currentIndex: Int? {
+        lyricIndex(at: LyricTiming.effectiveProgress(tickProgress, userOffset: Double(lyricOffset)))
+    }
+
+    private func lyricIndex(at time: Double) -> Int? {
         guard !lyrics.isEmpty else { return nil }
         var low = 0
         var high = lyrics.count - 1
         var answer: Int?
         while low <= high {
             let mid = (low + high) / 2
-            if lyrics[mid].time <= LyricTiming.effectiveProgress(clock.progress, userOffset: Double(lyricOffset)) {
+            if lyrics[mid].time <= time {
                 answer = mid
                 low = mid + 1
             } else {
@@ -7047,6 +7055,15 @@ struct LyricsSection: View {
             }
         }
         return answer
+    }
+
+    /// 进度来了先自己算一次行号：行号没变就不写 state，body 不重算。
+    private func syncTick(_ progress: Double) {
+        let index = lyricIndex(at: LyricTiming.effectiveProgress(progress, userOffset: Double(lyricOffset)))
+        if index != lastTickIndex {
+            lastTickIndex = index
+            tickProgress = progress
+        }
     }
 
     var body: some View {
@@ -7229,6 +7246,8 @@ struct LyricsSection: View {
                 if !active, isUserScrolling, !selectionMode { scheduleLyricResume(proxy) }
             }
             .onChange(of: lyrics.first?.id) { _ in
+                tickProgress = player.clock.progress
+                lastTickIndex = lyricIndex(at: LyricTiming.effectiveProgress(tickProgress, userOffset: Double(lyricOffset)))
                 lyricTapTask?.cancel()
                 resumeScrollTask?.cancel()
                 isUserScrolling = false
@@ -7243,7 +7262,12 @@ struct LyricsSection: View {
                     proxy.scrollTo(newIndex, anchor: anchor)
                 }
             }
+            .onReceive(player.clock.$progress) { progress in
+                syncTick(progress)
+            }
             .onChange(of: player.seekRevision) { _ in
+                tickProgress = player.clock.progress
+                lastTickIndex = lyricIndex(at: LyricTiming.effectiveProgress(tickProgress, userOffset: Double(lyricOffset)))
                 guard !isUserScrolling, let newIndex = currentIndex else { return }
                 DispatchQueue.main.async {
                     withAnimation(.timingCurve(0.22, 1, 0.36, 1, duration: 0.3)) {
