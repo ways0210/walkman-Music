@@ -596,7 +596,9 @@ final class ArtistPortraitStore {
               let height = props[kCGImagePropertyPixelHeight] as? Double else { return nil }
 
         let ratio = width / max(height, 1)
-        guard min(width, height) >= 900, ratio > 0.5, ratio < 2.2 else { return nil }
+        // 写真要竖的：横图塞进竖格只能裁掉两边，人物被切一半，看着就像"横屏照片"。
+        // 1.35 以内基本是竖图/近方图，再宽的直接不要
+        guard min(width, height) >= 900, ratio > 0.5, ratio < 1.35 else { return nil }
         guard let thumb = downsample(data, maxPixel: 720) else { return nil }
         let faces = faceCount(in: thumb)
         return (url, PortraitScore(faces: faces, bytes: data.count), data)
