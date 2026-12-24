@@ -2883,6 +2883,11 @@ struct SettingsView: View {
                                     AnyView(diagnosticsSection)
                                     catalogDivider
                                     AnyView(backupSection)
+                                    catalogDivider
+                                    // 检查更新、关于本软件的入口就挂在「备份清理」这一屏
+                                    AnyView(updateSection)
+                                    catalogDivider
+                                    AnyView(aboutSection)
                                 })
                             }
                         }
