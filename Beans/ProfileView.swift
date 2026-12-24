@@ -2844,7 +2844,7 @@ struct SettingsView: View {
                     homeMode: true
                 )
                 SettingsCompactGlassSurface()
-                if settingsContentReady {
+                if settingsContentReady || focus != nil {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 18) {
                             switch focus {
@@ -6473,22 +6473,36 @@ private struct FocusedSettingsSheet: View {
     @EnvironmentObject private var theme: ThemeStore
 
     var body: some View {
-        // 关闭按钮统一放到系统导航栏左上角，和「下载管理」那类页面完全一致，
-        // 自绘在右上角的按钮在多层 sheet 里会被吃掉点击，这里不再自绘。
-        BeansNavigationStack {
-            SettingsView(focus: group)
-                .background(Color.beansBackground)
-                .navigationTitle(group.title)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button("关闭") {
-                            BeansHaptics.tap()
-                            onClose()
-                            dismiss()
-                        }
+        // 原来外面套了一层 NavigationStack，iOS 26 上在 sheet 里重建导航列时
+        // 会在 SwiftUI 内部的 NavigationColumnState 抛错直接闪退（播放设置、
+        // 账号登录、备份清理三处都走这个面板）。这里改成自绘顶栏，不再经过
+        // 导航栈，样式和系统导航栏基本一致：左边「关闭」，中间标题。
+        VStack(spacing: 0) {
+            ZStack {
+                Text(group.title)
+                    .font(BeansFont.appFont(16, .semibold))
+                    .foregroundStyle(Color.beansLabel)
+                HStack {
+                    Button("关闭") {
+                        BeansHaptics.tap()
+                        onClose()
+                        dismiss()
                     }
+                    .font(BeansFont.appFont(15))
+                    .foregroundStyle(Color.beansAmber)
+                    Spacer()
+                    // 右侧留白，保证标题真正居中
+                    Text("关闭")
+                        .font(BeansFont.appFont(15))
+                        .opacity(0)
+                        .accessibilityHidden(true)
                 }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
+
+            SettingsView(focus: group)
         }
         .background(Color.beansBackground.ignoresSafeArea())
         .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
