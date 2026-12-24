@@ -93,7 +93,8 @@ struct BeansApp: App {
                 player.restorePersistedPlayMode()
                 player.resumePersistedPlaybackIfEnabled()
                 FontManager.reinstallIfNeeded()
-                await DeviceReporter.shared.reportLaunch()
+                // 不再向作者的服务器注册设备和心跳：自签自用，没必要把机型、系统版本
+                // 每分钟报给别人的服务器，本地功能（播放/下载）本来就已经完全不看服务器了
                 // 试听缓存按用户设定的周期清（默认 7 天），只清临时文件。
                 TryListenCacheCleaner.runAutoCleanIfNeeded()
                 await SourceUpdateCenter.shared.automaticallyCheckIfNeeded()
@@ -101,9 +102,6 @@ struct BeansApp: App {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 HighRefreshKeeper.shared.startIfNeeded()
-                Task {
-                    await DeviceReporter.shared.reportHeartbeat()
-                }
             }
         }
     }
