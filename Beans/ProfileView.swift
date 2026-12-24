@@ -227,8 +227,8 @@ struct ProfileView: View {
     }
 
     private var appVersionText: String {
-        let ver = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.2"
-        return "随身听 · \(ver)"
+        // 带构建号，方便一眼看出手上是哪一个包
+        "随身听 · \(UpdateChecker.displayVersion)"
     }
 
     /// 登录状态的合并提示（展示各平台真实昵称）
@@ -396,10 +396,6 @@ struct ProfileView: View {
                 Text("设置")
                     .font(BeansFont.appFont(30, .bold))
                     .foregroundStyle(Color.beansLabel)
-                // 版本号从页面最底下提到标题下面，页面才能收紧到一屏
-                Text(appVersionText)
-                    .font(BeansFont.appFont(11))
-                    .foregroundStyle(Color.beansComment.opacity(0.8))
             }
             Spacer()
             profileThemeToggleButton
@@ -414,9 +410,6 @@ struct ProfileView: View {
                     Text("设置")
                         .font(BeansFont.appFont(30, .bold))
                         .foregroundStyle(Color.beansLabel)
-                    Text(appVersionText)
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment.opacity(0.8))
                 }
                 Spacer(minLength: 12)
                 profileThemeToggleButton
@@ -781,7 +774,7 @@ struct ProfileView: View {
             case .update(let info):
                 Text("发现新版本 \(info.version)，是否前往 GitHub 下载更新？")
             case .upToDate:
-                Text("当前已是最新版本 \(UpdateChecker.currentVersion)")
+                Text("当前已是最新版本 \(UpdateChecker.displayVersion)")
             case .failed:
                 Text("检查失败，请检查网络后重试")
             }
@@ -2347,6 +2340,19 @@ struct SettingsView: View {
     @State private var checkingUpdate = false
     @State private var updateResult: UpdateChecker.CheckResult?
     @State private var showUpdateResult = false
+    // 「检查更新」折叠区：开关 + 手动检查 + 弹窗 + 就地下载
+    @State private var updateSectionExpanded = false
+    @State private var aboutSectionExpanded = false
+    @State private var manualCheckingUpdate = false
+    @State private var manualUpdateInfo: UpdateChecker.ReleaseInfo?
+    @State private var showManualUpdatePrompt = false
+    @AppStorage(UpdateChecker.autoCheckKey) private var autoCheckUpdate = true
+    @ObservedObject private var updateDownloader = IPADownloader.shared
+    @State private var downloadedIPA: URL?
+    @State private var showUpdateShare = false
+    @State private var isDownloadingUpdate = false
+    @State private var downloadOutcome: DownloadOutcome?
+    @State private var showDownloadOutcome = false
     @State private var disclaimerExpanded = false
     @State private var showFloatingImagePicker = false
     @State private var showTabVisibilitySettings = false
@@ -2705,6 +2711,45 @@ struct SettingsView: View {
             ChangelogListView()
                 .environmentObject(theme)
         }
+        .sheet(isPresented: $showUpdateShare, onDismiss: { downloadedIPA = nil }) {
+            if let url = downloadedIPA {
+                ShareSheet(items: [url])
+            }
+        }
+        .overlay {
+            if isDownloadingUpdate {
+                updateDownloadOverlay
+            }
+        }
+        .overlay {
+            if showManualUpdatePrompt, let info = manualUpdateInfo {
+                UpdatePromptOverlay(
+                    info: info,
+                    onOpen: {
+                        showManualUpdatePrompt = false
+                        if let assetURL = info.assetURL {
+                            beginUpdateDownload(info: info, assetURL: assetURL)
+                        } else {
+                            UIApplication.shared.open(info.htmlURL)
+                        }
+                    },
+                    onRemindLater: { showManualUpdatePrompt = false },
+                    onDismiss: { showManualUpdatePrompt = false }
+                )
+                .transition(.opacity)
+                .zIndex(30)
+            }
+        }
+        .alert("下载新版", isPresented: $showDownloadOutcome, presenting: downloadOutcome) { _ in
+            Button("好", role: .cancel) {}
+        } message: { outcome in
+            switch outcome {
+            case .success(let name):
+                Text("\(name) 已下载完成")
+            case .failure(let message):
+                Text("下载失败：\(message)")
+            }
+        }
         .fileExporter(
             isPresented: $showExportBackup,
             document: backupDoc,
@@ -2961,7 +3006,7 @@ struct SettingsView: View {
     private var showAudioSettings: Bool { settingsMatches("音源 音质 网络 Wi-Fi 蜂窝 导入") }
     private var showPlaybackSettings: Bool { settingsMatches("播放 触感 锁屏 灵动岛 收藏") }
     private var showEqualizerSettings: Bool { settingsMatches("均衡器 音效") }
-    private var showBackupSettings: Bool { settingsMatches("备份 恢复 导出 导入") }
+    private var showBackupSettings: Bool { settingsMatches("备份 恢复 导出 导入 更新 版本 关于 检查") }
     private var showCacheSettings: Bool { settingsMatches("缓存 清理 试听 写真 歌词 空间") }
     private var showDiagnosticsSettings: Bool { settingsMatches("诊断 播放诊断 崩溃 日志") }
     private var showChangelogSettings: Bool { false }
@@ -3008,6 +3053,10 @@ struct SettingsView: View {
             if showDiagnosticsSettings { diagnosticsSection }
             if (showCacheSettings || showDiagnosticsSettings) && showBackupSettings { catalogDivider }
             if showBackupSettings { backupSection }
+            if showBackupSettings { catalogDivider }
+            if showBackupSettings { updateSection }
+            if showBackupSettings { catalogDivider }
+            if showBackupSettings { aboutSection }
             // 下载文件命名与下载换源顺序已挪到「我的 → 下载管理」里，设置页不再重复。
         }
     }
@@ -4628,6 +4677,154 @@ struct SettingsView: View {
         }
     }
 
+    /// 检查更新：一个折叠入口，里面是启动自动检查的开关 + 手动检查
+    private var updateSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BeansHaptics.select()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    updateSectionExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .foregroundStyle(Color.beansAmber)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("检查更新")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("启动自动检查 · 手动检查新版本")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    Spacer()
+                    Image(systemName: updateSectionExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(Color.beansComment)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+            }
+            .buttonStyle(.plain)
+
+            if updateSectionExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    Toggle("启动检查更新", isOn: $autoCheckUpdate)
+                        .tint(Color.beansAmber)
+                        .font(BeansFont.appFont(13))
+                    Text("开着的话，每次冷启动只查一次，有新版本才提示，同一天最多提醒三次；关掉以后不再自动提示，手动检查照样能用。")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.horizontal, 4)
+                .padding(.bottom, 4)
+
+                backupActionButton(
+                    icon: isDownloadingUpdate ? "arrow.down.circle" : "arrow.triangle.2.circlepath",
+                    title: manualCheckingUpdate ? "正在检查…"
+                        : (isDownloadingUpdate ? "正在下载 \(Int(max(0, updateDownloader.progress) * 100))%" : "手动检查更新")
+                ) {
+                    runManualUpdateCheck()
+                }
+                .disabled(manualCheckingUpdate || isDownloadingUpdate)
+
+                if isDownloadingUpdate {
+                    Text("下载完成后会直接弹出分享面板，选签名工具装就行。")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    /// 关于本软件：图标 + 当前版本 + 一句话说明
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                BeansHaptics.select()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    aboutSectionExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(Color.beansAmber)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("关于随身听")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("版本 \(UpdateChecker.displayVersion)")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    Spacer()
+                    Image(systemName: aboutSectionExpanded ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(Color.beansComment)
+                }
+                .padding(.horizontal, 4)
+                .padding(.vertical, 14)
+            }
+            .buttonStyle(.plain)
+
+            if aboutSectionExpanded {
+                VStack(spacing: 14) {
+                    Image(BeansAppIcon.current.previewImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 84, height: 84)
+                        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                                .strokeBorder(.white.opacity(0.12), lineWidth: 0.8)
+                        }
+                    VStack(spacing: 4) {
+                        Text("随身听")
+                            .font(BeansFont.appFont(17, .bold))
+                            .foregroundStyle(Color.beansLabel)
+                        Text("版本 \(UpdateChecker.displayVersion)")
+                            .font(BeansFont.appFont(12))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    Text("一个自己用的音乐播放器：把网易云、QQ 音乐、酷狗、酷我的歌和本地文件放在一起播，支持歌词逐句滚动、歌手写真背景、自定义布局和离线下载。不联网也能放本地歌。")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, 6)
+                .padding(.bottom, 8)
+            }
+        }
+    }
+
+    /// 手动检查：有新版本就弹同一个更新窗口，没有就直接提示
+    private func runManualUpdateCheck() {
+        guard !manualCheckingUpdate else { return }
+        BeansHaptics.tap()
+        manualCheckingUpdate = true
+        Task {
+            let result = await UpdateChecker.checkNow()
+            await MainActor.run {
+                manualCheckingUpdate = false
+                switch result {
+                case .update(let info):
+                    // 手动查过了，今天不再自动弹同一个版本
+                    UpdateChecker.consumeTodayPrompts()
+                    manualUpdateInfo = info
+                    showManualUpdatePrompt = true
+                case .upToDate:
+                    updateResult = .upToDate
+                    showUpdateResult = true
+                case .failed:
+                    updateResult = .failed
+                    showUpdateResult = true
+                }
+            }
+        }
+    }
+
     private var backupSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button {
@@ -4839,6 +5036,48 @@ struct SettingsView: View {
                     BeansHaptics.tap()
                     showCrashDiagSheet = true
                 }
+            }
+        }
+    }
+
+    /// 就地下载新版本 ipa，下完直接弹分享面板交给签名工具
+    private func beginUpdateDownload(info: UpdateChecker.ReleaseInfo, assetURL: URL) {
+        guard !isDownloadingUpdate else { return }
+        BeansHaptics.tap()
+        isDownloadingUpdate = true
+        Task {
+            do {
+                let url = try await updateDownloader.download(assetURL: assetURL, version: info.version)
+                await MainActor.run {
+                    isDownloadingUpdate = false
+                    downloadedIPA = url
+                    showUpdateShare = true
+                }
+            } catch {
+                await MainActor.run {
+                    isDownloadingUpdate = false
+                    downloadOutcome = .failure(message: error.localizedDescription)
+                    showDownloadOutcome = true
+                }
+            }
+        }
+    }
+
+    /// 下载中的轻遮罩：只显示进度，不挡操作太久
+    private var updateDownloadOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.28).ignoresSafeArea()
+            VStack(spacing: 12) {
+                ProgressView(value: max(0, updateDownloader.progress))
+                    .tint(Color.beansAmber)
+                    .frame(width: 180)
+                Text("正在下载新版本 \(Int(max(0, updateDownloader.progress) * 100))%")
+                    .font(BeansFont.appFont(12, .medium))
+                    .foregroundStyle(Color.beansLabel)
+            }
+            .padding(22)
+            .background {
+                BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         }
     }

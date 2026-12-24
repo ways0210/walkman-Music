@@ -31,11 +31,22 @@ final class IPADownloader: NSObject, ObservableObject {
         session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }
 
-    /// 下载指定版本 IPA 到临时目录，返回本地文件 URL；分享结束后由调用方删除。
+    /// 更新包统一放「文件」App 里能看到的「更新包」目录，只保留最近两个，方便退回上一版
+    static var packetsDirectory: URL {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let dir = docs.appendingPathComponent("更新包", isDirectory: true)
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        return dir
+    }
+
+    /// 下载指定版本 IPA，返回本地文件 URL。新包落盘前会把更早的包清掉，只留「当前 + 上一个」。
     func download(assetURL: URL, version: String) async throws -> URL {
         cancelQuietly()
-        let dir = FileManager.default.temporaryDirectory
-        destination = dir.appendingPathComponent("Beans-\(version)-unsigned.ipa")
+        let dir = Self.packetsDirectory
+        Self.prunePackets(keeping: 2)
+        destination = dir.appendingPathComponent("随身听-\(version)-unsigned.ipa")
 
         progress = 0
         isDownloading = true
@@ -45,6 +56,25 @@ final class IPADownloader: NSObject, ObservableObject {
             let t = session?.downloadTask(with: assetURL)
             task = t
             t?.resume()
+        }
+    }
+
+    /// 只保留最近 count 个包（新的还没写进来，所以先留 count-1 个旧的）
+    private static func prunePackets(keeping count: Int) {
+        let dir = packetsDirectory
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) else { return }
+        let ipas = files
+            .filter { $0.pathExtension.lowercased() == "ipa" }
+            .sorted { lhs, rhs in
+                let left = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                let right = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                return left > right
+            }
+        for url in ipas.dropFirst(max(0, count - 1)) {
+            try? FileManager.default.removeItem(at: url)
         }
     }
 

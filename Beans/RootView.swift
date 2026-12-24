@@ -492,6 +492,8 @@ struct RootView: View {
             // navigation controls and make the test depend on server state.
             guard disclaimerAccepted, !isUITestSmoke else { return }
             if let info = await UpdateChecker.checkIfNeeded() {
+                // 记一笔，同一天最多主动提醒三次；「下次再说」只是关掉这一次
+                UpdateChecker.recordPromptShown()
                 updateInfo = info
                 showUpdateAlert = true
             }
@@ -510,7 +512,8 @@ struct RootView: View {
                         }
                     },
                     onRemindLater: {
-                        UpdateChecker.suppress(version: info.version)
+                        // 只关这一次：下次冷启动才会再提醒（每天最多三次），
+                        // 从后台切回来不算冷启动，不会再弹
                         showUpdateAlert = false
                     },
                     onDismiss: {
@@ -1813,7 +1816,7 @@ private struct VisualEffectBlur: UIViewRepresentable {
     }
 }
 
-private struct UpdatePromptOverlay: View {
+struct UpdatePromptOverlay: View {
     let info: UpdateChecker.ReleaseInfo
     let onOpen: () -> Void
     let onRemindLater: () -> Void
@@ -1893,7 +1896,7 @@ private struct UpdatePromptOverlay: View {
                     }
                     .buttonStyle(.plain)
 
-                    Button("以后再说", action: onRemindLater)
+                    Button("下次再说", action: onRemindLater)
                         .font(BeansFont.appFont(13, .semibold))
                         .foregroundStyle(Color.beansComment)
                         .frame(maxWidth: .infinity)

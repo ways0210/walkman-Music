@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-ipa:
@@ -26,6 +26,8 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
+      # 版本号约定：对外版本固定 2.0.3（系统里认的三段），
+      # 第 4 位用构建序号，App 里显示成 2.0.3.<run_number>，每次构建都不同。
       - name: Build unsigned
         run: |
           set -o pipefail
@@ -35,6 +37,8 @@ jobs:
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
+            MARKETING_VERSION="2.0.3" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -52,12 +56,44 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/Beans.app Payload/
-          zip -qry Beans-dev-unsigned.ipa Payload
-          ls -lh Beans-dev-unsigned.ipa
+          # 附件名只能用英文字母数字，中文名 GitHub 会拒收
+          zip -qry Sushenting-unsigned.ipa Payload
+          ls -lh Sushenting-unsigned.ipa
 
       - name: Upload IPA
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: beans-dev-ipa
-          path: Beans-dev-unsigned.ipa
+          path: Sushenting-unsigned.ipa
+
+      # 发布到 Releases：App 的「检查更新」就是从这里拿直链，公开仓库不需要任何密码
+      - name: Publish release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="2.0.3.${{ github.run_number }}"
+          TAG="v$VERSION"
+          NOTES=$(printf '%s\n\nbuild=%s' "$(git log -1 --pretty=%s)" "${{ github.run_number }}")
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Sushenting-unsigned.ipa --clobber
+          else
+            gh release create "$TAG" Sushenting-unsigned.ipa \
+              --title "随身听 $VERSION" \
+              --notes "$NOTES" \
+              --latest
+          fi
+
+      # 只保留最近两个发行版：当前版本 + 上一个版本，方便退回
+      - name: Keep only latest two releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release list --limit 100 --json tagName,createdAt \
+            --jq 'sort_by(.createdAt) | reverse | .[2:] | .[].tagName' > old_tags.txt || true
+          while read -r tag; do
+            [ -z "$tag" ] && continue
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done < old_tags.txt
