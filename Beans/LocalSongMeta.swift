@@ -72,7 +72,7 @@ final class LocalSongMetaStore: ObservableObject {
     /// 按歌曲本身取歌词：先看新 key，再兼容旧的文件路径 key（命中就顺手搬到新 key）
     func cachedLyric(for song: Song) -> [LyricLine]? {
         let key = Self.lyricKey(for: song)
-        if let cached = LyricsCache.shared.value(for: key, verifyingTitle: song.name) {
+        if let cached = LyricsCache.shared.value(for: key, verifyingTitle: song.name, requireTitle: true) {
             let parsed = LyricParser.parse(
                 cached.lyric,
                 translationRaw: cached.translation,
@@ -85,7 +85,7 @@ final class LocalSongMetaStore: ObservableObject {
         if let path = song.localFilePath, !path.isEmpty {
             let legacyPathKey = Self.legacyLyricKey(forPath: path)
             if legacyPathKey != key,
-               let legacy = LyricsCache.shared.value(for: legacyPathKey, verifyingTitle: song.name) {
+               let legacy = LyricsCache.shared.value(for: legacyPathKey, verifyingTitle: song.name, requireTitle: true) {
                 LyricsCache.shared.save(
                     lyric: legacy.lyric,
                     translation: legacy.translation,
@@ -109,7 +109,7 @@ final class LocalSongMetaStore: ObservableObject {
               !song.artists.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         let legacyKey = Self.lyricKey(name: song.name, artist: song.artists, duration: song.duration)
         guard legacyKey != key,
-              let legacy = LyricsCache.shared.value(for: legacyKey, verifyingTitle: song.name) else { return nil }
+              let legacy = LyricsCache.shared.value(for: legacyKey, verifyingTitle: song.name, requireTitle: true) else { return nil }
         LyricsCache.shared.save(
             lyric: legacy.lyric,
             translation: legacy.translation,
@@ -125,6 +125,43 @@ final class LocalSongMetaStore: ObservableObject {
             wordFormat: legacy.wordFormat
         )
         return parsed.isEmpty ? nil : parsed
+    }
+
+    // MARK: - 歌词自检
+
+    /// 已经按现行规则核对过歌词的 key。老版本按文件名/时长拼的 key 撞过车，
+    /// 缓存里可能存着别人的歌词；核对过的就不再重复联网，没核对过的播到就顺手纠正一次
+    private static let lyricCheckedKey = "beans.local.lyricChecked.v1"
+
+    func isLyricChecked(_ key: String) -> Bool {
+        guard !key.isEmpty else { return false }
+        let list = UserDefaults.standard.stringArray(forKey: Self.lyricCheckedKey) ?? []
+        return list.contains(key)
+    }
+
+    func markLyricChecked(_ key: String) {
+        guard !key.isEmpty else { return }
+        var list = UserDefaults.standard.stringArray(forKey: Self.lyricCheckedKey) ?? []
+        guard !list.contains(key) else { return }
+        list.append(key)
+        if list.count > 1200 { list.removeFirst(list.count - 1200) }
+        UserDefaults.standard.set(list, forKey: Self.lyricCheckedKey)
+    }
+
+    /// 不管缓存里有什么，按现行规则重新解析一份；拿到结果就覆盖缓存
+    func revalidate(song: Song) async -> [LyricLine]? {
+        guard let path = song.localFilePath else { return nil }
+        await performResolve(
+            path: path,
+            title: song.name,
+            artist: song.artists,
+            duration: song.duration,
+            force: true
+        )
+        // 只有真的拿到词才算核对过：断网/失败就留着标记，下次播到再试
+        let fresh = cachedLyric(for: song)
+        if fresh != nil { markLyricChecked(Self.lyricKey(for: song)) }
+        return fresh
     }
 
     /// 手动挑过歌词的本地歌：记下来，自动解析不再覆盖
@@ -220,14 +257,14 @@ final class LocalSongMetaStore: ObservableObject {
         return nil
     }
 
-    private func performResolve(path: String, title: String, artist: String, duration: Double) async {
+    private func performResolve(path: String, title: String, artist: String, duration: Double, force: Bool = false) async {
         let pathKey = Self.lyricKey(forPath: path, title: title, artist: artist)
         let key = pathKey.isEmpty
             ? Self.lyricKey(name: title, artist: artist, duration: duration)
             : pathKey
 
         // 手动挑过歌词的，别再自动搜一遍覆盖它
-        if Self.isLyricLocked(key) { return }
+        if !force, Self.isLyricLocked(key) { return }
 
         // 从我们自己的下载导进来的歌，记得它原来是平台上哪一首：直接按 id 拿歌词，绝对不会串。
         let originItem = await MainActor.run { LocalSongStore.shared.item(forFilePath: path) }
@@ -244,7 +281,7 @@ final class LocalSongMetaStore: ObservableObject {
                     title: title,
                     for: key
                 )
-                if LyricsCache.shared.value(for: key, verifyingTitle: title) != nil { return }
+                if !force, LyricsCache.shared.value(for: key, verifyingTitle: title, requireTitle: true) != nil { return }
             }
         }
 
@@ -294,7 +331,7 @@ final class LocalSongMetaStore: ObservableObject {
         guard let songID else { return }
         // 已经有歌词（文件自带、手动搜过、之前解析过）就不再拿平台的覆盖。
         // 注意这里必须用和读取同一套 key（按文件名），否则写进去永远读不出来。
-        if !key.isEmpty, LyricsCache.shared.value(for: key, verifyingTitle: title) != nil { return }
+        if !force, !key.isEmpty, LyricsCache.shared.value(for: key, verifyingTitle: title, requireTitle: true) != nil { return }
         if let result = try? await NetEaseAPI.shared.lyricWithTranslation(id: songID),
            let raw = result.lrc, !raw.isEmpty,
            Self.isUsableLyric(raw) {

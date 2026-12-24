@@ -23,8 +23,16 @@ struct PlayerView: View {
     @AppStorage("beans.themeMode") private var themeModeRaw = BeansThemeMode.system.rawValue
     @AppStorage("beans.favoriteDestination") private var favoriteDestinationRaw = FavoriteDestination.local.rawValue
 
-    @State private var lyrics: [LyricLine] = []
+    /// 歌词正文（只在 owner 对得上当前这首歌时才对外可见，见 lyrics）
+    @State private var storedLyrics: [LyricLine] = []
+    /// 这份歌词是哪首歌的（identityKey）。切歌后对不上就一个字都不显示，
+    /// 以前切歌瞬间会挂着上一首的歌词，就是因为数组还没被换掉
+    @State private var lyricsOwner = ""
     @ObservedObject private var mvEntry = MVEntryCenter.shared
+    private var lyrics: [LyricLine] {
+        lyricsOwner == (song?.identityKey ?? "") ? storedLyrics : []
+    }
+
     @State private var showLyrics = false
     /// 沉浸式全屏播放：只留歌词/画面，顶栏、进度、控制、四键全部收起来
     @State private var immersiveLyrics = false
@@ -1694,7 +1702,12 @@ struct PlayerView: View {
                     && pathNow == animatedSongPath
                 if !sameSong {
                     dominantColor = nil
-                    lyrics = []
+                    storedLyrics = []
+                    lyricsOwner = ""
+                } else if !lyricsOwner.isEmpty {
+                    // 同一首歌只是补了路径/时长，身份变了：把歌词的归属跟着改过来，
+                    // 不然 owner 对不上，歌词会闪一下空白
+                    lyricsOwner = songKey
                 }
                 coverDrag = .zero
                 vinylFocusedLyricIndex = nil
@@ -6439,9 +6452,10 @@ struct PlayerView: View {
             song: song,
             cacheKey: lyricCacheKey(for: song)
         )
-        guard self.song?.identityKey == identity, copy != lyrics else { return }
+        guard self.song?.identityKey == identity, copy != storedLyrics else { return }
         if copy.contains(where: { $0.translation?.isEmpty == false }) {
-            lyrics = copy
+            storedLyrics = copy
+            lyricsOwner = identity
         }
     }
 
@@ -6450,18 +6464,31 @@ struct PlayerView: View {
         let identity = song.identityKey
         func apply(_ parsed: [LyricLine]) {
             guard self.song?.identityKey == identity, !parsed.isEmpty else { return }
-            self.lyrics = parsed
+            self.storedLyrics = parsed
+            self.lyricsOwner = identity
         }
 
         if song.localFilePath != nil {
-            // 本地歌曲：先用缓存过的歌词，没有就按歌名歌手去网易云补一份（断网就没歌词）
-            if let cached = LocalSongMetaStore.shared.cachedLyric(for: song) {
+            // 本地歌曲：先用缓存过的歌词，没有就按歌名去网易云补一份（断网就没歌词）
+            let meta = LocalSongMetaStore.shared
+            let songKey = LocalSongMetaStore.lyricKey(for: song)
+            if let cached = meta.cachedLyric(for: song) {
                 apply(cached)
+                // 老缓存还没按现在的规则核对过：后台再核对一次。
+                // 以前按文件名/时长算的 key 撞过车，缓存里可能存的是别人的歌词，
+                // 这类错词光看缓存永远发现不了，只能重新按歌名搜一次榜单第一
+                if !meta.isLyricChecked(songKey) {
+                    Task {
+                        guard let fresh = await meta.revalidate(song: song) else { return }
+                        await MainActor.run { apply(fresh) }
+                    }
+                }
                 return
             }
-            if let resolved = await LocalSongMetaStore.shared.resolve(song: song) {
+            if let resolved = await meta.resolve(song: song) {
                 apply(resolved)
             }
+            meta.markLyricChecked(songKey)
             return
         }
 
@@ -6566,7 +6593,8 @@ struct PlayerView: View {
             wordFormat: hit.wordFormat
         )
         guard !parsed.isEmpty else { return }
-        lyrics = parsed
+        storedLyrics = parsed
+        lyricsOwner = song?.identityKey ?? ""
         if let song {
             let key = lyricCacheKey(for: song)
             // 换了歌词就把这首歌的旧缓存清掉（含以前按文件路径存的那份），

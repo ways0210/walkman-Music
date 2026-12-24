@@ -40,13 +40,19 @@ final class LyricsCache {
 
     func value(
         for key: String,
-        verifyingTitle: String? = nil
+        verifyingTitle: String? = nil,
+        requireTitle: Bool = false
     ) -> (lyric: String, translation: String?, wordTiming: String?, wordFormat: LyricWordFormat?)? {
         let safeKey = key.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? key
         guard let data = UserDefaults.standard.data(forKey: prefix + safeKey),
               let entry = try? JSONDecoder().decode(Entry.self, from: data),
               Date().timeIntervalSince(entry.savedAt) < maxAge,
               !entry.lyric.isEmpty else { return nil }
+        // 老版本（按文件名存的那批）根本没记标题，key 一撞就会把别人的歌词当成这首的，
+        // 这种情况一律当没缓存，让调用方重新解析
+        if requireTitle, (entry.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return nil
+        }
         // 存的内容不是这首歌的（key 撞车），当成没缓存
         if let verifyingTitle, let stored = entry.title,
            !stored.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
