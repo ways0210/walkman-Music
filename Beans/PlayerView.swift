@@ -2015,7 +2015,8 @@ struct PlayerView: View {
                     DJVisualView(
                         accent: palette.accent,
                         secondary: palette.secondary,
-                        isPlaying: playerVisualsActive,
+                        // 调布局时同样停掉，不然预览每帧都在画波形，滑动必卡
+                        isPlaying: playerVisualsActive && !layoutMode,
                         intensity: djVisualIntensity
                     )
                 }
@@ -4901,7 +4902,7 @@ struct PlayerView: View {
         }
         .padding(14)
         .background {
-            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), cheap: true)
         }
         .padding(.horizontal, 12)
     }
@@ -4975,7 +4976,7 @@ struct PlayerView: View {
         }
         .padding(14)
         .background {
-            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), cheap: true)
         }
         .padding(.horizontal, 12)
     }
@@ -5046,7 +5047,7 @@ struct PlayerView: View {
         }
         .padding(14)
         .background {
-            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 20, style: .continuous), cheap: true)
         }
         .padding(.horizontal, 12)
     }
@@ -6556,6 +6557,8 @@ struct PlayerView: View {
                 for: key
             )
             LyricTranslationService.clearMiss(key)
+            // 手动挑过的歌词锁住：以后自动解析不会再把它改回去（切歌来回也还是这份）
+            LocalSongMetaStore.shared.lockLyric(for: song)
         }
         ToastCenter.shared.show("已换成 \(hit.platform) 的歌词")
         Task { await attachTranslationIfNeeded() }

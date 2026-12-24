@@ -172,7 +172,8 @@ struct SongCell: View {
                 rowContent
                     .padding(.horizontal, 10)
                     .background {
-                                            BeansGlass(shape: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        // 行背景用轻量玻璃：视觉几乎一样，但不再每行做实时折射
+                        BeansGlass(shape: RoundedRectangle(cornerRadius: 16, style: .continuous), cheap: true)
                     }
             } else {
                 rowContent

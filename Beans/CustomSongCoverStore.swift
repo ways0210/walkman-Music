@@ -114,6 +114,12 @@ final class CustomSongCoverStore: ObservableObject {
     private let defaultsKey = "beans.player.customSongCovers.v2"
     private let directory: URL
     private var entries: [String: Entry]
+    /// 列表每行的 body 都会问一次「这张封面是不是自定义的 / 有没有本地文件」。
+    /// 原来每次都去磁盘 stat + 线性扫全表，一屏几十行、每帧一次，滑起来就卡。
+    /// 这里把答案留在内存，只有增删改的时候才清掉重算。
+    private var storedFileCache: [String: Bool] = [:]
+    private var sourceLookupCache: [String: String] = [:]
+    private var directoryFiles: Set<String>?
 
     private init() {
         directory = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -121,6 +127,20 @@ final class CustomSongCoverStore: ObservableObject {
         entries = Self.loadEntries(defaultsKey: defaultsKey, legacyDefaultsKey: legacyDefaultsKey)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         pruneMissingFiles()
+    }
+
+    private func invalidateCoversCache() {
+        storedFileCache.removeAll()
+        sourceLookupCache.removeAll()
+        directoryFiles = nil
+    }
+
+    private var knownFiles: Set<String> {
+        if let directoryFiles { return directoryFiles }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        let set = Set(names)
+        directoryFiles = set
+        return set
     }
 
     // MARK: - 备份与恢复（自选封面/写真也是文件，要跟着备份走）
@@ -163,7 +183,7 @@ final class CustomSongCoverStore: ObservableObject {
     func url(for song: Song?) -> URL? {
         guard let song, var entry = entries[song.identityKey] else { return nil }
         let url = directory.appendingPathComponent(entry.filename)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        guard knownFiles.contains(entry.filename) else { return nil }
         if entry.sourceCoverURL == nil, let sourceCoverURL = song.coverURL?.absoluteString {
             entry = Entry(
                 filename: entry.filename,
@@ -179,20 +199,29 @@ final class CustomSongCoverStore: ObservableObject {
     func resolvedURL(for sourceURL: URL?) -> URL? {
         guard let sourceURL else { return nil }
         let sourceKey = Self.sourceCoverKey(for: sourceURL)
-        guard let entry = entries.values.first(where: { entry in
-            guard let storedURL = entry.sourceCoverURL else { return false }
-            return storedURL == sourceURL.absoluteString
-                || Self.sourceCoverKey(for: storedURL) == sourceKey
-        }) else {
+        if let cached = sourceLookupCache[sourceURL.absoluteString] {
+            return cached.isEmpty ? sourceURL : URL(fileURLWithPath: cached)
+        }
+        var matchedFilename: String?
+        for entry in entries.values {
+            guard let storedURL = entry.sourceCoverURL else { continue }
+            if storedURL == sourceURL.absoluteString || Self.sourceCoverKey(for: storedURL) == sourceKey {
+                matchedFilename = entry.filename
+                break
+            }
+        }
+        guard let filename = matchedFilename, knownFiles.contains(filename) else {
+            sourceLookupCache[sourceURL.absoluteString] = ""
             return sourceURL
         }
-        let customURL = directory.appendingPathComponent(entry.filename)
-        return FileManager.default.fileExists(atPath: customURL.path) ? customURL : sourceURL
+        let customURL = directory.appendingPathComponent(filename)
+        sourceLookupCache[sourceURL.absoluteString] = customURL.path
+        return customURL
     }
 
     func isStoredCover(_ url: URL?) -> Bool {
         guard let url, url.isFileURL else { return false }
-        return entries.values.contains { $0.filename == url.lastPathComponent }
+        return knownFiles.contains(url.lastPathComponent)
     }
 
     func hasCover(for song: Song?) -> Bool {
@@ -288,6 +317,7 @@ final class CustomSongCoverStore: ObservableObject {
     }
 
     private func persist() {
+        invalidateCoversCache()
         guard let data = try? JSONEncoder().encode(entries) else { return }
         UserDefaults.standard.set(data, forKey: defaultsKey)
     }

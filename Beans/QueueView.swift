@@ -71,13 +71,6 @@ struct QueueView: View {
                             ForEach(Array(songs.enumerated()), id: \.offset) { index, song in
                                 row(song, index: index)
                                     .padding(.horizontal, 8)
-                                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                        Button(role: .destructive) {
-                                            model.remove(index: index)
-                                        } label: {
-                                            Label("移除", systemImage: "trash")
-                                        }
-                                    }
                             }
                         }
                         .padding(.bottom, 20)

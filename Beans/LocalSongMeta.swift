@@ -127,6 +127,24 @@ final class LocalSongMetaStore: ObservableObject {
         return parsed.isEmpty ? nil : parsed
     }
 
+    /// 手动挑过歌词的本地歌：记下来，自动解析不再覆盖
+    private static let manualLyricLockKey = "beans.local.manualLyricLock.v1"
+
+    func lockLyric(for song: Song) {
+        var locks = UserDefaults.standard.stringArray(forKey: Self.manualLyricLockKey) ?? []
+        let key = Self.lyricKey(for: song)
+        guard !key.isEmpty, !locks.contains(key) else { return }
+        locks.append(key)
+        if locks.count > 800 { locks.removeFirst(locks.count - 800) }
+        UserDefaults.standard.set(locks, forKey: Self.manualLyricLockKey)
+    }
+
+    static func isLyricLocked(_ key: String) -> Bool {
+        guard !key.isEmpty else { return false }
+        let locks = UserDefaults.standard.stringArray(forKey: manualLyricLockKey) ?? []
+        return locks.contains(key)
+    }
+
     /// 清掉这首歌的歌词缓存（重新搜之前先清，免得旧的错歌词一直命中）
     func clearLyric(for song: Song) {
         LyricsCache.shared.remove(for: Self.lyricKey(for: song))
@@ -208,6 +226,9 @@ final class LocalSongMetaStore: ObservableObject {
             ? Self.lyricKey(name: title, artist: artist, duration: duration)
             : pathKey
 
+        // 手动挑过歌词的，别再自动搜一遍覆盖它
+        if Self.isLyricLocked(key) { return }
+
         // 从我们自己的下载导进来的歌，记得它原来是平台上哪一首：直接按 id 拿歌词，绝对不会串。
         let originItem = await MainActor.run { LocalSongStore.shared.item(forFilePath: path) }
         if let item = originItem,
@@ -242,6 +263,21 @@ final class LocalSongMetaStore: ObservableObject {
         if let list = try? await NetEaseAPI.shared.search(keyword: keyword, limit: 12) {
             // 同名不同版本（现场、翻唱、伴奏）光看名字会配错，时长必须参与比对
             if let best = Self.bestMatch(title: title, artist: artist, duration: duration, in: list) {
+                songID = best.id
+                matches[path] = best.id
+                UserDefaults.standard.set(matches, forKey: matchKey)
+                if let pic = best.coverURL {
+                    cover = ArtistPortraitStore.hd(pic) ?? pic
+                }
+            }
+        }
+
+        // 歌手是从文件名里拆出来的，写错的不少；严格匹配不上就只用歌名再搜一次，
+        // 这跟你在搜索页手动打歌名的效果一样。
+        if songID == nil {
+            let titleOnly = title.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !titleOnly.isEmpty, titleOnly != keyword,
+               let best = await Self.searchByTitleOnly(title: titleOnly, duration: duration) {
                 songID = best.id
                 matches[path] = best.id
                 UserDefaults.standard.set(matches, forKey: matchKey)
@@ -299,6 +335,12 @@ final class LocalSongMetaStore: ObservableObject {
         return true
     }
 
+    private static func searchByTitleOnly(title: String, duration: Double) async -> Song? {
+        guard let list = try? await NetEaseAPI.shared.search(keyword: title, limit: 12), !list.isEmpty else { return nil }
+        if let best = bestMatch(title: title, artist: "", duration: duration, in: list) { return best }
+        return list.first
+    }
+
     private static func bestMatch(title: String, artist: String, duration: Double, in list: [Song]) -> Song? {
         let targetTitle = normalized(title)
         guard !targetTitle.isEmpty else { return nil }
@@ -354,6 +396,32 @@ final class LocalSongMetaStore: ObservableObject {
                 if looseBest == nil || score > looseBest!.1 { looseBest = (candidate, score) }
             }
         }
-        return best?.0 ?? looseBest?.0
+        if let result = best?.0 ?? looseBest?.0 { return result }
+
+        // 兜底：本地文件的歌名/歌手是下载时从文件名里拆出来的，写错的情况不少，
+        // 严格按「歌名+歌手+时长」挑永远挑不上；而网易云搜索本身按相关度排序，
+        // 你手动搜的时候点的其实也是第一条。所以这里按搜索结果的顺序，
+        // 取第一个「歌名大致像」的，跟手动搜索的结果保持一致。
+        for candidate in list {
+            let candidateTitle = normalized(candidate.name)
+            guard !candidateTitle.isEmpty else { continue }
+            let similarity = Self.roughSimilarity(candidateTitle, targetTitle)
+            if similarity >= 0.5 { return candidate }
+            if duration > 1, candidate.duration > 1,
+               abs(candidate.duration - duration) <= 3, similarity >= 0.3 {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    /// 粗略相似度：两个字串共有的字占全部字的比例（只用来兜底，不做精确判定）
+    private static func roughSimilarity(_ a: String, _ b: String) -> Double {
+        guard !a.isEmpty, !b.isEmpty else { return 0 }
+        let setA = Set(a)
+        let setB = Set(b)
+        let common = setA.intersection(setB).count
+        let union = setA.union(setB).count
+        return union == 0 ? 0 : Double(common) / Double(union)
     }
 }

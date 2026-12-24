@@ -360,6 +360,10 @@ struct BeansGlass<S: Shape>: View {
 
     let shape: S
     var forceLiquid = false
+    /// 轻量画法：只铺半透明底 + 细描边，不做实时玻璃采样。
+    /// 列表一行一个真实 glassEffect 时，一屏几十个玻璃层在滚动中每帧重算折射，
+    /// 这就是「歌曲列表 / 歌手主页 / 歌单列表」滑起来掉帧的主因。
+    var cheap = false
 
     private var uiStyle: BeansUIStyle {
         // ThemeStore is the single source of truth. Reading UserDefaults
@@ -379,7 +383,13 @@ struct BeansGlass<S: Shape>: View {
     @ViewBuilder
     private var regularBody: some View {
         Group {
-            if disableLiquidGlass {
+            if cheap {
+                ZStack {
+                    shape.fill(Color.beansGlassFill.opacity(colorScheme == .dark ? 0.30 : 0.24))
+                    shape
+                        .stroke(Color.white.opacity(colorScheme == .dark ? 0.10 : 0.28), lineWidth: 0.6)
+                }
+            } else if disableLiquidGlass {
                 // Disabling liquid glass must not fall back to a live blur.
                 // A stable opaque fill is cheaper to composite while scrolling.
                 shape

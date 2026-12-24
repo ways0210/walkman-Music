@@ -576,8 +576,8 @@ struct LocalSongsView: View {
         let list = displaySongs
         guard list.indices.contains(index) else { return }
         player?.play(songs: list.map { store.song(for: $0) }, startAt: index, presentPlayer: false)
-        // 直接进正常播放页，返回时回到本地歌曲目录
-        showPlayer = true
+        // 不再自动弹播放页：从本地列表直接跳播放页时，第一帧会先按小尺寸排版再撑开，
+        // 看起来就是「跳一下」。现在留在列表里，想听歌点底部播放条进去，一次就位。
     }
 
     /// 长按 / 菜单里「下一首播放」：插到当前歌后面，不打断正在播的这首
