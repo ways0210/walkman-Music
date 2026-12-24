@@ -245,17 +245,22 @@ struct CommentsSheet: View {
 
     @ViewBuilder
     private var commentsBackground: some View {
-        if #available(iOS 26, *), !isExpanded {
-            ZStack {
-                GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil)
-                BeansGlass(shape: Rectangle(), forceLiquid: true)
-            }
-            .ignoresSafeArea()
-        } else if isExpanded {
+        if isExpanded {
             Color(uiColor: .systemBackground)
                 .ignoresSafeArea()
         } else {
-            GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil)
+            // 以前这层是液态玻璃：浅色模式下玻璃把壁纸和白底一起透上来，整片发白，
+            // 评论正文压在上面几乎看不清。现在先铺一层按明暗走的实底，壁纸只做很淡的
+            // 一层气息，文字对比度永远稳（顺带省掉整屏实时模糊）。
+            ZStack {
+                Color(uiColor: .systemBackground)
+                    .opacity(0.95)
+                if theme.backgroundSyncAll, let custom = theme.customBackground {
+                    GlassBackdrop(customColor: custom)
+                        .opacity(0.25)
+                }
+            }
+            .ignoresSafeArea()
         }
     }
 
@@ -264,7 +269,7 @@ struct CommentsSheet: View {
             Section {
                 Text(beansCommentCountText(songName: song.name, count: page.total))
                     .font(BeansFont.appFont(12))
-                    .foregroundStyle(Color.beansComment)
+                    .foregroundStyle(.secondary)
             }
             .listRowBackground(Color.clear)
             Section {
@@ -281,7 +286,7 @@ struct CommentsSheet: View {
                 if comments.isEmpty {
                     Text("暂无\(selectedSection.title)")
                         .font(BeansFont.appFont(13))
-                        .foregroundStyle(Color.beansComment)
+                        .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .listRowBackground(Color.clear)
                 } else {
@@ -387,7 +392,7 @@ struct CommentsSheet: View {
                     Section {
                         Text(beansCommentCountText(songName: song.name, platform: "QQ 音乐", count: qqTotal > 0 ? qqTotal : qqLatestComments.count))
                             .font(BeansFont.appFont(12))
-                            .foregroundStyle(Color.beansComment)
+                            .foregroundStyle(.secondary)
                     }
                     .listRowBackground(Color.clear)
                     Section {
@@ -444,7 +449,7 @@ struct CommentsSheet: View {
                     Section {
                         Text(beansCommentCountText(songName: song.name, platform: "酷狗音乐", count: kugouTotal > 0 ? kugouTotal : kugouLatestComments.count + kugouHotComments.count))
                             .font(BeansFont.appFont(12))
-                            .foregroundStyle(Color.beansComment)
+                            .foregroundStyle(.secondary)
                     }
                     .listRowBackground(Color.clear)
                     Section {
@@ -500,7 +505,7 @@ struct CommentsSheet: View {
     private var emptyCommentSection: some View {
         Text("暂无\(selectedSection.title)")
             .font(BeansFont.appFont(13))
-            .foregroundStyle(Color.beansComment)
+            .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .center)
             .listRowBackground(Color.clear)
     }
@@ -591,7 +596,7 @@ struct CommentRow: View {
                 } else {
                     Image(systemName: "person.fill")
                         .font(.system(size: 14))
-                        .foregroundStyle(Color.beansComment)
+                        .foregroundStyle(.secondary)
                 }
             }
             .frame(width: 36, height: 36)
@@ -602,7 +607,7 @@ struct CommentRow: View {
                 HStack(spacing: 8) {
                     Text(comment.nickname)
                         .font(BeansFont.appFont(13, .medium))
-                        .foregroundStyle(Color.beansComment)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                     if comment.isHot {
                         Text("热评")
@@ -615,17 +620,17 @@ struct CommentRow: View {
                     Spacer()
                     Text(beansCommentDate(comment.time))
                         .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment.opacity(0.8))
+                        .foregroundStyle(.secondary.opacity(0.85))
                 }
                 Text(comment.content)
                     .font(BeansFont.appFont(14))
-                    .foregroundStyle(Color.beansLabel)
+                    .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
                     Label("\(comment.likedCount)", systemImage: "heart")
                         .font(BeansFont.appFont(11, .medium))
-                        .foregroundStyle(Color.beansComment)
+                        .foregroundStyle(.secondary)
                         .labelStyle(.trailingIcon)
                 }
                 .padding(.top, 2)

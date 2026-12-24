@@ -2004,7 +2004,8 @@ struct PlayerView: View {
                 AmbientGlowView(
                     accent: palette.accent,
                     secondary: palette.secondary,
-                    isPlaying: playerVisualsActive,
+                    // 调布局的时候预览不需要动效：它会带着整页重绘，滚动就卡
+                    isPlaying: playerVisualsActive && !layoutMode,
                     dustMode: playerDustMode,
                     dustDensity: playerDustDensity,
                     dustSize: playerDustSize,
@@ -5431,7 +5432,15 @@ struct PlayerView: View {
             .frame(maxWidth: 780)
             .frame(maxWidth: .infinity)
         }
-        .background { GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil) }
+        // 编辑页原来拿液态玻璃整屏当底：滚动时每帧都要重新采样模糊，滑动就一卡一卡的。
+        // 这里只是调参数，不需要玻璃，换成静态底，滑动立刻顺。
+        .background {
+            ZStack {
+                Color.beansBackground
+                LinearGradient.beansBackdrop
+            }
+            .ignoresSafeArea()
+        }
     }
 
     private var layoutEditorStylePicker: some View {
