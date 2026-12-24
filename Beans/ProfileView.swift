@@ -149,16 +149,10 @@ struct ProfileView: View {
     @State private var profileSettingsSearch = ""
     /// 从「我的」页点进哪一组设置
     @State private var focusedSettingsGroup: SettingsGroupFocus?
-    /// 只在开发者设备的“我的”页面底部显示。
-    @State private var showDeveloperTools = false
     @State private var themeRevealSnapshot: UIImage?
     @State private var themeRevealOrigin = CGPoint.zero
     @State private var themeRevealProgress: CGFloat = 0
     @State private var profileGlobalFrame = CGRect.zero
-    /// 手动检查更新
-    @State private var checkingUpdate = false
-    @State private var updateResult: UpdateChecker.CheckResult?
-    @State private var showUpdateResult = false
     /// 自动下载新版 IPA
     @ObservedObject private var ipaDownloader = IPADownloader.shared
     @State private var showDownloadOverlay = false
@@ -168,18 +162,11 @@ struct ProfileView: View {
     @State private var updateShareFile: ShareFileItem?
     @State private var updateShareFileURL: URL?
     @State private var didRefreshProfileAccount = false
-    @State private var donationExpanded = false
-    @State private var remoteDonors: [Donor] = []
-    @State private var loadingRemoteDonors = false
-    @State private var showWeChatOpenError = false
-    @State private var showFeedback = false
     @State private var showAvatarPicker = false
     @State private var showProfileNameBackgroundPicker = false
     @State private var easterEggStep = 0
     @State private var easterEggPrompt = "点我有惊喜"
     @AppStorage("beans.profile.customNickname") private var customNickname = ""
-    @AppStorage("beans.profile.hideDonation") private var hideDonation = false
-    @ObservedObject private var feedbackHistory = FeedbackHistoryStore.shared
     @ObservedObject private var avatarStore = BeansAvatarStore.shared
     @ObservedObject private var profileNameBackgroundStore = BeansProfileNameBackgroundStore.shared
     @ObservedObject private var qqAuth = QQMusicAuth.shared
@@ -641,9 +628,6 @@ struct ProfileView: View {
                     downloadManagerCard
                     profileEntryCard(for: .backup) { focusedSettingsGroup = .backup }
                     sourceManagerCard
-                    if BeansDeveloperAccess.isAuthorized {
-                        developerToolsCard
-                    }
                 }
                 .padding(.horizontal, isNativeClean ? 24 : 16)
                 .padding(.top, isNativeClean ? 14 : 8)
@@ -701,11 +685,6 @@ struct ProfileView: View {
         // The avatar-presented profile is its own sheet, so its content must
         // receive the selected color scheme instead of only the backdrop.
         .preferredColorScheme(themeMode.colorScheme)
-        .alert("无法打开微信", isPresented: $showWeChatOpenError) {
-            Button("知道了", role: .cancel) {}
-        } message: {
-            Text("请使用微信扫描上方二维码完成赞助。")
-        }
         .sheet(isPresented: $showProfileSourceManager) {
             ThirdPartySourceManagerSheet()
                 .environmentObject(theme)
@@ -727,10 +706,6 @@ struct ProfileView: View {
                 .environmentObject(auth)
                 .environmentObject(theme)
         }
-        .sheet(isPresented: $showFeedback) {
-            FeedbackSheet()
-                .environmentObject(theme)
-        }
         .sheet(isPresented: $showAvatarPicker) {
             AvatarMediaPicker { selection in
                 if selection.isVideo {
@@ -750,34 +725,8 @@ struct ProfileView: View {
                 .modifier(BeansSheetModifier(detents: [.fraction(0.62), .large], dragIndicator: true))
                 .modifier(SettingsLiquidSheetPresentation())
         }
-        .sheet(isPresented: $showDeveloperTools) {
-            DeveloperToolsView()
-                .environmentObject(theme)
-                .environmentObject(player)
-                .modifier(BeansSheetModifier(detents: [.fraction(0.62), .large], dragIndicator: true))
-        }
         .sheet(item: $updateShareFile, onDismiss: cleanupUpdateShareFile) { item in
             ShareSheet(items: [item.url])
-        }
-        .alert("检查更新", isPresented: $showUpdateResult, presenting: updateResult) { result in
-            switch result {
-            case .update(let info):
-                Button("立即更新") { UIApplication.shared.open(info.htmlURL) }
-                Button("取消", role: .cancel) {}
-            case .upToDate:
-                Button("好", role: .cancel) {}
-            case .failed:
-                Button("好", role: .cancel) {}
-            }
-        } message: { result in
-            switch result {
-            case .update(let info):
-                Text("发现新版本 \(info.version)，是否前往 GitHub 下载更新？")
-            case .upToDate:
-                Text("当前已是最新版本 \(UpdateChecker.displayVersion)")
-            case .failed:
-                Text("检查失败，请检查网络后重试")
-            }
         }
         .overlay {
             if showDownloadOverlay { downloadProgressOverlay }
@@ -1302,540 +1251,6 @@ struct ProfileView: View {
         updateShareFile = nil
         updateShareFileURL = nil
     }
-
-    /// 检查更新
-    private var updateLinkCard: some View {
-        VStack(spacing: 0) {
-            Button {
-                BeansHaptics.tap()
-                guard !checkingUpdate else { return }
-                checkingUpdate = true
-                Task {
-                    let result = await UpdateChecker.checkNow()
-                    await MainActor.run {
-                        checkingUpdate = false
-                        updateResult = result
-                        if case .update(let info) = result {
-                            pendingUpdateInfo = info
-                            if let assetURL = info.assetURL {
-                                startAutoDownload(info: info, assetURL: assetURL)
-                            } else {
-                                showUpdateResult = true
-                            }
-                        } else {
-                            showUpdateResult = true
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: checkingUpdate ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Color.beansHighlight)
-                        .frame(width: 26)
-                        .rotationEffect(.degrees(checkingUpdate ? 360 : 0))
-                        .animation(checkingUpdate ? .linear(duration: 1).repeatForever(autoreverses: false) : .default, value: checkingUpdate)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(checkingUpdate ? "正在检查…" : "检查更新")
-                            .font(BeansFont.appFont(14, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                    }
-                    Spacer()
-                }
-                .padding(16)
-            }
-            .buttonStyle(.plain)
-            .disabled(checkingUpdate)
-        }
-        .background {
-            BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        }
-        .beansCardShadow(radius: 9, y: 3)
-    }
-
-    /// 我的页底部交流群入口
-    private var communityCard: some View {
-        Button {
-            BeansHaptics.tap()
-            if let url = URL(string: "https://t.me/+k8oYhsIU4sgzOTM1") {
-                UIApplication.shared.open(url)
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "person.2.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.beansHighlight)
-                    .frame(width: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("交流群")
-                            .font(BeansFont.appFont(14, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                    }
-                Spacer()
-                Image(systemName: "arrow.up.forward.app")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.beansComment)
-            }
-            .padding(16)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-        }
-        .buttonStyle(GlassPressButtonStyle(scale: 0.98))
-        .beansCardShadow(radius: 9, y: 3)
-    }
-
-    private var profileVersionFooter: some View {
-        Text(appVersionText)
-            .font(BeansFont.appFont(11))
-            .foregroundStyle(Color.beansComment.opacity(0.7))
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 2)
-    }
-
-    private var developerToolsCard: some View {
-        Button {
-            BeansHaptics.tap()
-            showDeveloperTools = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "hammer.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.beansAmber)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("开发者工具")
-                        .font(BeansFont.appFont(14, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    Text("刷新率、公告、权限与诊断")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.beansComment)
-            }
-            .padding(16)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            }
-        }
-        .buttonStyle(GlassPressButtonStyle(scale: 0.98))
-        .accessibilityLabel("开发者工具")
-    }
-
-    private var feedbackCard: some View {
-        Button {
-            BeansHaptics.tap()
-            showFeedback = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "bubble.left.and.exclamationmark.bubble.right.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.beansHighlight)
-                    .frame(width: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(beansLocalized("问题反馈", "Feedback"))
-                        .font(BeansFont.appFont(14, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    if feedbackHistory.unreadReplyCount > 0 {
-                        Text(beansLocalized(
-                            "有 \(feedbackHistory.unreadReplyCount) 条新回复",
-                            "\(feedbackHistory.unreadReplyCount) new repl\(feedbackHistory.unreadReplyCount == 1 ? "y" : "ies")"
-                        ))
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansAmber)
-                    }
-                }
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Color.beansComment)
-            }
-            .padding(16)
-            .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            }
-        }
-        .buttonStyle(GlassPressButtonStyle(scale: 0.98))
-        .beansCardShadow(radius: 9, y: 3)
-    }
-
-    /// 我的页底部赞助入口与赞助排行榜
-    private var donationCard: some View {
-        VStack(alignment: .leading, spacing: donationExpanded ? 14 : 0) {
-            Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) {
-                    donationExpanded.toggle()
-                }
-                if donationExpanded {
-                    Task { await refreshRemoteDonorsIfNeeded() }
-                }
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "heart.circle.fill")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Color.beansHighlight)
-                        .frame(width: 28)
-                    Text("自愿赞助")
-                        .font(BeansFont.appFont(14, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    Spacer()
-                    Image(systemName: donationExpanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Color.beansComment)
-                }
-                .padding(16)
-            }
-            .buttonStyle(.plain)
-
-            if donationExpanded {
-                VStack(alignment: .leading, spacing: 14) {
-                Image(colorScheme == .dark ? "DonationQRDark" : "DonationQR")
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: 172)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.beansComment.opacity(0.14), lineWidth: 0.8)
-                }
-
-                Text("感谢你愿意为 Beans 的持续完善添一份力。无论金额多少，这份支持都会被认真记下。")
-                    .font(BeansFont.appFont(12))
-                    .foregroundStyle(Color.beansSecondary)
-                    .lineSpacing(3)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Button {
-                    openWeChatPayment()
-                } label: {
-                    Label("打开微信", systemImage: "arrow.up.forward.app")
-                        .font(BeansFont.appFont(13, .semibold))
-                        .foregroundStyle(Color.beansAmber)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(GlassPressButtonStyle(scale: 0.98))
-
-                VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("赞助人员")
-                        .font(BeansFont.appFont(15, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    Spacer()
-                    Text(loadingRemoteDonors ? "同步中" : "按金额排序")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
-                }
-
-                ForEach(displayedDonors.indices, id: \.self) { index in
-                    let donor = displayedDonors[index]
-                    HStack(spacing: 10) {
-                        Text(index < 3 ? ["1", "2", "3"][index] : "\(index + 1)")
-                            .font(BeansFont.appFont(index < 3 ? 14 : 13, .bold))
-                            .foregroundStyle(sponsorRankColor(for: index))
-                            .frame(width: 28, height: 28)
-                            .background {
-                                Circle()
-                                    .fill(sponsorRankColor(for: index).opacity(index < 3 ? 0.18 : 0.08))
-                                if index == 0 {
-                                    Image(systemName: "crown.fill")
-                                        .font(.system(size: 8, weight: .bold))
-                                        .foregroundStyle(Color.beansAmber.opacity(0.82))
-                                        .offset(y: -16)
-                                }
-                            }
-                        Text(donor.name)
-                            .font(BeansFont.appFont(13, .medium))
-                            .foregroundStyle(Color.beansLabel)
-                        Spacer()
-                        Text(String(format: "¥ %.2f", donor.amount))
-                            .font(BeansFont.appFont(13, .semibold))
-                            .foregroundStyle(index < 3 ? sponsorRankColor(for: index) : Color.beansLabel)
-                    }
-                    .padding(.horizontal, index < 3 ? 11 : 8)
-                    .padding(.vertical, index < 3 ? 9 : 6)
-                    .background {
-                        if index < 3 {
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [
-                                            sponsorRankColor(for: index).opacity(0.16),
-                                            sponsorRankColor(for: index).opacity(0.035)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                        .strokeBorder(sponsorRankColor(for: index).opacity(0.28), lineWidth: 0.8)
-                                }
-                                .shadow(color: sponsorRankColor(for: index).opacity(0.22), radius: 12, y: 4)
-                        }
-                    }
-                    .overlay {
-                        if index < 3 {
-                            SponsorRankHighlight(color: sponsorRankColor(for: index), rank: index)
-                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                    }
-                    if index < displayedDonors.count - 1 {
-                        Divider().overlay(Color.beansComment.opacity(0.12))
-                    }
-                }
-                }
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 16)
-            }
-        }
-        .background { BeansGlass(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)) }
-        .beansCardShadow(radius: 9, y: 3)
-    }
-
-    private func sponsorRankColor(for index: Int) -> Color {
-        switch index {
-        case 0: return Color(red: 1.0, green: 0.72, blue: 0.22)
-        case 1: return Color(red: 0.72, green: 0.82, blue: 0.94)
-        case 2: return Color(red: 0.84, green: 0.50, blue: 0.30)
-        default: return Color.beansComment
-        }
-    }
-
-    private func openWeChatPayment() {
-        guard let paymentURL = URL(string: "wxp://f2f03Cvy7dWnLLRbIhQJqY-MxVACiIS4JBNSui8VmUk3_Qg") else {
-            showWeChatOpenError = true
-            return
-        }
-
-        UIApplication.shared.open(paymentURL, options: [:]) { opened in
-            guard !opened, let weChatURL = URL(string: "weixin://") else { return }
-            UIApplication.shared.open(weChatURL, options: [:]) { openedWeChat in
-                if !openedWeChat {
-                    showWeChatOpenError = true
-                }
-            }
-        }
-    }
-
-    private var displayedDonors: [Donor] {
-        remoteDonors.isEmpty ? Self.donors : remoteDonors
-    }
-
-    @MainActor
-    private func refreshRemoteDonorsIfNeeded() async {
-        guard !loadingRemoteDonors else { return }
-        loadingRemoteDonors = true
-        defer { loadingRemoteDonors = false }
-        guard let url = URL(string: "http://189.24.78.193/beans/sponsors.json") else { return }
-        do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 8
-            request.setValue("Sushenting/\(UpdateChecker.currentVersion)", forHTTPHeaderField: "User-Agent")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, http.statusCode == 200 else { return }
-            let payload = try JSONDecoder().decode(RemoteSponsorPayload.self, from: data)
-            guard payload.enabled else {
-                remoteDonors = []
-                return
-            }
-            let donors = payload.items
-                .filter { $0.visible != false && !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-                .sorted { lhs, rhs in
-                    if lhs.sort != rhs.sort { return lhs.sort < rhs.sort }
-                    return lhs.amount > rhs.amount
-                }
-                .map { Donor(name: $0.name, amount: $0.amount) }
-            if !donors.isEmpty {
-                remoteDonors = donors
-            }
-        } catch {
-            // 网络失败时继续显示内置赞助名单，不打断用户浏览。
-        }
-    }
-
-    private struct Donor {
-        let name: String
-        let amount: Double
-    }
-
-    private struct RemoteSponsorPayload: Decodable {
-        let enabled: Bool
-        let items: [RemoteSponsorItem]
-    }
-
-    private struct RemoteSponsorItem: Decodable {
-        let name: String
-        let amount: Double
-        let sort: Int
-        let visible: Bool?
-    }
-
-    private static let donors: [Donor] = [
-        Donor(name: "WeChat", amount: 26.66),
-        Donor(name: "Aert", amount: 8.88),
-        Donor(name: "wxx", amount: 5),
-        Donor(name: "！", amount: 3),
-    ]
-}
-
-private extension SettingsView {
-    var userIdentityCard: some View {
-        let isDeveloper = DeviceIdentity.isDeveloperInstallation
-        return Button {
-            UIPasteboard.general.string = DeviceIdentity.publicID
-            BeansHaptics.tap()
-            ToastCenter.shared.show("用户 ID 已复制")
-        } label: {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack(spacing: 9) {
-                    Image(systemName: isDeveloper ? "crown.fill" : "number.circle.fill")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(isDeveloper ? Color.white : Color.beansAmber)
-                        .frame(width: 30, height: 30)
-                        .background {
-                            if isDeveloper {
-                                Circle().fill(
-                                    LinearGradient(
-                                        colors: [Color(red: 0.98, green: 0.33, blue: 0.57), Color(red: 0.34, green: 0.29, blue: 0.96)],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                            } else {
-                                Circle().fill(Color.beansGlassFill)
-                            }
-                        }
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(isDeveloper ? "Beans Creator" : "用户 ID")
-                            .font(BeansFont.appFont(14, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                        Text(isDeveloper ? "专属开发者铭牌" : "绑定当前设备，永久保留")
-                            .font(BeansFont.appFont(11))
-                            .foregroundStyle(Color.beansComment)
-                    }
-                    Spacer(minLength: 8)
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(isDeveloper ? Color.white.opacity(0.86) : Color.beansComment)
-                }
-
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if isDeveloper {
-                        Text(DeviceIdentity.publicID)
-                            .font(.system(size: 25, weight: .bold, design: .rounded))
-                            .foregroundStyle(
-                                LinearGradient(
-                                    colors: [Color(red: 0.98, green: 0.42, blue: 0.67), Color(red: 0.42, green: 0.48, blue: 1.0)],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                            .monospacedDigit()
-                    } else {
-                        Text(DeviceIdentity.publicID)
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
-                            .foregroundStyle(Color.beansLabel)
-                            .monospacedDigit()
-                    }
-                    if isDeveloper {
-                        Text("5201314")
-                            .font(BeansFont.appFont(10, .bold))
-                            .foregroundStyle(Color.beansLabel.opacity(0.7))
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.16), in: Capsule())
-                    }
-                    Spacer(minLength: 0)
-                }
-            }
-            .padding(15)
-            .background {
-                if isDeveloper {
-                    ZStack {
-                        BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous), forceLiquid: true)
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [
-                                        Color(red: 0.95, green: 0.25, blue: 0.55).opacity(0.12),
-                                        Color(red: 0.26, green: 0.35, blue: 0.98).opacity(0.12)
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .strokeBorder(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.55), Color.white.opacity(0.08)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                ),
-                                lineWidth: 1
-                            )
-                    }
-                } else {
-                    BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(GlassPressButtonStyle(scale: 0.98))
-        .accessibilityLabel("用户 ID \(DeviceIdentity.publicID)，点击复制")
-    }
-}
-
-// MARK: - 交流群二维码
-
-struct CommunityQRSheet: View {
-    @EnvironmentObject private var theme: ThemeStore
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        BeansNavigationStack {
-            ZStack {
-                GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil)
-                VStack(spacing: 18) {
-                    Image("CommunityQR")
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
-                        .padding(12)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                .strokeBorder(Color.beansComment.opacity(0.16), lineWidth: 0.8)
-                        }
-                        .padding(.horizontal, 24)
-                    Text("扫码加入交流群")
-                        .font(BeansFont.appFont(15, .semibold))
-                        .foregroundStyle(Color.beansLabel)
-                    Text("如二维码过期，可在 GitHub 或更新说明中获取最新入口")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 30)
-                }
-                .padding(.vertical, 22)
-            }
-            .navigationTitle("交流群")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-        .modifier(BeansSheetModifier(detents: [.medium, .large]))
-    }
 }
 
 // MARK: - 统一账号登录面板（网易云 + QQ 音乐整合）
@@ -2295,7 +1710,6 @@ struct SettingsView: View {
     @AppStorage("beans.homeHeaderHideRefresh") private var homeHeaderHideRefresh = true
     @AppStorage(PlatformPreferenceStore.hidePickerKey) private var hidePlatformPicker = false
     @AppStorage("beans.home.dailySongsListStyle") private var dailySongsListStyle = false
-    @AppStorage("beans.profile.hideDonation") private var hideDonation = false
     @ObservedObject private var sourceStore = UnblockSourceStore.shared
     @ObservedObject private var equalizer = BeansEqualizer.shared
     @AppStorage(ThirdPartyAudioQuality.storageKey) private var thirdPartyAudioQualityRaw = ThirdPartyAudioQuality.kb320.rawValue
@@ -2335,9 +1749,6 @@ struct SettingsView: View {
     @State private var backupMessage: String?
     @State private var clearingImageCache = false
     @State private var showAccountHub = false
-    @State private var showFeedback = false
-    @State private var showDiagnostics = false
-    @State private var checkingUpdate = false
     @State private var updateResult: UpdateChecker.CheckResult?
     @State private var showUpdateResult = false
     // 「检查更新」折叠区：开关 + 手动检查 + 弹窗 + 就地下载
@@ -2778,10 +2189,6 @@ struct SettingsView: View {
         .sheet(isPresented: $showAccountHub) {
             AccountHubSheet()
                 .environmentObject(auth)
-                .environmentObject(theme)
-        }
-        .sheet(isPresented: $showFeedback) {
-            FeedbackSheet()
                 .environmentObject(theme)
         }
         .alert("检查更新", isPresented: $showUpdateResult, presenting: updateResult) { result in
@@ -4266,7 +3673,6 @@ struct SettingsView: View {
                 appearanceToggle("隐藏顶部平台列表", isOn: $hidePlatformPicker)
                 appearanceToggle("隐藏主页刷新按钮", isOn: $homeHeaderHideRefresh)
                 appearanceToggle("每日推荐使用旧版样式", isOn: $dailySongsListStyle)
-                appearanceToggle("隐藏自愿赞助", isOn: $hideDonation)
 
                 HStack {
                     Image(systemName: "textformat")
@@ -5105,6 +4511,11 @@ struct SettingsView: View {
             .padding(.vertical, 12)
             .background {
                 BeansGlass(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay {
+                        // 淡淡的描边：浅色模式下白玻璃和白底容易糊在一起，加一条边就知道这是能点的按钮
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.10), lineWidth: 0.8)
+                    }
             }
         }
         .buttonStyle(GlassPressButtonStyle(scale: 0.95))
@@ -5439,82 +4850,6 @@ struct SettingsView: View {
         return nil
     }
 
-    private var settingsSupportSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(spacing: 0) {
-                settingsSupportButton(
-                    icon: checkingUpdate ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill",
-                    title: checkingUpdate ? "正在检查更新…" : "检查更新",
-                    tint: Color.beansAmber
-                ) {
-                    guard !checkingUpdate else { return }
-                    checkingUpdate = true
-                    Task {
-                        let result = await UpdateChecker.checkNow()
-                        await MainActor.run {
-                            checkingUpdate = false
-                            updateResult = result
-                            showUpdateResult = true
-                        }
-                    }
-                }
-                Divider().overlay(Color.beansComment.opacity(0.14))
-                settingsSupportButton(
-                    icon: "bubble.left.and.exclamationmark.bubble.right.fill",
-                    title: "问题反馈",
-                    tint: Color.beansAmber
-                ) {
-                    showFeedback = true
-                }
-                Divider().overlay(Color.beansComment.opacity(0.14))
-                settingsSupportButton(
-                    icon: "stethoscope",
-                    title: "诊断与日志",
-                    tint: Color.beansAmber
-                ) {
-                    showDiagnostics = true
-                }
-            }
-            catalogDivider
-            VStack(alignment: .leading, spacing: 8) {
-                Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { disclaimerExpanded.toggle() }
-                } label: {
-                    HStack(spacing: 9) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(Color.beansAmber)
-                        Text("免责声明")
-                        .font(BeansFont.appFont(14, .semibold))
-                            .foregroundStyle(Color.beansLabel)
-                        Spacer()
-                        Image(systemName: disclaimerExpanded ? "chevron.up" : "chevron.down")
-                            .foregroundStyle(Color.beansComment)
-                    }
-                }
-                .buttonStyle(.plain)
-                if disclaimerExpanded {
-                    VStack(alignment: .leading, spacing: 9) {
-                        disclaimerRow(1, "本软件仅为个人技术学习与开源展示用途，非商业软件、无任何盈利行为。")
-                        disclaimerRow(2, "本软件所有音乐、歌词、图片等内容版权归原版权方所有，仅来源于公开网络接口聚合展示。")
-                        disclaimerRow(3, "本软件不存储、不上传、不私自分发任何版权资源，仅提供在线试听与检索工具能力。")
-                        disclaimerRow(4, "用户下载、保存、传播音频资源的一切行为由用户自行承担法律责任，与软件开发者无关。")
-                        disclaimerRow(5, "若有版权侵权问题，版权方可联系开发者，我方将第一时间下架相关内容。")
-                        disclaimerRow(6, "使用者默认同意本免责条款，禁止用于商业、盈利、侵权传播场景。")
-                    }
-                    .padding(.top, 8)
-                }
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-            catalogDivider
-            runtimeEnvironmentFooter
-        }
-        .sheet(isPresented: $showDiagnostics) {
-            BeansDiagnosticsSettingsView()
-                .environmentObject(theme)
-        }
-    }
-
     private var runtimeEnvironmentFooter: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
@@ -5614,34 +4949,6 @@ struct SettingsView: View {
                         .strokeBorder(Color.beansAmber.opacity(0.22), lineWidth: 0.8)
                 }
         )
-    }
-
-    private func settingsSupportButton(
-        icon: String,
-        title: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 28)
-                Text(title)
-                    .font(BeansFont.appFont(14, .semibold))
-                    .foregroundStyle(Color.beansLabel)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.beansComment.opacity(0.65))
-            }
-            .padding(.horizontal, 4)
-            .padding(.vertical, 14)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(GlassPressButtonStyle(scale: 0.98))
-        .disabled(checkingUpdate && title.hasPrefix("正在"))
     }
 
     private func normalizedFloatingImageBase64(from data: Data) -> String? {
@@ -6370,39 +5677,6 @@ struct AvatarMediaPicker: UIViewControllerRepresentable {
                 }
             }
         }
-    }
-}
-
-/// 赞助排行前三名的动态边框高光，不参与交互，也不影响列表布局。
-private struct SponsorRankHighlight: View {
-    let color: Color
-    let rank: Int
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion)) { timeline in
-            GeometryReader { proxy in
-                let phase = proxy.size.width > 1
-                    ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.8) / 2.8
-                    : 0
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(
-                        AngularGradient(
-                            colors: [
-                                color.opacity(0.05),
-                                color.opacity(0.86),
-                                Color.white.opacity(rank == 0 ? 0.88 : 0.56),
-                                color.opacity(0.05)
-                            ],
-                            center: .center,
-                            angle: .degrees(phase * 360 + Double(rank * 80))
-                        ),
-                        lineWidth: rank == 0 ? 1.7 : 1.25
-                    )
-                    .shadow(color: color.opacity(rank == 0 ? 0.42 : 0.28), radius: rank == 0 ? 10 : 7)
-            }
-        }
-        .allowsHitTesting(false)
     }
 }
 

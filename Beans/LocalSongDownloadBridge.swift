@@ -89,30 +89,6 @@ enum LocalSongDownloadBridge {
 
 // MARK: - 下载面板里共用的小开关
 
-/// 下载窗口底部那行「同时导入本地歌曲」，所有下载入口共享同一个开关。
-struct LocalSongAutoImportToggle: View {
-    @AppStorage(LocalSongDownloadBridge.autoImportKey) private var enabled = false
-
-    var body: some View {
-        Toggle(isOn: $enabled) {
-            HStack(spacing: 8) {
-                Image(systemName: "internaldrive")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.beansAmber)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("同时导入本地歌曲")
-                        .font(BeansFont.appFont(13, .medium))
-                        .foregroundStyle(Color.beansLabel)
-                    Text("勾一次所有下载入口都生效，下完直接能在本地歌曲里离线听")
-                        .font(BeansFont.appFont(10))
-                        .foregroundStyle(Color.beansComment)
-                }
-            }
-        }
-        .tint(Color.beansAmber)
-    }
-}
-
 // MARK: - 把本地歌曲换成可下载的在线版本
 
 enum LocalSongUpgradeService {

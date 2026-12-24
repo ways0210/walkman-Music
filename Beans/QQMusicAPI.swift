@@ -2363,12 +2363,3 @@ final class QQMusicAPI {
         return result
     }
 }
-
-/// 可播种随机数生成器（用于每日推荐按日期确定性打乱，同一天内刷新结果一致）
-private struct SeededRNG: RandomNumberGenerator {
-    var state: UInt64
-    mutating func next() -> UInt64 {
-        state = state &* 6364136223846793005 &+ 1442695040888963407
-        return state
-    }
-}

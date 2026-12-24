@@ -8645,27 +8645,6 @@ private struct LegacyLayoutSlider: UIViewRepresentable {
     }
 }
 
-private struct CompactSettingGroup<Content: View>: View {
-    @AppStorage("beans.uiStyle") private var uiStyleRaw = BeansUIStyle.liquid.rawValue
-    let content: Content
-
-    init(@ViewBuilder content: () -> Content) {
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            content
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.primary.opacity(uiStyleRaw == BeansUIStyle.nativeClean.rawValue ? 0.025 : 0.035))
-        }
-    }
-}
-
 private struct PlayerSettingsLiquidGlass<S: Shape>: View {
     let shape: S
 
