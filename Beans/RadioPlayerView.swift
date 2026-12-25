@@ -101,9 +101,9 @@ struct RadioPlayerView: View {
             historySheet
         }
         .sheet(isPresented: $showPicker) {
+            // 和「最近播放」一样大的窗口，只是内容换成全部电台
             RadioStationPickerView()
                 .environmentObject(radio)
-                .presentationDetents([.medium, .large])
         }
         .alert(
             "提示",

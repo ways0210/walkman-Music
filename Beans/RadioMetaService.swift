@@ -77,6 +77,37 @@ enum RadioMetaService {
         )
     }
 
+    /// 整周的节目编排。
+    ///
+    /// 蜻蜓的节目单是按星期排的：`day` 参数就是星期几（1 = 周日 … 7 = 周六），
+    /// 一次把 1-7 全要回来，本地再按日期挑星期几那一份。
+    /// 所以想回听哪天，就拿那天是星期几去查这张表。
+    static func weeklyPlaybills(channelId: String) async -> [Int: [RadioProgramItem]] {
+        let days = (1...7).map(String.init).joined(separator: ",")
+        guard let url = URL(string: "https://rapi.qtfm.cn/v2/channels/\(channelId)/playbills?day=\(days)") else { return [:] }
+        guard let data = await data(from: url),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let payload = root["data"] as? [String: Any]
+        else { return [:] }
+
+        var result: [Int: [RadioProgramItem]] = [:]
+        for key in payload.keys {
+            guard let index = Int(key), let rows = payload[key] as? [[String: Any]] else { continue }
+            let items: [RadioProgramItem] = rows.compactMap { row in
+                guard let title = string(row["title"]), !title.isEmpty else { return nil }
+                return RadioProgramItem(
+                    id: string(row["id"]) ?? UUID().uuidString,
+                    title: title,
+                    start: string(row["start_time"]) ?? "",
+                    end: string(row["end_time"]) ?? "",
+                    audioURL: ""
+                )
+            }
+            result[index] = items.sorted { $0.start < $1.start }
+        }
+        return result
+    }
+
     static func playbills(channelId: String) async -> [RadioDayPrograms] {
         guard let url = URL(string: "https://rapi.qingting.fm/channels/\(channelId)/playbills") else { return [] }
         guard let data = await data(from: url),

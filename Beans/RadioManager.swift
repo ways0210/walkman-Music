@@ -235,7 +235,9 @@ final class RadioManager: ObservableObject {
         guard sourceIndex + 1 < sources.count else {
             isLoading = false
             isPlaying = false
-            errorMessage = "这个台所有线路都连不上，换一个试试"
+            errorMessage = currentProgram == nil
+                ? "这个台所有线路都连不上，换一个试试"
+                : "这段录音暂时放不了，换一段试试"
             return
         }
         sourceIndex += 1
@@ -248,8 +250,11 @@ final class RadioManager: ObservableObject {
         )
     }
 
-    /// 播放某个回听节目（央广录音，m4a 直链，可拖动进度）
+    /// 播放某个回听节目（央广录音或地方台 lcache 录音，直链，可拖动进度）
     func play(_ program: RadioProgram) {
+        // 回放没有备用线路，清掉上一个台的线路，免得超时兜底切到别的台
+        sources = []
+        sourceIndex = 0
         // 下过的就放本地，省流量也稳
         if let local = RadioDownloadStore.localURL(for: program.id) {
             currentStation = nil
