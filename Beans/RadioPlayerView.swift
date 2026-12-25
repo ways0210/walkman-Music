@@ -13,6 +13,7 @@ struct RadioPlayerView: View {
     @State private var showHistory = false
     @State private var showPicker = false
     @State private var downloadMessage: String?
+    @State private var showRecordShare = false
     @StateObject private var downloads = RadioDownloadManager.shared
     @StateObject private var guide = RadioProgramGuide.shared
     @StateObject private var recorder = RadioRecorder.shared
@@ -73,6 +74,11 @@ struct RadioPlayerView: View {
             actionBar
                 .padding(.top, 26)
 
+            if recorder.isRecording {
+                recordingBar
+                    .padding(.top, 12)
+            }
+
             Spacer(minLength: 16)
 
             if let message = radio.errorMessage {
@@ -95,6 +101,15 @@ struct RadioPlayerView: View {
             // 和「最近播放」一样大的窗口，只是内容换成全部电台
             RadioStationPickerView()
                 .environmentObject(radio)
+        }
+        .onChange(of: recorder.finishedURL) { _, url in
+            guard url != nil else { return }
+            showRecordShare = true
+        }
+        .sheet(isPresented: $showRecordShare, onDismiss: { cleanupRecording() }) {
+            if let url = recorder.finishedURL {
+                ShareSheet(items: [url])
+            }
         }
         .alert(
             "提示",
@@ -209,32 +224,8 @@ struct RadioPlayerView: View {
             favoriteActionItem
 
             downloadActionItem
-
-            recordActionItem
         }
         .padding(.horizontal, 8)
-    }
-
-    /// 只有直播时才有意义：录下来的是一段标准 mp3，进「下载管理」
-    @ViewBuilder
-    private var recordActionItem: some View {
-        let live = program == nil && station != nil
-        actionItem(
-            title: recorder.isRecording ? recordClock(recorder.seconds) : "录音",
-            systemImage: recorder.isRecording ? "stop.circle.fill" : "record.circle",
-            tint: recorder.isRecording ? Color.red : (live ? Color.secondary : Color.secondary.opacity(0.3))
-        ) {
-            if recorder.isRecording {
-                recorder.stop()
-            } else if live, let station {
-                recorder.start(resId: station.resId, name: station.name, cover: station.cover)
-            }
-        }
-        .disabled(!live && !recorder.isRecording)
-    }
-
-    private func recordClock(_ seconds: Int) -> String {
-        String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
     private func actionItem(
@@ -389,43 +380,147 @@ struct RadioPlayerView: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            HStack(spacing: 5) {
-                if program == nil {
-                    Circle()
-                        .fill(Color.red)
-                        .frame(width: 6, height: 6)
-                    Text("LIVE")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.red)
-                } else {
-                    // 听回听的时候给一条回直播的捷径，省得退回主界面再点一次
-                    if let last = radio.lastStation {
-                        Button {
-                            radio.play(last)
-                        } label: {
-                            Text("直播")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(Color.accentColor)
-                        }
-                        .buttonStyle(.plain)
+            HStack(spacing: 0) {
+                Spacer(minLength: 0)
+                HStack(spacing: 5) {
+                    if program == nil {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 6, height: 6)
+                        Text("LIVE")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.red)
+                    } else {
+                        // 听回听的时候给一条回直播的捷径，省得退回主界面再点一次
+                        if let last = radio.lastStation {
+                            Button {
+                                radio.play(last)
+                            } label: {
+                                Text("直播")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .buttonStyle(.plain)
 
-                        Rectangle()
-                            .fill(Color.secondary.opacity(0.3))
-                            .frame(width: 1, height: 10)
+                            Rectangle()
+                                .fill(Color.secondary.opacity(0.3))
+                                .frame(width: 1, height: 10)
+                        }
+                        Text("回听")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
                     }
-                    Text("回听")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color(.secondarySystemBackground)))
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 2)
+            .overlay(alignment: .trailing) {
+                // 录音只对直播有意义，回听直接下载就行
+                if program == nil {
+                    recordButton
+                        .padding(.trailing, 24)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(Color(.secondarySystemBackground)))
-            .padding(.top, 2)
         }
     }
 
-    // MARK: - 控制
+    // MARK: - 录音
+
+    /// 直播才有的录音入口，位置在 LIVE 右边、进度条上方
+    @ViewBuilder
+    private var recordButton: some View {
+        if recorder.isRecording {
+            Button {
+                recorder.stop()
+            } label: {
+                HStack(spacing: 4) {
+                    Circle()
+                        .fill(.white)
+                        .frame(width: 6, height: 6)
+                    Text(recordClock(recorder.seconds))
+                        .monospacedDigit()
+                }
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.red))
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button {
+                guard let station else { return }
+                recorder.start(resId: station.resId, name: station.name, cover: station.cover)
+            } label: {
+                Image(systemName: "record.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.red.opacity(0.85))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("录一段直播")
+        }
+    }
+
+    /// 录音中底部的小窗：录了多久、占多大，点停止就走分享
+    private var recordingBar: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Color.red)
+                .frame(width: 8, height: 8)
+
+            VStack(alignment: .leading, spacing: 1) {
+                Text("正在录音")
+                    .font(.footnote.weight(.semibold))
+                Text("\(recordClock(recorder.seconds)) · \(sizeText(recorder.bytes))")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 0)
+
+            Button {
+                recorder.stop()
+            } label: {
+                Text("停止")
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(Color.red))
+                    .foregroundStyle(.white)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .padding(.horizontal, 24)
+    }
+
+    private func recordClock(_ seconds: Int) -> String {
+        String(format: "%02d:%02d", seconds / 60, seconds % 60)
+    }
+
+    /// 分享完就把临时录音删掉，App 里不留备份
+    private func cleanupRecording() {
+        if let url = recorder.finishedURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        recorder.finishedURL = nil
+    }
+
+    private func sizeText(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowedUnits = [.useKB, .useMB]
+        return formatter.string(fromByteCount: bytes)
+    }
 
     // MARK: - 进度
 
@@ -451,41 +546,62 @@ struct RadioPlayerView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
             }
-        } else if let slot = guide.slot {
-            liveProgress(slot)
+        } else if program == nil {
+            liveProgressArea
         }
     }
 
-    /// 直播没法拖，就把这一档节目播到哪了显示出来
-    private func liveProgress(_ slot: RadioProgramSlot) -> some View {
+    /// 直播没法拖，就把这一档节目播到哪了显示出来；
+    /// 节目单中间有空档时，改成下一档的倒计时
+    private var liveProgressArea: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let now = RadioProgramGuide.secondsSinceMidnight(context.date)
-            let played = min(max(0, now - slot.start), slot.duration)
-            let ratio = slot.duration > 0 ? Double(played) / Double(slot.duration) : 0
-            let remain = max(0, slot.end - now)
 
-            VStack(spacing: 6) {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.secondary.opacity(0.18))
-                        Capsule()
-                            .fill(Color.red.opacity(0.75))
-                            .frame(width: max(2, geo.size.width * ratio))
+            if let slot = guide.current(at: context.date) {
+                let played = min(max(0, now - slot.start), slot.duration)
+                let ratio = slot.duration > 0 ? Double(played) / Double(slot.duration) : 0
+                let remain = max(0, slot.end - now)
+
+                VStack(spacing: 6) {
+                    progressTrack(ratio: ratio)
+                    HStack(spacing: 6) {
+                        Text(slot.title)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(played / 60)/\(slot.duration / 60) 分钟 · 还剩 \(remain / 60) 分钟")
+                            .monospacedDigit()
                     }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
-                .frame(height: 4)
-
-                HStack(spacing: 6) {
-                    Text(slot.title)
-                        .lineLimit(1)
-                    Spacer(minLength: 0)
-                    Text("\(played / 60)/\(slot.duration / 60) 分钟 · 还剩 \(remain / 60) 分钟")
-                        .monospacedDigit()
+            } else if let next = guide.next(after: context.date) {
+                let wait = max(0, next.start - now)
+                VStack(spacing: 6) {
+                    progressTrack(ratio: 0)
+                    HStack(spacing: 6) {
+                        Text("接下来：\(next.title)")
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text("\(wait / 60) 分钟后开始")
+                            .monospacedDigit()
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func progressTrack(ratio: Double) -> some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.secondary.opacity(0.18))
+                Capsule()
+                    .fill(Color.red.opacity(0.75))
+                    .frame(width: max(2, geo.size.width * min(max(ratio, 0), 1)))
+            }
+        }
+        .frame(height: 4)
     }
 
     private func clockText(_ seconds: Double) -> String {

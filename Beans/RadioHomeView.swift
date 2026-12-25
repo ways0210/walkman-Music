@@ -398,12 +398,12 @@ struct RadioHomeView: View {
     private var downloadContentSection: some View {
         Section {
             if downloads.items.isEmpty {
-                Text("还没有下载的节目。央广的电台资料页里可以下载回听。")
+                Text("还没有下载的节目。去电台资料页的「回听」里下，下完就能离线听。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(downloads.items) { item in
-                    HStack(spacing: 12) {
+                    HStack(spacing: 8) {
                         Button {
                             playDownload(item)
                         } label: {
@@ -417,6 +417,11 @@ struct RadioHomeView: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                         .lineLimit(1)
+                                    if !item.canPlayInside {
+                                        Text("App 里放不了，导出到别处听")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
                                 Spacer(minLength: 8)
                                 if let size = RadioDownloadStore.sizeText(for: item.id) {
@@ -425,6 +430,7 @@ struct RadioHomeView: View {
                                         .foregroundStyle(.tertiary)
                                 }
                             }
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
 
@@ -434,13 +440,37 @@ struct RadioHomeView: View {
                             if exportingId == item.id {
                                 ProgressView()
                                     .frame(width: 22, height: 22)
-                            } else {
+                            } else if item.canPlayInside {
                                 Image(systemName: "play.circle.fill")
                                     .font(.system(size: 22))
                                     .foregroundStyle(Color.accentColor)
+                            } else {
+                                Image(systemName: "exclamationmark.circle")
+                                    .font(.system(size: 20))
+                                    .foregroundStyle(Color.secondary.opacity(0.6))
                             }
                         }
                         .buttonStyle(.plain)
+                        .disabled(!item.canPlayInside)
+
+                        Menu {
+                            Button {
+                                Task { await exportDownload(item) }
+                            } label: {
+                                Label("导出到文件", systemImage: "square.and.arrow.up")
+                            }
+                            Button(role: .destructive) {
+                                downloads.remove(item.id)
+                            } label: {
+                                Label("删除", systemImage: "trash")
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                                .font(.system(size: 18))
+                                .foregroundStyle(Color.secondary)
+                                .frame(width: 26, height: 26)
+                                .contentShape(Rectangle())
+                        }
                     }
                     .contextMenu {
                         Button {
@@ -481,7 +511,7 @@ struct RadioHomeView: View {
                 }
             }
         } footer: {
-            Text("电台下载和歌曲下载完全分开，只在这里能看到。长按一条可以导出或删除。")
+            Text("电台下载和歌曲下载完全分开，只在这里能看到。点右边的 ⋯（或长按）可以导出或删除。")
         }
     }
 
@@ -560,6 +590,8 @@ struct RadioHomeView: View {
 
     /// 放已下载的节目（走本地文件，不碰网络）
     private func playDownload(_ item: RadioDownloadItem) {
+        // 放不了的就不跳转，免得进去只看到一句「放不了」
+        guard item.canPlayInside else { return }
         radio.play(
             RadioProgram(
                 id: item.id,

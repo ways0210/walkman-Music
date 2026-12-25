@@ -9,6 +9,10 @@ struct RadioDownloadItem: Codable, Identifiable, Hashable {
     let date: String
     let cover: String
     let downloadedAt: Date
+    /// 下载后是否成功转成了 App 能播的 m4a；老记录没这个字段，按能播处理
+    var playable: Bool? = nil
+
+    var canPlayInside: Bool { playable ?? true }
 }
 
 /// 电台节目的下载管理。
@@ -32,6 +36,22 @@ final class RadioDownloadManager: ObservableObject {
            let saved = try? JSONDecoder().decode([RadioDownloadItem].self, from: data) {
             items = saved
         }
+        Task { @MainActor in
+            await self.upgradeLegacyFiles()
+        }
+    }
+
+    /// 早期下载的文件是裸 AAC 套了个 .m4a 的壳，App 里放不了，
+    /// 这里给它们补转一次；转不了就标成只能在外部听。
+    func upgradeLegacyFiles() async {
+        guard !items.isEmpty else { return }
+        var changed = false
+        for index in items.indices where items[index].playable == nil {
+            let ok = await RadioExportService.makePlayable(id: items[index].id)
+            items[index].playable = ok
+            changed = true
+        }
+        if changed { persist() }
     }
 
     func isDownloaded(_ id: String) -> Bool {
@@ -54,13 +74,15 @@ final class RadioDownloadManager: ObservableObject {
 
         do {
             try await RadioDownloadStore.download(id: id, from: remote)
+            let playable = await RadioExportService.makePlayable(id: id)
             let item = RadioDownloadItem(
                 id: id,
                 title: title,
                 stationName: stationName,
                 date: date,
                 cover: cover,
-                downloadedAt: Date()
+                downloadedAt: Date(),
+                playable: playable
             )
             items.insert(item, at: 0)
             persist()

@@ -44,6 +44,45 @@ enum RadioExportService {
         return local
     }
 
+    /// 下载完就地封装成 App 能播的 m4a。
+    ///
+    /// 蜻蜓给的是 ADTS 裸 AAC，AVPlayer 认不了这个壳，
+    /// 所以下完马上转一遍，不然点了播放只会弹「放不了」。
+    static func makePlayable(id: String) async -> Bool {
+        guard let local = RadioDownloadStore.localURL(for: id) else { return false }
+        if local.pathExtension.lowercased() == "mp3" { return true }
+
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("fix-\(UUID().uuidString).m4a")
+        let asset = AVURLAsset(url: local)
+        var done = false
+
+        for preset in [AVAssetExportPresetAppleM4A, AVAssetExportPresetPassthrough] {
+            guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
+            do {
+                try await session.export(to: tmp, as: .m4a)
+                done = true
+                break
+            } catch {
+                try? FileManager.default.removeItem(at: tmp)
+            }
+        }
+
+        guard done else { return false }
+
+        let dest = RadioDownloadStore.directory.appendingPathComponent("\(id).m4a")
+        do {
+            if FileManager.default.fileExists(atPath: dest.path) {
+                try FileManager.default.removeItem(at: dest)
+            }
+            try FileManager.default.moveItem(at: tmp, to: dest)
+            return true
+        } catch {
+            try? FileManager.default.removeItem(at: tmp)
+            return false
+        }
+    }
+
     /// 导出用的文件名：节目名-台名-日期
     static func fileName(for item: RadioDownloadItem) -> String {
         let raw = "\(item.title)-\(item.stationName)-\(item.date)"

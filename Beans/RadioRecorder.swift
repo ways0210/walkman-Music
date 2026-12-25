@@ -12,7 +12,10 @@ final class RadioRecorder: NSObject, ObservableObject {
 
     @Published private(set) var isRecording = false
     @Published private(set) var seconds = 0
+    @Published private(set) var bytes: Int64 = 0
     @Published private(set) var stationName = ""
+    /// 录完的临时文件，交给界面弹分享面板；用完由界面删掉
+    @Published var finishedURL: URL?
 
     private var session: URLSession?
     private var task: URLSessionDataTask?
@@ -66,28 +69,9 @@ final class RadioRecorder: NSObject, ObservableObject {
             return
         }
 
-        let titleFormatter = DateFormatter()
-        titleFormatter.dateFormat = "MM-dd HH:mm"
-        let dayFormatter = DateFormatter()
-        dayFormatter.dateFormat = "yyyy-MM-dd"
-
-        let id = "rec-\(Int(startedAt.timeIntervalSince1970))"
-        let minutes = max(1, seconds / 60)
-        let title = "录音 \(titleFormatter.string(from: startedAt)) · \(minutes) 分钟"
-        let day = dayFormatter.string(from: startedAt)
-        let name = stationName
-        let art = cover
-
-        Task { @MainActor in
-            RadioDownloadManager.shared.adopt(
-                id: id,
-                title: title,
-                stationName: name,
-                date: day,
-                cover: art,
-                fileURL: url
-            )
-        }
+        bytes = size
+        // App 不做任何备份，录完就交给分享面板，用户存不存由他自己决定
+        finishedURL = url
     }
 
     // MARK: - 内部
@@ -132,6 +116,11 @@ final class RadioRecorder: NSObject, ObservableObject {
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self, self.isRecording else { return }
             self.seconds = Int(Date().timeIntervalSince(self.startedAt))
+            if let path = self.tempURL?.path,
+               let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+               let size = attrs[.size] as? Int64 {
+                self.bytes = size
+            }
         }
     }
 

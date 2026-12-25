@@ -115,6 +115,11 @@ struct BeansApp: App {
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 HighRefreshKeeper.shared.startIfNeeded()
+                // 后台待久了界面可能回到音乐播放器，但电台还在响。
+                // 这时候把电台界面重新顶回来，别让人找不到正在播的台。
+                if radio.isPlaying, !radio.isPresented {
+                    radio.present()
+                }
             }
         }
     }

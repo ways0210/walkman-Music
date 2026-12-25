@@ -90,58 +90,91 @@ struct RadioDownloadListView: View {
     }
 
     private func row(_ item: RadioDownloadItem) -> some View {
-        Button {
-            radio.play(
-                RadioProgram(
-                    id: item.id,
-                    title: item.title,
-                    stationName: item.stationName,
-                    broadcastId: "",
-                    date: item.date,
-                    audioURL: "",
-                    duration: 0,
-                    cover: item.cover
+        HStack(spacing: 6) {
+            Button {
+                guard item.canPlayInside else { return }
+                radio.play(
+                    RadioProgram(
+                        id: item.id,
+                        title: item.title,
+                        stationName: item.stationName,
+                        broadcastId: "",
+                        date: item.date,
+                        audioURL: "",
+                        duration: 0,
+                        cover: item.cover
+                    )
                 )
-            )
-            onOpenPlayer()
-        } label: {
-            HStack(spacing: 12) {
-                StationCover(urlString: item.cover, size: 46)
+                onOpenPlayer()
+            } label: {
+                HStack(spacing: 12) {
+                    StationCover(urlString: item.cover, size: 46)
 
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title)
-                        .font(.body)
-                        .lineLimit(1)
-                    Text("\(item.stationName) · \(item.date)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                VStack(alignment: .trailing, spacing: 3) {
-                    if radio.currentProgram?.id == item.id && radio.isPlaying {
-                        Image(systemName: "waveform")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color.accentColor)
-                    } else if exportingId == item.id {
-                        ProgressView()
-                            .frame(width: 20, height: 20)
-                    } else {
-                        Image(systemName: "play.circle.fill")
-                            .font(.system(size: 21))
-                            .foregroundStyle(Color.accentColor)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.title)
+                            .font(.body)
+                            .lineLimit(1)
+                        Text("\(item.stationName) · \(item.date)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if !item.canPlayInside {
+                            Text("这个文件 App 里放不了，导出到别处听")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
-                    if let size = RadioDownloadStore.sizeText(for: item.id) {
-                        Text(size)
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+
+                    Spacer(minLength: 4)
+
+                    VStack(alignment: .trailing, spacing: 3) {
+                        if radio.currentProgram?.id == item.id && radio.isPlaying {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        } else if exportingId == item.id {
+                            ProgressView()
+                                .frame(width: 20, height: 20)
+                        } else if item.canPlayInside {
+                            Image(systemName: "play.circle.fill")
+                                .font(.system(size: 21))
+                                .foregroundStyle(Color.accentColor)
+                        } else {
+                            Image(systemName: "exclamationmark.circle")
+                                .font(.system(size: 19))
+                                .foregroundStyle(Color.secondary.opacity(0.6))
+                        }
+                        if let size = RadioDownloadStore.sizeText(for: item.id) {
+                            Text(size)
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            // 长按不一定按得出来，这里再给一个看得见的入口
+            Menu {
+                Button {
+                    Task { await export(item) }
+                } label: {
+                    Label("导出到文件", systemImage: "square.and.arrow.up")
+                }
+                Button(role: .destructive) {
+                    downloads.remove(item.id)
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Color.secondary)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
             }
         }
-        .buttonStyle(.plain)
         .contextMenu {
             Button {
                 Task { await export(item) }

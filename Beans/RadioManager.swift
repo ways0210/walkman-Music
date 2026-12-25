@@ -193,6 +193,8 @@ final class RadioManager: ObservableObject {
         guard currentStation == nil, currentProgram == nil else { return }
         if let last = Self.decode(RadioStation.self, key: lastStationKey) {
             currentStation = last
+            // 上次听的台是恢复出来的，节目单得手动补一次，不然直播进度条是空的
+            RadioProgramGuide.shared.load(for: last)
         }
     }
 
