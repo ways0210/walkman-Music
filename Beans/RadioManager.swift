@@ -250,6 +250,13 @@ final class RadioManager: ObservableObject {
 
     /// 播放某个回听节目（央广录音，m4a 直链，可拖动进度）
     func play(_ program: RadioProgram) {
+        // 下过的就放本地，省流量也稳
+        if let local = RadioDownloadStore.localURL(for: program.id) {
+            currentStation = nil
+            startPlayback(url: local, title: program.title, subtitle: program.stationName, artworkURL: program.cover)
+            currentProgram = program
+            return
+        }
         guard let url = program.streamURL else {
             errorMessage = "这个节目的录音地址已失效"
             return

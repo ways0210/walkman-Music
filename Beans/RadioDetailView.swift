@@ -6,6 +6,7 @@ import SwiftUI
 /// 央广的节目来自官方接口，录音永久有效，可以直接回听。
 struct RadioDetailView: View {
     @EnvironmentObject private var radio: RadioManager
+    @StateObject private var downloads = RadioDownloadManager.shared
 
     @State private var detail: RadioChannelDetail?
     @State private var days: [RadioDayPrograms] = []
@@ -117,23 +118,7 @@ struct RadioDetailView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(centralItems) { item in
-                    Button {
-                        radio.play(
-                            RadioProgram(
-                                id: item.id,
-                                title: item.title,
-                                stationName: station?.name ?? "",
-                                broadcastId: CentralRadio.contentId(from: station?.resId ?? "") ?? "",
-                                date: echoDateString,
-                                audioURL: item.audioURL,
-                                duration: 0,
-                                cover: station?.cover ?? ""
-                            )
-                        )
-                    } label: {
-                        programRow(item, playable: true)
-                    }
-                    .buttonStyle(.plain)
+                    programRow(item, playable: true)
                 }
             }
         } header: {
@@ -182,23 +167,110 @@ struct RadioDetailView: View {
 
     private func programRow(_ item: RadioProgramItem, playable: Bool) -> some View {
         HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.body)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(item.timeRange)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            Button {
+                guard playable else { return }
+                playProgram(item)
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(item.title)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if isLive(item) {
+                                Text("直播中")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.red))
+                            }
+                        }
+                        Text(item.timeRange)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
             }
-            Spacer(minLength: 8)
+            .buttonStyle(.plain)
+
             if playable {
-                Image(systemName: "play.circle")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Color.accentColor)
+                downloadControl(item)
             }
         }
         .padding(.vertical, 2)
+    }
+
+    @ViewBuilder
+    private func downloadControl(_ item: RadioProgramItem) -> some View {
+        if let local = downloads.localURL(for: item.id) {
+            Menu {
+                ShareLink(item: local) {
+                    Label("导出到别处", systemImage: "square.and.arrow.up")
+                }
+                Button(role: .destructive) {
+                    downloads.remove(item.id)
+                } label: {
+                    Label("删除下载", systemImage: "trash")
+                }
+            } label: {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.green)
+            }
+        } else if downloads.isDownloading(item.id) {
+            ProgressView()
+                .frame(width: 20, height: 20)
+        } else {
+            Button {
+                Task { await startDownload(item) }
+            } label: {
+                Image(systemName: "arrow.down.circle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private func playProgram(_ item: RadioProgramItem) {
+        radio.play(
+            RadioProgram(
+                id: item.id,
+                title: item.title,
+                stationName: station?.name ?? "",
+                broadcastId: CentralRadio.contentId(from: station?.resId ?? "") ?? "",
+                date: echoDateString,
+                audioURL: item.audioURL,
+                duration: 0,
+                cover: station?.cover ?? ""
+            )
+        )
+    }
+
+    private func startDownload(_ item: RadioProgramItem) async {
+        guard let remote = URL(string: item.audioURL) else { return }
+        await downloads.download(
+            id: item.id,
+            title: item.title,
+            stationName: station?.name ?? "",
+            date: echoDateString,
+            cover: station?.cover ?? "",
+            remote: remote
+        )
+    }
+
+    /// 节目正在播出的那一档
+    private func isLive(_ item: RadioProgramItem) -> Bool {
+        guard selectedDay == 1, !item.start.isEmpty, !item.end.isEmpty else { return false }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        let now = formatter.string(from: Date())
+        let start = String(item.start.prefix(5))
+        let end = String(item.end.prefix(5))
+        return now >= start && now < end
     }
 
     // MARK: - 加载

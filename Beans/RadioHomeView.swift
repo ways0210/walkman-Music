@@ -14,11 +14,13 @@ enum RadioRoute: Hashable {
 
 struct RadioHomeView: View {
     @EnvironmentObject private var radio: RadioManager
+    @StateObject private var downloads = RadioDownloadManager.shared
 
     @State private var searchText = ""
     @State private var expandedProvinces: Set<String> = []
     @State private var expandedCities: Set<String> = []
     @State private var path: [RadioRoute] = []
+    @State private var showDownloads = false
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -37,6 +39,9 @@ struct RadioHomeView: View {
                     } else {
                         favoriteSection
                         programSection
+                        if !downloads.items.isEmpty {
+                            downloadedSection
+                        }
                         centralSection
                         catalogSection
                     }
@@ -274,6 +279,77 @@ struct RadioHomeView: View {
             }
         } header: {
             Text("我的节目")
+        }
+    }
+
+    // MARK: - 已下载的节目
+
+    private var downloadedSection: some View {
+        Section {
+            DisclosureGroup(isExpanded: $showDownloads) {
+                ForEach(downloads.items) { item in
+                Button {
+                    radio.play(
+                        RadioProgram(
+                            id: item.id,
+                            title: item.title,
+                            stationName: item.stationName,
+                            broadcastId: "",
+                            date: item.date,
+                            audioURL: "",
+                            duration: 0,
+                            cover: item.cover
+                        )
+                    )
+                    if path.last != .player { path.append(.player) }
+                } label: {
+                    HStack(spacing: 12) {
+                        StationCover(urlString: item.cover, size: 42)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title)
+                                .font(.body)
+                                .lineLimit(1)
+                            Text("\(item.stationName) · \(item.date)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        if radio.currentProgram?.id == item.id && radio.isPlaying {
+                            Image(systemName: "waveform")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.accentColor)
+                        } else {
+                            Image(systemName: "play.circle")
+                                .font(.system(size: 20))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            downloads.remove(item.id)
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                        if let local = downloads.localURL(for: item.id) {
+                            ShareLink(item: local) {
+                                Label("导出", systemImage: "square.and.arrow.up")
+                            }
+                            .tint(.blue)
+                        }
+                    }
+                }
+            } label: {
+                HStack {
+                    Text("已下载的节目")
+                    Spacer()
+                    Text("\(downloads.items.count) 个 · \(downloads.totalSizeText)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
