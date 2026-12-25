@@ -133,11 +133,13 @@ final class HiddenWebHarvester {
         )
         config.userContentController = controller
 
-        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 780), configuration: config)
+        let web = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 800), configuration: config)
         web.isOpaque = false
         web.alpha = 0.01
         web.isUserInteractionEnabled = false
-        web.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+        // 必须用电脑版 UA：用手机 UA 打开 QQ 音乐会被甩到「下载 App」页面，
+        // 播放器压根不加载；电脑版 UA 才会在网页里正常播，地址也才出得来
+        web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         return web
     }
 
