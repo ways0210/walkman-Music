@@ -161,7 +161,7 @@ final class QQMVCache {
         }
         entries.removeAll { now.timeIntervalSince($0.date) > 3 * 24 * 3600 }
 
-        var total = entries.reduce(Int64(0)) { $0 + $2 }
+        var total = entries.reduce(Int64(0)) { $0 + $1.size }
         for entry in entries.sorted(by: { $0.date < $1.date }) {
             if total <= maxTotalBytes { break }
             try? FileManager.default.removeItem(at: entry.url)
