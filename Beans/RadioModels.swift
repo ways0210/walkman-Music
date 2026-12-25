@@ -22,8 +22,13 @@ struct RadioStation: Identifiable, Hashable, Codable {
     /// 实测：不带任何请求头、不带 Referer 也能直接拉，且 resId 固定不变，
     /// 所以这个地址可以长期使用，不需要像 MV 那样每次重新取址。
     var streamURL: URL? {
-        URL(string: "https://ls.qingting.fm/live/\(resId).m3u8")
+        // 央广台走官方云听，地址是实时取的，不能在这里直接拼
+        if resId.hasPrefix("cnr-") { return nil }
+        return URL(string: "https://ls.qingting.fm/live/\(resId).m3u8")
     }
+
+    /// 是不是央广（官方云听）的台
+    var isCentral: Bool { resId.hasPrefix("cnr-") }
 
     var coverURL: URL? {
         cover.isEmpty ? nil : URL(string: cover)

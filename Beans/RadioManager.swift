@@ -41,6 +41,12 @@ final class RadioManager: ObservableObject {
     /// 切台范围：用户是从哪一份列表里点进来的，上一台/下一台和播放列表都按它走
     @Published private(set) var context: [RadioStation] = []
 
+    /// 当前台解析出来的全部线路，以及正在试第几条
+    private var sources: [URL] = []
+    private var sourceIndex = 0
+    private var playTask: Task<Void, Never>?
+    private var attemptToken = UUID()
+
     private var player: AVPlayer?
     private var statusObservation: NSKeyValueObservation?
     private var observers: [NSObjectProtocol] = []
@@ -124,6 +130,8 @@ final class RadioManager: ObservableObject {
         pauseMusicIfNeeded()
         restoreLastStationIfNeeded()
         isPresented = true
+        // 顺手拉一次最新线路配置；拉不到就继续用现有的，不影响播放
+        Task { await RadioSources.refresh() }
     }
 
     /// 恢复上次听的那个台：只恢复成「待播」状态，不出声，点一下才播。
@@ -144,15 +152,55 @@ final class RadioManager: ObservableObject {
 
     /// 播放某个电台。会先让音乐停下。
     func play(_ station: RadioStation) {
-        guard let url = station.streamURL else {
-            errorMessage = "这个台没有可用的播放地址"
-            return
-        }
         currentProgram = nil
         recordHistory(station)
         persist(station, key: lastStationKey)
-        startPlayback(url: url, title: station.name, subtitle: station.subtitle, artworkURL: station.cover)
         currentStation = station
+        startResolving(station)
+    }
+
+    /// 先把这个台的线路都拿到（蜻蜓两个域名 / 央广官方多档），再开播。
+    private func startResolving(_ station: RadioStation) {
+        playTask?.cancel()
+        isLoading = true
+        errorMessage = nil
+        playTask = Task { @MainActor [weak self] in
+            let resolved = await RadioStreamResolver.sources(for: station)
+            guard let self, !Task.isCancelled else { return }
+            guard self.currentStation?.resId == station.resId else { return }
+            guard !resolved.isEmpty else {
+                self.isLoading = false
+                self.isPlaying = false
+                self.errorMessage = "这个台暂时连不上，换一个试试"
+                return
+            }
+            self.sources = resolved
+            self.sourceIndex = 0
+            self.startPlayback(
+                url: resolved[0],
+                title: station.name,
+                subtitle: station.subtitle,
+                artworkURL: station.cover
+            )
+        }
+    }
+
+    /// 当前线路不通，换下一条；全都不通才报错
+    private func tryNextSource() {
+        guard sourceIndex + 1 < sources.count else {
+            isLoading = false
+            isPlaying = false
+            errorMessage = "这个台所有线路都连不上，换一个试试"
+            return
+        }
+        sourceIndex += 1
+        guard let station = currentStation else { return }
+        startPlayback(
+            url: sources[sourceIndex],
+            title: station.name,
+            subtitle: station.subtitle,
+            artworkURL: station.cover
+        )
     }
 
     /// 播放某个回听节目（央广录音，m4a 直链，可拖动进度）
@@ -190,7 +238,7 @@ final class RadioManager: ObservableObject {
                 case .failed:
                     self.isLoading = false
                     self.isPlaying = false
-                    self.errorMessage = "这个台暂时连不上，换一个试试"
+                    self.tryNextSource()
                 default:
                     break
                 }
@@ -200,6 +248,14 @@ final class RadioManager: ObservableObject {
         activateAudioSession()
         newPlayer.play()
         isPlaying = true
+
+        // 有的线路不报错也不出声，12 秒还没 ready 就当它不通，换下一条
+        let token = UUID()
+        attemptToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak self] in
+            guard let self, self.attemptToken == token, self.isLoading else { return }
+            self.tryNextSource()
+        }
 
         updateNowPlaying(title: title, subtitle: subtitle, artworkURL: artworkURL)
         installRemoteCommands()

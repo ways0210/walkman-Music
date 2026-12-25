@@ -36,6 +36,7 @@ struct RadioHomeView: View {
                     } else {
                         favoriteSection
                         programSection
+                        centralSection
                         catalogSection
                     }
                 }
@@ -266,6 +267,21 @@ struct RadioHomeView: View {
             }
         } header: {
             Text("我的节目")
+        }
+    }
+
+    // MARK: - 央广
+
+    private var centralSection: some View {
+        Section {
+            ForEach(CentralRadio.stations) { station in
+                stationRow(station, context: CentralRadio.stations)
+                    .id("station-\(station.resId)")
+            }
+        } header: {
+            Text("中央台")
+        } footer: {
+            Text("央广 19 个国家级频率，走央广官方线路；一条不通会自动换下一条。")
         }
     }
 

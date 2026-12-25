@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "updatedAt": "2026-12-26",
+  "qingting": [
+    "https://ls.qingting.fm/live/{resId}.m3u8",
+    "https://ls-hw-ot.qtfm.cn/live/{resId}.m3u8"
+  ],
+  "centralEndpoint": "https://ytmsout.radio.cn/web/appBroadcast/list",
+  "centralKey": "f0fc4c668392f9f9a447e48584c214ee",
+  "note": "电台线路配置。域名失效时改这里即可，App 每次进电台会自动拉取，不用重新发版。{resId} 会被替换成电台编号。"
+}
