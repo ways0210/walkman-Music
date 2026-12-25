@@ -337,13 +337,17 @@ struct RadioHomeView: View {
                 columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
                 spacing: 10
             ) {
-                NavigationLink(value: RadioRoute.region("")) {
+                Button {
+                    path.append(.region(""))
+                } label: {
                     RegionTile(name: "中央台", count: CentralRadio.stations.count, highlighted: true)
                 }
                 .buttonStyle(.plain)
 
                 ForEach(RadioStationCatalog.provinces, id: \.self) { province in
-                    NavigationLink(value: RadioRoute.region(province)) {
+                    Button {
+                        path.append(.region(province))
+                    } label: {
                         RegionTile(
                             name: province,
                             count: RadioStationCatalog.stations(in: province).count
