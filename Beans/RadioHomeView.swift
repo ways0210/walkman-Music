@@ -9,6 +9,7 @@ import SwiftUI
 /// 电台内部的页面路由
 enum RadioRoute: Hashable {
     case player
+    case detail
 }
 
 struct RadioHomeView: View {
@@ -68,9 +69,15 @@ struct RadioHomeView: View {
                         locateButton(proxy: proxy)
                     }
                 }
-                .navigationDestination(for: RadioRoute.self) { _ in
-                    RadioPlayerView()
-                        .environmentObject(radio)
+                .navigationDestination(for: RadioRoute.self) { route in
+                    switch route {
+                    case .player:
+                        RadioPlayerView()
+                            .environmentObject(radio)
+                    case .detail:
+                        RadioDetailView()
+                            .environmentObject(radio)
+                    }
                 }
             }
         }

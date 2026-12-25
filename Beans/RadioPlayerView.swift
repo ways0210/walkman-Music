@@ -8,6 +8,9 @@ struct RadioPlayerView: View {
     @EnvironmentObject private var radio: RadioManager
     @Environment(\.dismiss) private var dismiss
     @State private var showPlaylist = false
+    @State private var showSleepPicker = false
+    @State private var sleepHour = 0
+    @State private var sleepMinute = 30
 
     private var station: RadioStation? { radio.currentStation }
     private var program: RadioProgram? { radio.currentProgram }
@@ -45,7 +48,10 @@ struct RadioPlayerView: View {
 
             Spacer(minLength: 20)
 
-            titleBlock
+            NavigationLink(value: RadioRoute.detail) {
+                titleBlock
+            }
+            .buttonStyle(.plain)
 
             Spacer(minLength: 24)
 
@@ -70,6 +76,9 @@ struct RadioPlayerView: View {
         .sheet(isPresented: $showPlaylist) {
             playlistSheet
         }
+        .sheet(isPresented: $showSleepPicker) {
+            sleepPickerSheet
+        }
         .onAppear {
             // 错误提示只出现一次
             if radio.errorMessage != nil {
@@ -89,6 +98,7 @@ struct RadioPlayerView: View {
                 .foregroundStyle(.secondary)
 
             HStack(spacing: 8) {
+                sleepButton
                 Spacer()
                 Button {
                     showPlaylist = true
@@ -106,6 +116,89 @@ struct RadioPlayerView: View {
         }
         .padding(.horizontal, 20)
         .padding(.top, 8)
+    }
+
+    /// 定时关闭按钮：设了会显示剩余时间
+    private var sleepButton: some View {
+        Button {
+            showSleepPicker = true
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: radio.hasSleepTimer ? "timer" : "timer")
+                    .font(.system(size: 14, weight: .semibold))
+                if radio.hasSleepTimer {
+                    Text(radio.sleepRemainingText)
+                        .font(.system(size: 11, weight: .medium))
+                        .monospacedDigit()
+                }
+            }
+            .foregroundStyle(radio.hasSleepTimer ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, radio.hasSleepTimer ? 10 : 0)
+            .frame(height: 36)
+            .frame(minWidth: 36)
+            .background(Capsule().fill(Color(.secondarySystemBackground)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("定时关闭")
+    }
+
+    private var sleepPickerSheet: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                HStack(spacing: 0) {
+                    Picker("小时", selection: $sleepHour) {
+                        ForEach(0..<24, id: \.self) { hour in
+                            Text("\(hour) 小时").tag(hour)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+
+                    Picker("分钟", selection: $sleepMinute) {
+                        ForEach(0..<60, id: \.self) { minute in
+                            Text("\(minute) 分").tag(minute)
+                        }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(maxWidth: .infinity)
+                }
+
+                Button {
+                    let total = sleepHour * 60 + sleepMinute
+                    radio.startSleepTimer(minutes: max(total, 1))
+                    showSleepPicker = false
+                } label: {
+                    Text("开始计时")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 13)
+                        .background(Color.accentColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 20)
+
+                if radio.hasSleepTimer {
+                    Button("关掉定时（当前还剩 \(radio.sleepRemainingText)）") {
+                        radio.cancelSleepTimer()
+                        showSleepPicker = false
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 8)
+            .navigationTitle("定时关闭")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("取消") { showSleepPicker = false }
+                }
+            }
+        }
+        .presentationDetents([.height(330)])
     }
 
     @ViewBuilder

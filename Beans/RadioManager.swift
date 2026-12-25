@@ -33,6 +33,8 @@ final class RadioManager: ObservableObject {
     @Published var errorMessage: String?
     /// 电台界面是否打开（整屏切换，不是浮层）
     @Published private(set) var isPresented = false
+    /// 定时关闭：还剩多少秒，0 表示没设
+    @Published private(set) var sleepRemaining: Int = 0
 
     @Published private(set) var favoriteStations: [RadioStation] = []
     @Published private(set) var favoritePrograms: [RadioProgram] = []
@@ -45,6 +47,7 @@ final class RadioManager: ObservableObject {
     private var sources: [URL] = []
     private var sourceIndex = 0
     private var playTask: Task<Void, Never>?
+    private var sleepTask: Task<Void, Never>?
     private var attemptToken = UUID()
 
     private var player: AVPlayer?
@@ -70,6 +73,48 @@ final class RadioManager: ObservableObject {
         favoritePrograms = Self.decode([RadioProgram].self, key: programKey) ?? []
         history = Self.decode([RadioStation].self, key: historyKey) ?? []
         installObservers()
+    }
+
+    // MARK: - 定时关闭
+
+    /// 设一个倒计时，到点自动停播。分钟数限制在 1 ~ 1439（23 小时 59 分）。
+    func startSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        let clamped = min(max(minutes, 1), 23 * 60 + 59)
+        let deadline = Date().addingTimeInterval(TimeInterval(clamped * 60))
+        sleepRemaining = clamped * 60
+
+        sleepTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                let left = Int(deadline.timeIntervalSinceNow)
+                if left <= 0 {
+                    self.sleepRemaining = 0
+                    self.sleepTask = nil
+                    self.stop()
+                    return
+                }
+                self.sleepRemaining = left
+            }
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepRemaining = 0
+    }
+
+    var hasSleepTimer: Bool { sleepRemaining > 0 }
+
+    var sleepRemainingText: String {
+        let total = max(sleepRemaining, 0)
+        let h = total / 3600
+        let m = (total % 3600) / 60
+        let s = total % 60
+        if h > 0 { return String(format: "%d:%02d:%02d", h, m, s) }
+        return String(format: "%d:%02d", m, s)
     }
 
     // MARK: - 切台范围与历史
