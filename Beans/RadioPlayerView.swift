@@ -597,6 +597,19 @@ struct RadioPlayerView: View {
                         Spacer(minLength: 0)
                         Text("\(played / 60)/\(slot.duration / 60) 分钟 · 还剩 \(remain / 60) 分钟")
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Button {
+                            radio.jumpToLive()
+                        } label: {
+                            Image(systemName: "forward.end.fill")
+                                .font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(Color.red)
+                                .frame(width: 18, height: 18)
+                                .background(Circle().fill(Color.red.opacity(0.12)))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("回到直播")
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)

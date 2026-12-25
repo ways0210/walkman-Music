@@ -35,6 +35,8 @@ final class RadioManager: ObservableObject {
     /// 回听节目的播放位置（秒）
     @Published private(set) var currentTime: Double = 0
     @Published private(set) var isPlaying = false
+    /// 上一次按暂停的时间，用来判断直播是否已经落后
+    private var pausedAt: Date?
     @Published private(set) var isLoading = false
     /// 播放失败提示，界面读一次就清掉
     @Published var errorMessage: String?
@@ -362,15 +364,58 @@ final class RadioManager: ObservableObject {
         guard isPlaying else { return }
         player?.pause()
         isPlaying = false
+        pausedAt = Date()
         refreshNowPlayingState()
     }
 
     func resume() {
         guard let player else { return }
         activateAudioSession()
-        player.play()
         isPlaying = true
+
+        let paused = pausedAt.map { Date().timeIntervalSince($0) } ?? 0
+        pausedAt = nil
+
+        // 直播没有进度，暂停久了再按播放会从暂停那一刻接着放，
+        // 听到的就是几分钟前的内容。这里直接贴着直播边缘播。
+        if currentProgram == nil, paused > 2 {
+            jumpToLiveEdge(of: player)
+        } else {
+            player.play()
+        }
         refreshNowPlayingState()
+    }
+
+    /// 手动回到直播最新位置
+    func jumpToLive() {
+        guard let player else { return }
+        activateAudioSession()
+        isPlaying = true
+        pausedAt = nil
+        jumpToLiveEdge(of: player)
+        refreshNowPlayingState()
+    }
+
+    private func jumpToLiveEdge(of player: AVPlayer) {
+        guard let item = player.currentItem,
+              let range = item.seekableTimeRanges.last?.timeRangeValue,
+              range.end.isValid, range.end.seconds.isFinite
+        else {
+            player.play()
+            return
+        }
+
+        let edge = range.end
+        let current = item.currentTime()
+        // 只往前追，落后不到 2 秒就不折腾
+        if current.isValid, current.seconds.isFinite, (edge - current).seconds < 2 {
+            player.play()
+            return
+        }
+
+        player.seek(to: edge, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+            player.play()
+        }
     }
 
     func togglePlayPause() {
