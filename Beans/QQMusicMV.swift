@@ -355,9 +355,8 @@ final class QQMusicMVService {
             guard title.count >= 2, !singer.isEmpty else { continue }
 
             let lower = title.lowercased()
-            if ["ktv", "翻唱", "伴奏", "混剪", "片段", "预告", "dj版", "自制"].contains(where: { lower.contains($0) }) {
-                continue
-            }
+            // 官方库里标题本来就干净（歌手 + 歌名），只挡掉明确不是原唱的翻唱版
+            if lower.contains("翻唱") { continue }
 
             let duration = (item["duration"] as? Int) ?? Int((item["duration"] as? Double) ?? 0)
             results.append(QQMVItem(vid: vid, title: title, singer: singer, duration: duration, cover: cover(item)))

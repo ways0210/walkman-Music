@@ -19,7 +19,8 @@ final class KugouMVService {
     private var playCache: [String: (url: URL, time: Date)] = [:]
     private let lock = NSLock()
 
-    private static let blockWords = ["ktv", "翻唱", "伴奏", "混剪", "片段", "预告", "dj版", "自制", "纯音乐", "教学"]
+    // 官方库里标题本来就干净（歌手 + 歌名），只挡掉明确不是原唱的翻唱版
+    private static let blockWords = ["翻唱"]
 
     // MARK: 搜索
 
@@ -230,5 +231,61 @@ final class KugouMVService {
         value = value.replacingOccurrences(of: "{size}", with: "480")
         value = value.replacingOccurrences(of: "http://", with: "https://")
         return value
+    }
+}
+
+/// 听歌时自动找酷狗上同一首的 MV：歌名、歌手都对得上，时长也贴近才算
+enum KugouMVMatcher {
+    static func score(item: KugouMVItem, song: Song) -> Int? {
+        let songKey = BiliMVMatcher.normalize(BiliMVMatcher.stripBrackets(song.name))
+        let titleKey = BiliMVMatcher.normalize(BiliMVMatcher.stripBrackets(item.title))
+        guard songKey.count >= 2 else { return nil }
+        guard titleKey == songKey || titleKey.contains(songKey) || songKey.contains(titleKey) else { return nil }
+
+        let artistKey = BiliMVMatcher.normalize(BiliMVMatcher.primaryArtist(song.artists))
+        let singerKey = BiliMVMatcher.normalize(item.singer)
+        guard !artistKey.isEmpty, !singerKey.isEmpty else { return nil }
+        guard singerKey.contains(artistKey) || artistKey.contains(singerKey) else { return nil }
+
+        if item.title.lowercased().contains("翻唱") { return nil }
+
+        var value = 40 + 33
+        if song.duration > 30, item.duration > 0 {
+            let diff = abs(Double(item.duration) - song.duration)
+            if diff <= 5 {
+                value += 25
+            } else if diff <= 15 {
+                value += 12
+            } else if diff > 60 {
+                return nil
+            }
+        }
+        return value
+    }
+
+    static func find(song: Song) async -> BiliMV? {
+        let artist = BiliMVMatcher.primaryArtist(song.artists)
+        guard BiliMVMatcher.normalize(song.name).count >= 2,
+              !BiliMVMatcher.normalize(artist).isEmpty else { return nil }
+        let items = await KugouMVService.shared.search(keyword: "\(song.name) \(artist)", limit: 8)
+        var best: (score: Int, item: KugouMVItem)?
+        for item in items {
+            guard let value = score(item: item, song: song) else { continue }
+            if value > (best?.score ?? 0) { best = (value, item) }
+        }
+        guard let best, best.score >= 75 else { return nil }
+        return BiliMV(
+            bvid: "",
+            title: best.item.title,
+            author: best.item.singer,
+            cover: best.item.cover,
+            durationSeconds: best.item.duration,
+            playCount: 0,
+            score: best.score,
+            neteaseId: nil,
+            platform: "kugou",
+            fallbackBvid: nil,
+            kugouHash: best.item.hash
+        )
     }
 }

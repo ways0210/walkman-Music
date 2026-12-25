@@ -466,14 +466,27 @@ final class MVEntryCenter: ObservableObject {
                 await MainActor.run { self?.publish(best, for: key) }
             }
 
-            // 前面已经有很靠谱的结果（官方库或高分 B 站）就不再多开网页，
-            // 只有没找到、或者分数不够放心时才去问 QQ 音乐；问到了分更高就顶掉
-            if (best?.score ?? 0) < 90 {
-                let qq = await QQMusicMVMatcher.find(song: song)
-                guard !Task.isCancelled else { return }
-                if let qq, qq.score > (best?.score ?? 0) {
-                    best = qq
-                    await MainActor.run { self?.publish(qq, for: key) }
+            // QQ 音乐和酷狗给的是官方片源，画质普遍比搬运的 B 站好，
+            // 所以两边一起问：匹配得上就顶掉 B 站；两边都是官方就比分数。
+            async let qqTask = QQMusicMVMatcher.find(song: song)
+            async let kugouTask = KugouMVMatcher.find(song: song)
+            let qq = await qqTask
+            guard !Task.isCancelled else { return }
+            let kugou = await kugouTask
+            guard !Task.isCancelled else { return }
+
+            var quality: BiliMV?
+            switch (qq, kugou) {
+            case let (q?, k?): quality = q.score >= k.score ? q : k
+            case let (q?, nil): quality = q
+            case let (nil, k?): quality = k
+            case (nil, nil): quality = nil
+            }
+            if let quality {
+                let currentIsOfficial = (best?.isNetease == true) || (best?.isQQ == true) || (best?.isKugou == true)
+                if !currentIsOfficial || quality.score >= (best?.score ?? 0) - 5 {
+                    best = quality
+                    await MainActor.run { self?.publish(quality, for: key) }
                 }
             }
             if best == nil {
