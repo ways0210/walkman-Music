@@ -12,6 +12,8 @@ enum RadioRoute: Hashable {
     case detail
     case downloads
     case region(String)
+    /// 回听：某台过去几天的节目录音
+    case replay(channelId: String, name: String, cover: String)
 }
 
 struct RadioHomeView: View {
@@ -98,6 +100,9 @@ struct RadioHomeView: View {
                             tune(to: station, context: context)
                         }
                         .environmentObject(radio)
+                    case .replay(let channelId, let name, let cover):
+                        RadioReplayListView(channelId: channelId, stationName: name, cover: cover)
+                            .environmentObject(radio)
                     }
                 }
             }

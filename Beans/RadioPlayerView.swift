@@ -53,21 +53,6 @@ struct RadioPlayerView: View {
             .padding(.horizontal, 32)
             .accessibilityLabel("查看电台资料")
 
-            NavigationLink(value: RadioRoute.detail) {
-                HStack(spacing: 5) {
-                    Image(systemName: "list.bullet.rectangle")
-                        .font(.system(size: 11, weight: .semibold))
-                    Text("节目单 · 回听")
-                        .font(.system(size: 12.5, weight: .medium))
-                }
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 13)
-                .frame(height: 30)
-                .background(Capsule().fill(Color(.secondarySystemBackground)))
-            }
-            .buttonStyle(.plain)
-            .padding(.top, 16)
-
             Spacer(minLength: 16)
 
             NavigationLink(value: RadioRoute.detail) {

@@ -25,6 +25,9 @@ final class RadioManager: ObservableObject {
 
     /// 当前正在播（或刚停）的电台
     @Published private(set) var currentStation: RadioStation?
+    /// 最近一次真正播过的台。播回听节目时 currentStation 会被清空，
+    /// 但资料页/回听页还得知道是哪家台，所以这里留一份。
+    @Published private(set) var lastStation: RadioStation?
     /// 当前正在播的节目（回听时才非空）
     @Published private(set) var currentProgram: RadioProgram?
     @Published private(set) var isPlaying = false
@@ -198,9 +201,10 @@ final class RadioManager: ObservableObject {
     /// 播放某个电台。会先让音乐停下。
     func play(_ station: RadioStation) {
         currentProgram = nil
+        currentStation = station
+        lastStation = station
         recordHistory(station)
         persist(station, key: lastStationKey)
-        currentStation = station
         startResolving(station)
     }
 
