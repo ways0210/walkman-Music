@@ -5,6 +5,10 @@ on:
     branches: [beandev/opt]
   workflow_dispatch:
 
+concurrency:
+  group: build-beans-ipa
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
@@ -91,9 +95,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release list --limit 100 --json tagName,createdAt \
-            --jq 'sort_by(.createdAt) | reverse | .[2:] | .[].tagName' > old_tags.txt || true
+          CUR=${{ github.run_number }}
+          gh release list --limit 200 --json tagName --jq '.[].tagName' > all_tags.txt || true
           while read -r tag; do
             [ -z "$tag" ] && continue
-            gh release delete "$tag" --yes --cleanup-tag || true
-          done < old_tags.txt
+            n="${tag##*.}"
+            case "$n" in
+              ''|*[!0-9]*) continue ;;
+            esac
+            if [ "$n" -lt $((CUR - 1)) ]; then
+              gh release delete "$tag" --yes --cleanup-tag || true
+            fi
+          done < all_tags.txt
