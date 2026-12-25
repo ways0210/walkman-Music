@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 电台下载管理：每个节目一行，可单个导出/删除，也可全部导出/删除。
 ///
-/// 独立页面，和歌曲下载没有任何关系，只从电台首页的「已下载的节目」入口进来。
+/// 独立页面，和歌曲下载没有任何关系，只从电台首页的「下载管理」进来。
 struct RadioDownloadListView: View {
     @EnvironmentObject private var radio: RadioManager
     @StateObject private var downloads = RadioDownloadManager.shared
@@ -13,6 +13,8 @@ struct RadioDownloadListView: View {
     @State private var showDeleteAll = false
     @State private var exportURLs: [URL] = []
     @State private var showShare = false
+    @State private var exportingId: String?
+    @State private var isExportingAll = false
 
     var body: some View {
         List {
@@ -24,7 +26,7 @@ struct RadioDownloadListView: View {
                             .foregroundStyle(.tertiary)
                         Text("还没有下载的节目")
                             .font(.callout)
-                        Text("在央广电台的资料页里，点节目右边的下载按钮")
+                        Text("在电台资料页的「回听」里，点节目右边的下载按钮")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -44,7 +46,7 @@ struct RadioDownloadListView: View {
                         Text(downloads.totalSizeText)
                     }
                 } footer: {
-                    Text("左滑可以删除或导出单个节目。这些文件只属于电台，不会出现在歌曲的下载列表里。")
+                    Text("长按一条可以导出或删除。导出的文件会存成标准 m4a，别的播放器也能直接打开。")
                 }
             }
         }
@@ -55,7 +57,7 @@ struct RadioDownloadListView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button {
-                        exportAll()
+                        Task { await exportAll() }
                     } label: {
                         Label("全部导出", systemImage: "square.and.arrow.up")
                     }
@@ -65,7 +67,11 @@ struct RadioDownloadListView: View {
                         Label("全部删除", systemImage: "trash")
                     }
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    if isExportingAll {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "ellipsis.circle")
+                    }
                 }
                 .disabled(downloads.items.isEmpty)
             }
@@ -119,9 +125,12 @@ struct RadioDownloadListView: View {
                         Image(systemName: "waveform")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Color.accentColor)
+                    } else if exportingId == item.id {
+                        ProgressView()
+                            .frame(width: 20, height: 20)
                     } else {
-                        Image(systemName: "play.circle")
-                            .font(.system(size: 20))
+                        Image(systemName: "play.circle.fill")
+                            .font(.system(size: 21))
                             .foregroundStyle(Color.accentColor)
                     }
                     if let size = RadioDownloadStore.sizeText(for: item.id) {
@@ -133,23 +142,39 @@ struct RadioDownloadListView: View {
             }
         }
         .buttonStyle(.plain)
-        .swipeActions(edge: .trailing) {
+        .contextMenu {
+            Button {
+                Task { await export(item) }
+            } label: {
+                Label("导出", systemImage: "square.and.arrow.up")
+            }
             Button(role: .destructive) {
                 downloads.remove(item.id)
             } label: {
                 Label("删除", systemImage: "trash")
             }
-            if let local = downloads.localURL(for: item.id) {
-                ShareLink(item: local) {
-                    Label("导出", systemImage: "square.and.arrow.up")
-                }
-                .tint(.blue)
-            }
         }
     }
 
-    private func exportAll() {
-        let urls = downloads.items.compactMap { downloads.localURL(for: $0.id) }
+    private func export(_ item: RadioDownloadItem) async {
+        exportingId = item.id
+        if let url = await RadioExportService.prepare(item) {
+            exportURLs = [url]
+            showShare = true
+        }
+        exportingId = nil
+    }
+
+    private func exportAll() async {
+        guard !downloads.items.isEmpty else { return }
+        isExportingAll = true
+        var urls: [URL] = []
+        for item in downloads.items {
+            if let url = await RadioExportService.prepare(item) {
+                urls.append(url)
+            }
+        }
+        isExportingAll = false
         guard !urls.isEmpty else { return }
         exportURLs = urls
         showShare = true

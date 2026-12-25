@@ -25,6 +25,10 @@ struct RadioHomeView: View {
     @State private var showFavorites = false
     @State private var showHistoryPanel = false
     @State private var showDownloadsPanel = false
+    /// 长按导出的分享面板
+    @State private var showExport = false
+    @State private var exportItems: [Any] = []
+    @State private var exportingId: String?
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -107,6 +111,9 @@ struct RadioHomeView: View {
                 }
             }
         }
+        .sheet(isPresented: $showExport) {
+            ShareSheet(items: exportItems)
+        }
     }
 
     // MARK: - 底部正在播放的小条
@@ -164,7 +171,7 @@ struct RadioHomeView: View {
                 .stroke(Color.primary.opacity(0.06), lineWidth: 1)
         )
         .padding(.horizontal, 12)
-        .padding(.bottom, 6)
+        .padding(.bottom, 2)
     }
 
     private var miniCover: String {
@@ -396,52 +403,55 @@ struct RadioHomeView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(downloads.items) { item in
-                    Button {
-                        radio.play(
-                            RadioProgram(
-                                id: item.id,
-                                title: item.title,
-                                stationName: item.stationName,
-                                broadcastId: "",
-                                date: item.date,
-                                audioURL: "",
-                                duration: 0,
-                                cover: item.cover
-                            )
-                        )
-                        if path.last != .player { path.append(.player) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            StationCover(urlString: item.cover, size: 42)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.title)
-                                    .font(.body)
-                                    .lineLimit(1)
-                                Text("\(item.stationName) · \(item.date)")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            if let size = RadioDownloadStore.sizeText(for: item.id) {
-                                Text(size)
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
+                    HStack(spacing: 12) {
+                        Button {
+                            playDownload(item)
+                        } label: {
+                            HStack(spacing: 12) {
+                                StationCover(urlString: item.cover, size: 42)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(item.title)
+                                        .font(.body)
+                                        .lineLimit(1)
+                                    Text("\(item.stationName) · \(item.date)")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                if let size = RadioDownloadStore.sizeText(for: item.id) {
+                                    Text(size)
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
                         }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            playDownload(item)
+                        } label: {
+                            if exportingId == item.id {
+                                ProgressView()
+                                    .frame(width: 22, height: 22)
+                            } else {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.system(size: 22))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
+                    .contextMenu {
+                        Button {
+                            Task { await exportDownload(item) }
+                        } label: {
+                            Label("导出", systemImage: "square.and.arrow.up")
+                        }
                         Button(role: .destructive) {
                             downloads.remove(item.id)
                         } label: {
                             Label("删除", systemImage: "trash")
-                        }
-                        if let local = downloads.localURL(for: item.id) {
-                            ShareLink(item: local) {
-                                Label("导出", systemImage: "square.and.arrow.up")
-                            }
-                            .tint(.blue)
                         }
                     }
                 }
@@ -471,7 +481,7 @@ struct RadioHomeView: View {
                 }
             }
         } footer: {
-            Text("电台下载和歌曲下载完全分开，只在这里能看到。左滑可以删除或导出。")
+            Text("电台下载和歌曲下载完全分开，只在这里能看到。长按一条可以导出或删除。")
         }
     }
 
@@ -546,6 +556,33 @@ struct RadioHomeView: View {
 
     private func openPlayer() {
         if path.last != .player { path.append(.player) }
+    }
+
+    /// 放已下载的节目（走本地文件，不碰网络）
+    private func playDownload(_ item: RadioDownloadItem) {
+        radio.play(
+            RadioProgram(
+                id: item.id,
+                title: item.title,
+                stationName: item.stationName,
+                broadcastId: "",
+                date: item.date,
+                audioURL: "",
+                duration: 0,
+                cover: item.cover
+            )
+        )
+        if path.last != .player { path.append(.player) }
+    }
+
+    /// 长按导出：先把 aac 封成标准 m4a，再交给系统分享
+    private func exportDownload(_ item: RadioDownloadItem) async {
+        exportingId = item.id
+        if let url = await RadioExportService.prepare(item) {
+            exportItems = [url]
+            showExport = true
+        }
+        exportingId = nil
     }
 }
 

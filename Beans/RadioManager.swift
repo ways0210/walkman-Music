@@ -30,6 +30,10 @@ final class RadioManager: ObservableObject {
     @Published private(set) var lastStation: RadioStation?
     /// 当前正在播的节目（回听时才非空）
     @Published private(set) var currentProgram: RadioProgram?
+    /// 回听节目的总时长（秒）；直播拿不到，是 0
+    @Published private(set) var duration: Double = 0
+    /// 回听节目的播放位置（秒）
+    @Published private(set) var currentTime: Double = 0
     @Published private(set) var isPlaying = false
     @Published private(set) var isLoading = false
     /// 播放失败提示，界面读一次就清掉
@@ -55,6 +59,8 @@ final class RadioManager: ObservableObject {
 
     private var player: AVPlayer?
     private var statusObservation: NSKeyValueObservation?
+    /// 回听进度的时间观察者
+    private var timeObserver: Any?
     private var observers: [NSObjectProtocol] = []
     private var nowPlayingArtwork: MPMediaItemArtwork?
     /// 是否已经抢过锁屏按键（退出时要还回去）
@@ -193,6 +199,7 @@ final class RadioManager: ObservableObject {
     /// 从左上角返回音乐：电台立即停止，界面收回去。
     func exit() {
         stop()
+        RadioProgramGuide.shared.clear()
         isPresented = false
     }
 
@@ -206,6 +213,7 @@ final class RadioManager: ObservableObject {
         recordHistory(station)
         persist(station, key: lastStationKey)
         startResolving(station)
+        RadioProgramGuide.shared.load(for: station)
     }
 
     /// 先把这个台的线路都拿到（蜻蜓两个域名 / 央广官方多档），再开播。
@@ -310,6 +318,20 @@ final class RadioManager: ObservableObject {
         newPlayer.play()
         isPlaying = true
 
+        // 回听节目才有进度可言，直播流拿到的时长是无限，直接不管
+        duration = 0
+        currentTime = 0
+        timeObserver = newPlayer.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 0.5, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] time in
+            guard let self else { return }
+            let seconds = time.seconds
+            self.currentTime = seconds.isFinite ? max(0, seconds) : 0
+            let total = newPlayer.currentItem?.duration.seconds ?? 0
+            self.duration = total.isFinite && total > 0 ? total : 0
+        }
+
         // 有的线路不报错也不出声，12 秒还没 ready 就当它不通，换下一条
         let token = UUID()
         attemptToken = token
@@ -320,6 +342,14 @@ final class RadioManager: ObservableObject {
 
         updateNowPlaying(title: title, subtitle: subtitle, artworkURL: artworkURL)
         installRemoteCommands()
+    }
+
+    /// 拖动回听进度
+    func seek(to seconds: Double) {
+        guard let player, duration > 0 else { return }
+        let target = CMTime(seconds: min(max(0, seconds), duration), preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        currentTime = target.seconds
     }
 
     func pause() {
@@ -370,6 +400,12 @@ final class RadioManager: ObservableObject {
     private func teardownPlayer() {
         statusObservation?.invalidate()
         statusObservation = nil
+        if let timeObserver, let player {
+            player.removeTimeObserver(timeObserver)
+        }
+        timeObserver = nil
+        duration = 0
+        currentTime = 0
         player?.pause()
         player = nil
         nowPlayingArtwork = nil

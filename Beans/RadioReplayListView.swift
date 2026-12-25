@@ -64,7 +64,68 @@ struct RadioReplayListView: View {
         .listStyle(.insetGrouped)
         .navigationTitle("回听 · \(stationName)")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) {
+            if radio.currentStation != nil || radio.currentProgram != nil {
+                miniBar
+            }
+        }
         .task { await load() }
+    }
+
+    // MARK: - 底部小窗
+
+    private var miniBar: some View {
+        HStack(spacing: 10) {
+            NavigationLink(value: RadioRoute.player) {
+                HStack(spacing: 10) {
+                    StationCover(urlString: miniCover, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(miniTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(miniSubtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button { radio.togglePlayPause() } label: {
+                Image(systemName: radio.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 17))
+                    .frame(width: 34, height: 34)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 2)
+    }
+
+    private var miniCover: String {
+        radio.currentStation?.cover ?? radio.currentProgram?.cover ?? ""
+    }
+
+    private var miniTitle: String {
+        if let station = radio.currentStation { return station.name }
+        if let program = radio.currentProgram { return program.title }
+        return ""
+    }
+
+    private var miniSubtitle: String {
+        if let station = radio.currentStation { return station.subtitle }
+        if let program = radio.currentProgram { return program.stationName }
+        return ""
     }
 
     private var dayChips: some View {
@@ -100,12 +161,22 @@ struct RadioReplayListView: View {
     private func row(_ item: RadioProgramItem) -> some View {
         let key = "\(selectedKey)|\(item.id)"
         let url = urls[key]
+        let identifier = replayIdentifier(item)
+        let playing = radio.currentProgram?.id == identifier && radio.isPlaying
 
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(item.title)
-                    .font(.body)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.title)
+                        .font(.body)
+                        .foregroundStyle(playing ? Color.accentColor : Color.primary)
+                        .lineLimit(1)
+                    if playing {
+                        Image(systemName: "waveform")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
                 Text(item.timeRange)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -117,7 +188,7 @@ struct RadioReplayListView: View {
                 Button {
                     play(item, url: url)
                 } label: {
-                    Image(systemName: "play.circle")
+                    Image(systemName: playing ? "waveform.circle.fill" : "play.circle")
                         .font(.system(size: 22))
                         .foregroundStyle(Color.accentColor)
                 }

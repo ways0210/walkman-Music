@@ -14,6 +14,7 @@ struct RadioPlayerView: View {
     @State private var showPicker = false
     @State private var downloadMessage: String?
     @StateObject private var downloads = RadioDownloadManager.shared
+    @StateObject private var guide = RadioProgramGuide.shared
 
     private var station: RadioStation? { radio.currentStation }
     private var program: RadioProgram? { radio.currentProgram }
@@ -61,6 +62,10 @@ struct RadioPlayerView: View {
             .buttonStyle(.plain)
 
             Spacer(minLength: 24)
+
+            progressArea
+                .padding(.horizontal, 24)
+                .padding(.bottom, 14)
 
             transportControls
 
@@ -242,7 +247,7 @@ struct RadioPlayerView: View {
             tint: isDownloaded ? Color.accentColor : Color.secondary
         ) {
             guard let program, let remote = URL(string: program.audioURL), !program.audioURL.isEmpty else {
-                downloadMessage = "直播节目不能离线，只有央广的回听节目可以下载。"
+                downloadMessage = "直播节目不支持下载，只有回听节目可以下载。"
                 return
             }
             if downloads.isDownloaded(program.id) {
@@ -368,6 +373,21 @@ struct RadioPlayerView: View {
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.red)
                 } else {
+                    // 听回听的时候给一条回直播的捷径，省得退回主界面再点一次
+                    if let last = radio.lastStation {
+                        Button {
+                            radio.play(last)
+                        } label: {
+                            Text("直播")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        .buttonStyle(.plain)
+
+                        Rectangle()
+                            .fill(Color.secondary.opacity(0.3))
+                            .frame(width: 1, height: 10)
+                    }
                     Text("回听")
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -381,6 +401,79 @@ struct RadioPlayerView: View {
     }
 
     // MARK: - 控制
+
+    // MARK: - 进度
+
+    @ViewBuilder
+    private var progressArea: some View {
+        if radio.currentProgram != nil, radio.duration > 0 {
+            // 回听：可以拖动的真进度
+            VStack(spacing: 2) {
+                Slider(
+                    value: Binding(
+                        get: { min(max(radio.currentTime, 0), max(radio.duration, 1)) },
+                        set: { radio.seek(to: $0) }
+                    ),
+                    in: 0...max(radio.duration, 1)
+                )
+                .tint(Color.accentColor)
+
+                HStack {
+                    Text(clockText(radio.currentTime))
+                    Spacer()
+                    Text(clockText(radio.duration))
+                }
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+        } else if let slot = guide.slot {
+            liveProgress(slot)
+        }
+    }
+
+    /// 直播没法拖，就把这一档节目播到哪了显示出来
+    private func liveProgress(_ slot: RadioProgramSlot) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = RadioProgramGuide.secondsSinceMidnight(context.date)
+            let played = min(max(0, now - slot.start), slot.duration)
+            let ratio = slot.duration > 0 ? Double(played) / Double(slot.duration) : 0
+            let remain = max(0, slot.end - now)
+
+            VStack(spacing: 6) {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.18))
+                        Capsule()
+                            .fill(Color.red.opacity(0.75))
+                            .frame(width: max(2, geo.size.width * ratio))
+                    }
+                }
+                .frame(height: 4)
+
+                HStack(spacing: 6) {
+                    Text(slot.title)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Text("\(played / 60)/\(slot.duration / 60) 分钟 · 还剩 \(remain / 60) 分钟")
+                        .monospacedDigit()
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func clockText(_ seconds: Double) -> String {
+        guard seconds.isFinite, seconds >= 0 else { return "00:00" }
+        let total = Int(seconds.rounded())
+        let hours = total / 3600
+        let minutes = (total % 3600) / 60
+        let secs = total % 60
+        if hours > 0 {
+            return String(format: "%d:%02d:%02d", hours, minutes, secs)
+        }
+        return String(format: "%02d:%02d", minutes, secs)
+    }
 
     private var transportControls: some View {
         HStack(spacing: 34) {
