@@ -75,6 +75,20 @@ final class RadioDownloadManager: ObservableObject {
         persist()
     }
 
+    /// 清空全部下载
+    func removeAll() {
+        for item in items {
+            RadioDownloadStore.remove(item.id)
+        }
+        items.removeAll()
+        persist()
+    }
+
+    /// 全部本地文件，用于一次性导出
+    var allLocalURLs: [URL] {
+        items.compactMap { localURL(for: $0.id) }
+    }
+
     var totalSizeText: String {
         RadioDownloadStore.totalSizeText()
     }
