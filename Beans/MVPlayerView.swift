@@ -127,9 +127,18 @@ struct MVPlayerScreen: View {
                 .zIndex(2)
 
             if model.isLoading {
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(1.1)
+                VStack(spacing: 12) {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(1.1)
+                    if !model.cacheHint.isEmpty {
+                        Text(model.cacheHint)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.7))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 30)
+                    }
+                }
             }
 
             if model.failed {
@@ -683,6 +692,8 @@ final class MVPlaybackModel: ObservableObject {
     @Published var failed = false
     /// 失败时给用户看的一句话原因（QQ 取不到地址 / B 站也没兜住等）
     @Published var failureHint: String = ""
+    /// 加载中的一句说明（QQ 视频缓存到百分之几之类）
+    @Published var cacheHint: String = ""
     @Published var showControls = true
     @Published var isTurbo = false
 
@@ -715,12 +726,18 @@ final class MVPlaybackModel: ObservableObject {
         }
     }
 
-    /// 官方源优先：播不通就退回 B 站那条地址，避免按钮亮着却播不出来
-    /// 兜底搜索词：歌名 + 歌手主名，比只搜歌名命中率高又不至于跑偏。
-    private static func fallbackKeyword(_ mv: BiliMV) -> String {
-        let artist = BiliMVMatcher.primaryArtist(mv.author)
-        if artist.isEmpty || artist == mv.title { return mv.title }
-        return "\(mv.title) \(artist)"
+    /// 标题常常是「周杰伦2004无与伦比演唱会《七里香》旋律一响，青春回来了」这种长句，
+    /// 整句拿去搜 B 站什么都搜不到，先取书名号里的歌名，再不行就截前一段。
+    private static func coreSongName(_ title: String) -> String {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let open = clean.range(of: "《"),
+           let close = clean.range(of: "》", range: open.upperBound..<clean.endIndex) {
+            let inner = String(clean[open.upperBound..<close.lowerBound]).trimmingCharacters(in: .whitespaces)
+            if !inner.isEmpty, inner.count <= 30 { return inner }
+        }
+        let head = clean.split(whereSeparator: { "【】[]|｜—_-".contains($0) }).first.map(String.init) ?? clean
+        let trimmed = head.trimmingCharacters(in: .whitespaces)
+        return trimmed.count > 20 ? String(trimmed.prefix(20)) : trimmed
     }
 
     func load(mv: BiliMV) async {
@@ -754,7 +771,7 @@ final class MVPlaybackModel: ObservableObject {
     /// 兜底也要过匹配门槛：宁可不播，也不播一条跟这首歌无关的视频
     private func loadMatchedFallback(_ mv: BiliMV) async -> Bool {
         guard let bvid = await BiliMVClient.shared.firstMatchedPlayable(
-            title: mv.title,
+            title: Self.coreSongName(mv.title),
             artist: BiliMVMatcher.primaryArtist(mv.author),
             duration: Double(mv.durationSeconds)
         ) else { return false }
@@ -764,34 +781,72 @@ final class MVPlaybackModel: ObservableObject {
     private func loadQQMusic(vid: String) async -> Bool {
         isLoading = true
         failed = false
-        let candidates = await QQMusicMVService.shared.playCandidates(vid: vid)
-        guard !candidates.isEmpty else {
+        // QQ 音乐给的是「一个 ts 按字节区间切成几十段」的伪 HLS，直接播常常只出声不出画。
+        // 所以先看本地有没有存过，没有就把整段视频抓到本地，播放器读本地文件，画面才稳。
+        if let local = QQMVCache.shared.cachedVideo(vid: vid) {
+            if await playLocalVideo(local, vid: vid) { return true }
+            QQMVCache.shared.remove(vid: vid)
+        }
+        cacheHint = "正在取 QQ 音乐的视频地址…"
+        guard let split = await QQMusicMVService.shared.source(vid: vid) else {
+            cacheHint = ""
             failureHint = "QQ 音乐这条没取到播放地址，已换 B 站再试"
             isLoading = false
             return false
         }
-        // QQ 是「一个 ts 被切成很多字节段」的 HLS，直接播经常只有声音没画面，
-        // 所以按候选顺序挨个试，第一个能播的才用
-        for url in candidates {
-            let asset = AVURLAsset(url: url)
-            let playable = (try? await asset.load(.isPlayable)) ?? false
-            guard playable else {
-                BeansLogger.shared.log("QQ MV 地址打不开：\(url.absoluteString.prefix(90))", level: .warn)
-                continue
+        let mb = max(split.expectedBytes / 1024 / 1024, 1)
+        cacheHint = "QQ 音乐视频缓存中 0%（约 \(mb)MB，只需一次）"
+        let progress: (Double) -> Void = { [weak self] value in
+            let percent = Int(min(max(value, 0), 1) * 100)
+            DispatchQueue.main.async {
+                self?.cacheHint = "QQ 音乐视频缓存中 \(percent)%（约 \(mb)MB，只需一次）"
             }
-            cid = 0
-            let item = AVPlayerItem(asset: asset)
-            avPlayer.replaceCurrentItem(with: item)
-            avPlayer.play()
-            isPlaying = true
-            isLoading = false
-            failureHint = ""
-            scheduleHide()
-            return true
         }
-        failureHint = "QQ 音乐这条地址打不开，已换 B 站再试"
+        let file = await QQMVCache.shared.download(vid: vid, segments: split.segments, progress: progress)
+        guard let file else {
+            cacheHint = ""
+            failureHint = "QQ 音乐这条视频没下完，已换 B 站再试"
+            isLoading = false
+            return false
+        }
+        cacheHint = ""
+        if await playLocalVideo(file, vid: vid) { return true }
+        QQMVCache.shared.remove(vid: vid)
+        failureHint = "QQ 音乐这条视频本机播不了，已换 B 站再试"
         isLoading = false
         return false
+    }
+
+    /// 播本地抓下来的整段视频：万一是系统不认的 .ts，就先流拷贝成 mp4 再播
+    private func playLocalVideo(_ file: URL, vid: String) async -> Bool {
+        if await prepareLocal(file) { return true }
+        guard file.pathExtension.lowercased() == "ts",
+              let mp4 = await QQMVCache.shared.remux(file, vid: vid) else { return false }
+        return await prepareLocal(mp4)
+    }
+
+    private func prepareLocal(_ file: URL) async -> Bool {
+        let asset = AVURLAsset(url: file)
+        let playable = (try? await asset.load(.isPlayable)) ?? false
+        guard playable else {
+            BeansLogger.shared.log("QQ MV 本地文件打不开：\(file.lastPathComponent)", level: .warn)
+            return false
+        }
+        let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
+        guard !tracks.isEmpty else {
+            BeansLogger.shared.log("QQ MV 本地文件没有画面：\(file.lastPathComponent)", level: .warn)
+            return false
+        }
+        cid = 0
+        let item = AVPlayerItem(asset: asset)
+        avPlayer.replaceCurrentItem(with: item)
+        avPlayer.play()
+        isPlaying = true
+        isLoading = false
+        failureHint = ""
+        cacheHint = ""
+        scheduleHide()
+        return true
     }
 
     private func loadNetease(id: Int) async -> Bool {

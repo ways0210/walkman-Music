@@ -225,6 +225,13 @@ struct QQMVItem {
     let cover: String?
 }
 
+/// 一条 MV 的整段视频切片清单
+struct QQMVSplit {
+    let playlist: URL
+    let segments: [QQMVSegment]
+    let expectedBytes: Int64
+}
+
 final class QQMusicMVService {
     static let shared = QQMusicMVService()
 
@@ -373,6 +380,76 @@ final class QQMusicMVService {
     /// 2. 网页原样的 m3u8
     /// 3. 整段 .ts
     /// 拿到的第一份地址的同时就顺手把改写版的本地 m3u8 生成好。
+    /// 整段视频的切片清单：App 照着这份清单把视频抓到本地再播
+    func source(vid: String) async -> QQMVSplit? {
+        guard !vid.isEmpty else { return nil }
+        playLock.lock()
+        if let cached = splitCache[vid], Date().timeIntervalSince(cached.time) < 600 {
+            playLock.unlock()
+            return cached.split
+        }
+        playLock.unlock()
+
+        guard let page = URL(string: "https://y.qq.com/n/ryqq_v2/mv/\(vid)") else { return nil }
+        let entries = await HiddenWebHarvester.shared.harvest(url: page, waitSeconds: 16) { list in
+            Self.pick(from: list) != nil
+        }
+        guard let found = Self.pick(from: entries) else {
+            BeansLogger.shared.log("QQ MV 取址 \(vid)：线索 \(entries.count) 条，没取到", level: .warn)
+            return nil
+        }
+        guard let text = await Self.fetchText(found) else {
+            BeansLogger.shared.log("QQ MV 取址 \(vid)：清单打不开 \(found.absoluteString.prefix(70))", level: .warn)
+            return nil
+        }
+        let segments = Self.segments(from: text, base: found)
+        guard !segments.isEmpty else {
+            BeansLogger.shared.log("QQ MV 取址 \(vid)：清单里没有切片", level: .warn)
+            return nil
+        }
+        let bytes = segments.reduce(Int64(0)) { $0 + ($1.length ?? 0) }
+        BeansLogger.shared.log(
+            "QQ MV 取址 \(vid)：\(segments.count) 段 共 \(max(bytes / 1024 / 1024, 1))MB",
+            level: .info
+        )
+        let split = QQMVSplit(playlist: found, segments: segments, expectedBytes: bytes)
+        playLock.lock()
+        if splitCache.count > 12 { splitCache.removeAll() }
+        splitCache[vid] = (split, Date())
+        playLock.unlock()
+        return split
+    }
+
+    private var splitCache: [String: (split: QQMVSplit, time: Date)] = [:]
+
+    /// 解析清单：同一个 .ts 被按字节区间切段的写法（#EXT-X-BYTERANGE）也认
+    static func segments(from text: String, base: URL) -> [QQMVSegment] {
+        var result: [QQMVSegment] = []
+        var pendingLength: Int64?
+        var pendingOffset: Int64?
+        var cursor: Int64 = 0
+        for raw in text.split(separator: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            if line.hasPrefix("#EXT-X-BYTERANGE:") {
+                let spec = line.replacingOccurrences(of: "#EXT-X-BYTERANGE:", with: "").split(separator: "@")
+                if let length = Int64(spec.first ?? ""), length > 0 {
+                    pendingLength = length
+                    if spec.count > 1, let offset = Int64(spec[1]) { pendingOffset = offset }
+                }
+                continue
+            }
+            if line.hasPrefix("#") { continue }
+            guard let url = URL(string: line, relativeTo: base)?.absoluteURL else { continue }
+            let offset = pendingOffset ?? (pendingLength != nil ? cursor : nil)
+            result.append(QQMVSegment(url: url, offset: offset, length: pendingLength))
+            if let length = pendingLength, let start = offset { cursor = start + length }
+            pendingLength = nil
+            pendingOffset = nil
+        }
+        return result
+    }
+
     func playCandidates(vid: String) async -> [URL] {
         guard !vid.isEmpty else { return [] }
         playLock.lock()
