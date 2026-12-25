@@ -137,6 +137,13 @@ struct MVPlayerScreen: View {
                     Text("这条视频暂时播不了")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(.white.opacity(0.85))
+                    if !model.failureHint.isEmpty {
+                        Text(model.failureHint)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 28)
+                    }
                     Button {
                         closePlayer()
                     } label: {
@@ -674,6 +681,8 @@ final class MVPlaybackModel: ObservableObject {
     @Published var isLoading = true
     @Published private(set) var cid: Int = 0
     @Published var failed = false
+    /// 失败时给用户看的一句话原因（QQ 取不到地址 / B 站也没兜住等）
+    @Published var failureHint: String = ""
     @Published var showControls = true
     @Published var isTurbo = false
 
@@ -727,12 +736,41 @@ final class MVPlaybackModel: ObservableObject {
             fail()
             return
         }
+        // QQ 音乐官方 MV：开一个看不见的网页把地址抠出来，再交给原生播放器
+        if mv.isQQ, let vid = mv.qqVid {
+            if await loadQQMusic(vid: vid) { return }
+            if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
+               await load(bvid: bvid) {
+                return
+            }
+            failureHint = "QQ 音乐和 B 站都没取到能播的地址"
+            fail()
+            return
+        }
         if await load(bvid: mv.bvid) { return }
         if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
            await load(bvid: bvid) {
             return
         }
         fail()
+    }
+
+    private func loadQQMusic(vid: String) async -> Bool {
+        isLoading = true
+        failed = false
+        guard let url = await QQMusicMVService.shared.playURL(vid: vid) else {
+            failureHint = "QQ 音乐这条没取到播放地址，已换 B 站再试"
+            isLoading = false
+            return false
+        }
+        cid = 0
+        let item = AVPlayerItem(url: url)
+        avPlayer.replaceCurrentItem(with: item)
+        avPlayer.play()
+        isPlaying = true
+        isLoading = false
+        scheduleHide()
+        return true
     }
 
     private func loadNetease(id: Int) async -> Bool {
@@ -749,6 +787,7 @@ final class MVPlaybackModel: ObservableObject {
         avPlayer.play()
         isPlaying = true
         isLoading = false
+        failureHint = ""
         scheduleHide()
         return true
     }
@@ -777,6 +816,7 @@ final class MVPlaybackModel: ObservableObject {
         avPlayer.play()
         isPlaying = true
         isLoading = false
+        failureHint = ""
         if detail.duration > 0 { duration = Double(detail.duration) }
         scheduleHide()
         return true

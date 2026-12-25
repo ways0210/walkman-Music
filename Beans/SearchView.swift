@@ -1473,12 +1473,20 @@ struct SearchView: View {
                         searchResultCache[cacheKey] = SearchResultCacheEntry(songs: [], artists: artists, albums: [], playlists: [])
                     }
                 case .mv:
-                    let mvs = await searchMVResults(keyword: trimmed)
+                    // 第一段：B 站，先出列表先能点
+                    let biliMVs = await searchBiliMVResults(keyword: trimmed)
                     guard !Task.isCancelled, searchRequestID == requestID else { return }
                     await MainActor.run {
                         guard searchRequestID == requestID else { return }
-                        mvResults = mvs
-                        if !mvs.isEmpty { BeansHaptics.success() }
+                        mvResults = biliMVs
+                        if !biliMVs.isEmpty { BeansHaptics.success() }
+                    }
+                    // 第二段：网易云 + QQ 音乐，慢慢往上补，不挡第一屏
+                    let extraMVs = await searchExtraMVResults(keyword: trimmed, excluding: biliMVs)
+                    guard !Task.isCancelled, searchRequestID == requestID else { return }
+                    await MainActor.run {
+                        guard searchRequestID == requestID else { return }
+                        if !extraMVs.isEmpty { mvResults = biliMVs + extraMVs }
                     }
                 case .album:
                     let albums = await catalogAlbums(keyword: trimmed, provider: selectedProvider, limit: 100)
@@ -1785,10 +1793,9 @@ struct SearchView: View {
         .buttonStyle(.plain)
     }
 
-    /// 关键词搜 MV：网易云官方 MV 库优先，再补 B 站
-    /// 视频搜索永远走 B 站（能直链播放）为主、网易云官方 MV 为辅，
-    /// 和上方选的音源平台完全无关：音乐才按平台走，视频只认能播的来源。
-    private func searchMVResults(keyword: String) async -> [BiliMV] {
+    /// 关键词搜 MV：B 站先出（能直链播放），官方库（网易云 / QQ 音乐）随后补上。
+    /// 这样第一屏不等慢的源，列表一出来就能点。
+    private func searchBiliMVResults(keyword: String) async -> [BiliMV] {
         let blocked = ["翻唱", "伴奏", "remix", "dj", "ktv", "鬼畜", "混剪", "片段", "教学", "舞蹈", "reaction"]
         var bili: [BiliMV] = []
         var seenTitles = Set<String>()
@@ -1827,15 +1834,20 @@ struct SearchView: View {
         if bili.isEmpty {
             appendBili(await BiliMVClient.shared.search(keyword: keyword))
         }
+        return bili
+    }
 
-        // 网易云官方 MV 作为补充，排在 B 站后面；播放时取不到直链会自动回 B 站找
-        var netease: [BiliMV] = []
+    /// 官方库补充：网易云先补，QQ 音乐最后补（要开网页取数据，慢几秒）
+    private func searchExtraMVResults(keyword: String, excluding existing: [BiliMV]) async -> [BiliMV] {
+        var seenTitles = Set(existing.map { BiliMVMatcher.normalize($0.title) })
+        var result: [BiliMV] = []
+
         if let hits = try? await NetEaseAPI.shared.searchMVs(keyword: keyword, limit: 20) {
             for item in hits {
                 let key = BiliMVMatcher.normalize(item.name)
                 guard !key.isEmpty, !seenTitles.contains(key) else { continue }
                 seenTitles.insert(key)
-                netease.append(BiliMV(
+                result.append(BiliMV(
                     bvid: "",
                     title: item.name,
                     author: item.artist,
@@ -1849,7 +1861,27 @@ struct SearchView: View {
                 ))
             }
         }
-        return bili + netease
+
+        let qqItems = await QQMusicMVService.shared.search(keyword: keyword, limit: 12)
+        for item in qqItems {
+            let key = BiliMVMatcher.normalize(item.title)
+            guard !key.isEmpty, !seenTitles.contains(key) else { continue }
+            seenTitles.insert(key)
+            result.append(BiliMV(
+                bvid: "",
+                title: item.title,
+                author: item.singer,
+                cover: item.cover,
+                durationSeconds: item.duration,
+                playCount: 0,
+                score: 58,
+                neteaseId: nil,
+                platform: "qq",
+                fallbackBvid: nil,
+                qqVid: item.vid
+            ))
+        }
+        return result
     }
 
     private static func parseMVSeconds(_ text: String) -> Int {

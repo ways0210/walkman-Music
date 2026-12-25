@@ -15,13 +15,17 @@ struct BiliMV: Codable, Equatable, Identifiable {
     var platform: String? = nil
     /// 官方源播不通时退回来的 B 站地址
     var fallbackBvid: String? = nil
+    /// 命中 QQ 音乐官方 MV 时填它的 vid，平台标记为 qq
+    var qqVid: String? = nil
 
     var id: String {
         if platform == "netease", let neteaseId { return "ne-\(neteaseId)" }
+        if platform == "qq", let qqVid, !qqVid.isEmpty { return "qq-\(qqVid)" }
         return bvid
     }
 
     var isNetease: Bool { platform == "netease" && (neteaseId ?? 0) > 0 }
+    var isQQ: Bool { platform == "qq" && (qqVid?.isEmpty == false) }
 
     var coverURL: URL? {
         guard var text = cover, !text.isEmpty else { return nil }
@@ -357,7 +361,7 @@ final class MVEntryCenter: ObservableObject {
         let savedAt: Double
     }
 
-    private static let cacheKey = "beans.mvMatchCache.v1"
+    private static let cacheKey = "beans.mvMatchCache.v2"
     private static let cacheLifetime: Double = 24 * 60 * 60
 
     private var task: Task<Void, Never>?
@@ -392,27 +396,38 @@ final class MVEntryCenter: ObservableObject {
             // 播三秒再搜，划过去切歌不发请求。
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             guard !Task.isCancelled else { return }
-            // 两个源一起问：B 站覆盖全，官方库匹配准，回来之后按同一套分数择优
+
+            // 快的两个源先上：B 站覆盖全、网易云官方库匹配准，同一套分数择优。
+            // 先出结果就先亮 MV 按钮，不让慢的那个把人等住。
             async let biliTask = BiliMVMatcher.find(song: song)
+            async let officialTask = NetEaseMVMatcher.find(song: song, biliFallback: nil)
             let bili = await biliTask
             guard !Task.isCancelled else { return }
-            let official = await NetEaseMVMatcher.find(song: song, biliFallback: bili)
+            let official = await officialTask
             guard !Task.isCancelled else { return }
-            let found: BiliMV?
-            if let official {
-                // 官方分高或打平就用官方（无水印、时长准），否则用 B 站
-                if let bili, bili.score > official.score {
-                    found = bili
-                } else {
-                    found = official
-                }
+
+            var best: BiliMV?
+            if let official, let bili {
+                best = bili.score > official.score ? bili : official
             } else {
-                found = bili
+                best = official ?? bili
             }
-            await MainActor.run {
-                guard let self else { return }
-                self.match = found
-                self.store(CachedMatch(mv: found, savedAt: Date().timeIntervalSince1970), for: key)
+            if let best {
+                await MainActor.run { self?.publish(best, for: key) }
+            }
+
+            // 前面已经有很靠谱的结果（官方库或高分 B 站）就不再多开网页，
+            // 只有没找到、或者分数不够放心时才去问 QQ 音乐；问到了分更高就顶掉
+            if (best?.score ?? 0) < 90 {
+                let qq = await QQMusicMVMatcher.find(song: song)
+                guard !Task.isCancelled else { return }
+                if let qq, qq.score > (best?.score ?? 0) {
+                    best = qq
+                    await MainActor.run { self?.publish(qq, for: key) }
+                }
+            }
+            if best == nil {
+                await MainActor.run { self?.publish(nil, for: key) }
             }
         }
     }
@@ -422,6 +437,13 @@ final class MVEntryCenter: ObservableObject {
         task = nil
         currentKey = ""
         match = nil
+    }
+
+    /// 发布结果：当前歌已经切走就丢掉，避免上一首的结果写到下一首头上
+    private func publish(_ mv: BiliMV?, for key: String) {
+        guard currentKey == key else { return }
+        match = mv
+        store(CachedMatch(mv: mv, savedAt: Date().timeIntervalSince1970), for: key)
     }
 
     private func normalizeSongKey(_ text: String) -> String {
