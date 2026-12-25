@@ -7,7 +7,6 @@ import SwiftUI
 struct RadioPlayerView: View {
     @EnvironmentObject private var radio: RadioManager
     @Environment(\.dismiss) private var dismiss
-    @State private var showPlaylist = false
     @State private var showSleepPicker = false
     @State private var sleepHour = 0
     @State private var sleepMinute = 30
@@ -54,7 +53,22 @@ struct RadioPlayerView: View {
             .padding(.horizontal, 32)
             .accessibilityLabel("查看电台资料")
 
-            Spacer(minLength: 20)
+            NavigationLink(value: RadioRoute.detail) {
+                HStack(spacing: 5) {
+                    Image(systemName: "list.bullet.rectangle")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text("节目单 · 回听")
+                        .font(.system(size: 12.5, weight: .medium))
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 13)
+                .frame(height: 30)
+                .background(Capsule().fill(Color(.secondarySystemBackground)))
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 16)
+
+            Spacer(minLength: 16)
 
             NavigationLink(value: RadioRoute.detail) {
                 titleBlock
@@ -80,9 +94,6 @@ struct RadioPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .sheet(isPresented: $showPlaylist) {
-            playlistSheet
-        }
         .sheet(isPresented: $showSleepPicker) {
             sleepPickerSheet
         }
@@ -92,6 +103,7 @@ struct RadioPlayerView: View {
         .sheet(isPresented: $showPicker) {
             RadioStationPickerView()
                 .environmentObject(radio)
+                .presentationDetents([.medium, .large])
         }
         .alert(
             "提示",
@@ -117,34 +129,11 @@ struct RadioPlayerView: View {
     // MARK: - 头部
 
     private var header: some View {
-        ZStack {
-            Text(program == nil ? "正在播放电台" : "节目回听")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            HStack {
-                Button {
-                    showPicker = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "text.justify")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("电台列表")
-                            .font(.system(size: 12, weight: .medium))
-                    }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 11)
-                    .frame(height: 32)
-                    .background(Capsule().fill(Color(.secondarySystemBackground)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("选择其他电台")
-
-                Spacer()
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
+        Text(program == nil ? "正在播放电台" : "节目回听")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10)
     }
 
     private var sleepPickerSheet: some View {
@@ -210,6 +199,10 @@ struct RadioPlayerView: View {
 
     private var actionBar: some View {
         HStack(alignment: .top, spacing: 0) {
+            actionItem(title: "选台", systemImage: "list.bullet") {
+                showPicker = true
+            }
+
             actionItem(
                 title: radio.hasSleepTimer ? radio.sleepRemainingText : "定时",
                 systemImage: "timer",
@@ -220,10 +213,6 @@ struct RadioPlayerView: View {
 
             actionItem(title: "最近播放", systemImage: "clock.arrow.circlepath") {
                 showHistory = true
-            }
-
-            actionItem(title: "播放列表", systemImage: "list.bullet") {
-                showPlaylist = true
             }
 
             favoriteActionItem
@@ -452,65 +441,4 @@ struct RadioPlayerView: View {
         .padding(.horizontal, 24)
     }
 
-    // MARK: - 播放列表
-
-    private var playlistSheet: some View {
-        NavigationStack {
-            List {
-                if !radio.history.isEmpty {
-                    Section("最近播放") {
-                        ForEach(radio.history) { item in
-                            stationRow(item)
-                        }
-                    }
-                }
-                Section("当前列表") {
-                    if radio.context.isEmpty {
-                        Text("从列表里点一个台，这里就会显示同组的其他台")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(radio.context) { item in
-                            stationRow(item)
-                        }
-                    }
-                }
-            }
-            .navigationTitle("播放列表")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { showPlaylist = false }
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func stationRow(_ item: RadioStation) -> some View {
-        Button {
-            radio.play(item)
-            showPlaylist = false
-        } label: {
-            HStack(spacing: 12) {
-                StationCover(urlString: item.cover, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(item.name)
-                        .font(.body)
-                        .lineLimit(1)
-                    Text(item.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                if radio.currentStation?.resId == item.resId {
-                    Image(systemName: radio.isPlaying ? "waveform" : "pause.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color.accentColor)
-                }
-            }
-        }
-        .buttonStyle(.plain)
-    }
 }
