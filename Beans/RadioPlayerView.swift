@@ -12,6 +12,9 @@ struct RadioPlayerView: View {
     @State private var sleepHour = 0
     @State private var sleepMinute = 30
     @State private var showHistory = false
+    @State private var showPicker = false
+    @State private var downloadMessage: String?
+    @StateObject private var downloads = RadioDownloadManager.shared
 
     private var station: RadioStation? { radio.currentStation }
     private var program: RadioProgram? { radio.currentProgram }
@@ -43,9 +46,13 @@ struct RadioPlayerView: View {
 
             Spacer(minLength: 8)
 
-            StationCover(urlString: artworkURL, size: 268)
-                .shadow(color: .black.opacity(0.18), radius: 26, y: 14)
-                .padding(.horizontal, 32)
+            NavigationLink(value: RadioRoute.detail) {
+                StationCover(urlString: artworkURL, size: 268)
+                    .shadow(color: .black.opacity(0.18), radius: 26, y: 14)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 32)
+            .accessibilityLabel("查看电台资料")
 
             Spacer(minLength: 20)
 
@@ -82,6 +89,21 @@ struct RadioPlayerView: View {
         .sheet(isPresented: $showHistory) {
             historySheet
         }
+        .sheet(isPresented: $showPicker) {
+            RadioStationPickerView()
+                .environmentObject(radio)
+        }
+        .alert(
+            "提示",
+            isPresented: Binding(
+                get: { downloadMessage != nil },
+                set: { if !$0 { downloadMessage = nil } }
+            )
+        ) {
+            Button("知道了", role: .cancel) { downloadMessage = nil }
+        } message: {
+            Text(downloadMessage ?? "")
+        }
         .onAppear {
             // 错误提示只出现一次
             if radio.errorMessage != nil {
@@ -95,11 +117,34 @@ struct RadioPlayerView: View {
     // MARK: - 头部
 
     private var header: some View {
-        Text(program == nil ? "正在播放电台" : "节目回听")
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 10)
+        ZStack {
+            Text(program == nil ? "正在播放电台" : "节目回听")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            HStack {
+                Button {
+                    showPicker = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.justify")
+                            .font(.system(size: 12, weight: .semibold))
+                        Text("电台列表")
+                            .font(.system(size: 12, weight: .medium))
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                    .background(Capsule().fill(Color(.secondarySystemBackground)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("选择其他电台")
+
+                Spacer()
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
     }
 
     private var sleepPickerSheet: some View {
@@ -182,8 +227,10 @@ struct RadioPlayerView: View {
             }
 
             favoriteActionItem
+
+            downloadActionItem
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 8)
     }
 
     private func actionItem(
@@ -208,6 +255,37 @@ struct RadioPlayerView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private var downloadActionItem: some View {
+        let isDownloaded = program.map { downloads.isDownloaded($0.id) } ?? false
+        let isBusy = program.map { downloads.isDownloading($0.id) } ?? false
+
+        actionItem(
+            title: isDownloaded ? "已下载" : (isBusy ? "下载中" : "下载"),
+            systemImage: isDownloaded ? "checkmark.circle.fill" : "arrow.down.circle",
+            tint: isDownloaded ? Color.accentColor : Color.secondary
+        ) {
+            guard let program, let remote = URL(string: program.audioURL), !program.audioURL.isEmpty else {
+                downloadMessage = "直播节目不能离线，只有央广的回听节目可以下载。"
+                return
+            }
+            if downloads.isDownloaded(program.id) {
+                downloadMessage = "这个节目已经下载过了，可以在电台首页的「下载管理」里找到。"
+                return
+            }
+            Task {
+                await downloads.download(
+                    id: program.id,
+                    title: program.title,
+                    stationName: program.stationName,
+                    date: program.date,
+                    cover: program.cover,
+                    remote: remote
+                )
+            }
+        }
     }
 
     @ViewBuilder

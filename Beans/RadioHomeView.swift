@@ -19,9 +19,10 @@ struct RadioHomeView: View {
     @StateObject private var downloads = RadioDownloadManager.shared
 
     @State private var searchText = ""
-    @State private var expandedProvinces: Set<String> = []
-    @State private var expandedCities: Set<String> = []
     @State private var path: [RadioRoute] = []
+    @State private var showFavorites = false
+    @State private var showHistoryPanel = false
+    @State private var showDownloadsPanel = false
 
     private var isSearching: Bool {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -38,12 +39,16 @@ struct RadioHomeView: View {
                     if isSearching {
                         searchSection
                     } else {
-                        favoriteSection
-                        programSection
-                        if !downloads.items.isEmpty {
-                            downloadedSection
+                        quickPanelSection
+                        if showFavorites {
+                            favoriteContentSection
                         }
-                        centralSection
+                        if showHistoryPanel {
+                            historyContentSection
+                        }
+                        if showDownloadsPanel {
+                            downloadContentSection
+                        }
                         regionGridSection
                     }
                 }
@@ -179,15 +184,7 @@ struct RadioHomeView: View {
         Button {
             guard let station = radio.currentStation else { return }
             BeansHaptics.tap()
-            withAnimation(.easeInOut(duration: 0.25)) {
-                expandedProvinces.insert(station.province)
-                expandedCities.insert("\(station.province)/\(station.city)")
-            }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                withAnimation(.easeInOut(duration: 0.35)) {
-                    proxy.scrollTo("station-\(station.resId)", anchor: .center)
-                }
-            }
+            path.append(.region(station.isCentral ? "" : station.province))
         } label: {
             Image(systemName: "scope")
                 .font(.system(size: 16, weight: .semibold))
@@ -225,54 +222,118 @@ struct RadioHomeView: View {
         }
     }
 
-    // MARK: - 我的电台
+    // MARK: - 三个快捷面板
 
-    private var favoriteSection: some View {
+    private var quickPanelSection: some View {
         Section {
-            if radio.favoriteStations.isEmpty {
-                Text("还没有收藏的电台，往下翻到「全国电台」挑一个")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(radio.favoriteStations) { station in
-                            Button {
-                                tune(to: station, context: radio.favoriteStations)
-                            } label: {
-                                FavoriteStationCard(
-                                    station: station,
-                                    isPlaying: radio.currentStation?.resId == station.resId && radio.isPlaying
-                                )
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 6)
-                }
-                .frame(height: 176)
+            HStack(spacing: 10) {
+                quickButton(
+                    title: "我的收藏",
+                    systemImage: "heart.fill",
+                    tint: .pink,
+                    count: radio.favoriteStations.count + radio.favoritePrograms.count,
+                    expanded: $showFavorites
+                )
+                quickButton(
+                    title: "最近播放",
+                    systemImage: "clock.arrow.circlepath",
+                    tint: .blue,
+                    count: radio.history.count,
+                    expanded: $showHistoryPanel
+                )
             }
-        } header: {
-            Text("我的电台")
+            .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 5, trailing: 16))
+            .listRowBackground(Color.clear)
+
+            quickButton(
+                title: "下载管理",
+                systemImage: "arrow.down.circle.fill",
+                tint: .green,
+                count: downloads.items.count,
+                expanded: $showDownloadsPanel
+            )
+            .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 10, trailing: 16))
+            .listRowBackground(Color.clear)
         }
     }
 
-    // MARK: - 我的节目
+    private func quickButton(
+        title: String,
+        systemImage: String,
+        tint: Color,
+        count: Int,
+        expanded: Binding<Bool>
+    ) -> some View {
+        Button {
+            BeansHaptics.tap()
+            withAnimation(.easeInOut(duration: 0.2)) {
+                expanded.wrappedValue.toggle()
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                Text("\(count)")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Image(systemName: expanded.wrappedValue ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(Color(.secondarySystemGroupedBackground))
+            )
+        }
+        .buttonStyle(.plain)
+    }
 
-    private var programSection: some View {
+    // MARK: - 我的收藏（展开）
+
+    private var favoriteContentSection: some View {
         Section {
-            if radio.favoritePrograms.isEmpty {
-                Text("还没有收藏的节目")
+            if radio.favoriteStations.isEmpty && radio.favoritePrograms.isEmpty {
+                Text("还没有收藏。去下面的地区里挑一个台，进播放页点心形收藏。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
+                if !radio.favoriteStations.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 12) {
+                            ForEach(radio.favoriteStations) { station in
+                                Button {
+                                    tune(to: station, context: radio.favoriteStations)
+                                } label: {
+                                    FavoriteStationCard(
+                                        station: station,
+                                        isPlaying: radio.currentStation?.resId == station.resId && radio.isPlaying
+                                    )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    .frame(height: 168)
+                }
+
                 ForEach(radio.favoritePrograms) { program in
                     Button {
                         radio.play(program)
                         if path.last != .player { path.append(.player) }
                     } label: {
                         HStack(spacing: 12) {
-                            StationCover(urlString: program.cover, size: 44)
+                            StationCover(urlString: program.cover, size: 42)
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(program.title)
                                     .font(.body)
@@ -282,50 +343,130 @@ struct RadioHomeView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
-                            Spacer()
+                            Spacer(minLength: 8)
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
         } header: {
-            Text("我的节目")
+            Text("我的收藏")
         }
     }
 
-    // MARK: - 已下载的节目入口
+    // MARK: - 最近播放（展开）
 
-    private var downloadedSection: some View {
+    private var historyContentSection: some View {
         Section {
-            NavigationLink(value: RadioRoute.downloads) {
-                HStack(spacing: 12) {
-                    Image(systemName: "arrow.down.circle.fill")
-                        .font(.system(size: 22))
-                        .foregroundStyle(Color.accentColor)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("已下载的节目")
-                        Text("\(downloads.items.count) 个 · \(downloads.totalSizeText)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+            if radio.history.isEmpty {
+                Text("还没有听过的台")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(radio.history.prefix(15))) { station in
+                    stationRow(station, context: radio.history)
+                }
+            }
+        } header: {
+            HStack {
+                Text("最近播放")
+                Spacer()
+                if !radio.history.isEmpty {
+                    Button("清空") {
+                        radio.clearHistory()
                     }
+                    .font(.caption)
                 }
             }
         }
     }
 
-    // MARK: - 央广
+    // MARK: - 下载管理（展开）
 
-    private var centralSection: some View {
+    private var downloadContentSection: some View {
         Section {
-            ForEach(CentralRadio.stations) { station in
-                stationRow(station, context: CentralRadio.stations)
-                    .id("station-\(station.resId)")
+            if downloads.items.isEmpty {
+                Text("还没有下载的节目。央广的电台资料页里可以下载回听。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(downloads.items) { item in
+                    Button {
+                        radio.play(
+                            RadioProgram(
+                                id: item.id,
+                                title: item.title,
+                                stationName: item.stationName,
+                                broadcastId: "",
+                                date: item.date,
+                                audioURL: "",
+                                duration: 0,
+                                cover: item.cover
+                            )
+                        )
+                        if path.last != .player { path.append(.player) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            StationCover(urlString: item.cover, size: 42)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(item.title)
+                                    .font(.body)
+                                    .lineLimit(1)
+                                Text("\(item.stationName) · \(item.date)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 8)
+                            if let size = RadioDownloadStore.sizeText(for: item.id) {
+                                Text(size)
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing) {
+                        Button(role: .destructive) {
+                            downloads.remove(item.id)
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                        if let local = downloads.localURL(for: item.id) {
+                            ShareLink(item: local) {
+                                Label("导出", systemImage: "square.and.arrow.up")
+                            }
+                            .tint(.blue)
+                        }
+                    }
+                }
+
+                Button {
+                    path.append(.downloads)
+                } label: {
+                    HStack {
+                        Text("全部导出 / 全部删除")
+                            .font(.subheadline)
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .buttonStyle(.plain)
             }
         } header: {
-            Text("中央台")
+            HStack {
+                Text("下载管理")
+                Spacer()
+                if !downloads.items.isEmpty {
+                    Text("\(downloads.items.count) 个 · \(downloads.totalSizeText)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
         } footer: {
-            Text("央广 19 个国家级频率，走央广官方线路；一条不通会自动换下一条。")
+            Text("电台下载和歌曲下载完全分开，只在这里能看到。左滑可以删除或导出。")
         }
     }
 
@@ -400,19 +541,6 @@ struct RadioHomeView: View {
 
     private func openPlayer() {
         if path.last != .player { path.append(.player) }
-    }
-
-    private func expandedBinding(for key: String, in set: Binding<Set<String>>) -> Binding<Bool> {
-        Binding(
-            get: { set.wrappedValue.contains(key) },
-            set: { isOpen in
-                if isOpen {
-                    set.wrappedValue.insert(key)
-                } else {
-                    set.wrappedValue.remove(key)
-                }
-            }
-        )
     }
 }
 
