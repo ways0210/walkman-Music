@@ -228,20 +228,41 @@ final class QQMusicMVService {
 
     private static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
 
-    /// 搜 MV 列表：直接问接口（不用登录、不用签名），比开网页快得多也稳得多。
-    /// 接口不通的时候才退回老办法——开网页挖数据。
+    /// 搜 MV 列表：直接问接口（不用登录、不用签名）。
+    /// 接口偶尔会说「问太快了」，歇一下再问一次；还不行这次就只出别的平台。
     func search(keyword: String, limit: Int = 12) async -> [QQMVItem] {
-        if let items = await requestSearch(keyword: keyword, limit: limit), !items.isEmpty {
-            BeansLogger.shared.log("QQ MV 搜索「\(keyword)」接口命中 \(items.count) 条", level: .debug)
-            return items
+        let key = keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let hit = cached(key) {
+            return Array(hit.prefix(limit))
         }
-        BeansLogger.shared.log("QQ MV 搜索「\(keyword)」接口没结果，改用网页兜底", level: .warn)
-        return await webSearch(keyword: keyword, limit: limit)
+        guard let items = await requestSearch(keyword: keyword, limit: limit) else { return [] }
+        store(items, for: key)
+        BeansLogger.shared.log("QQ MV 搜索「\(keyword)」接口命中 \(items.count) 条", level: .debug)
+        return Array(items.prefix(limit))
+    }
+
+    // MARK: 结果缓存（搜过的词 5 分钟内不再重复问，省得撞限流）
+
+    private var cache: [String: (items: [QQMVItem], time: Date)] = [:]
+    private let cacheLock = NSLock()
+
+    private func cached(_ key: String) -> [QQMVItem]? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        guard let entry = cache[key], Date().timeIntervalSince(entry.time) < 300 else { return nil }
+        return entry.items
+    }
+
+    private func store(_ items: [QQMVItem], for key: String) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if cache.count > 40 { cache.removeAll() }
+        cache[key] = (items, Date())
     }
 
     // MARK: 接口搜索
 
-    private func requestSearch(keyword: String, limit: Int) async -> [QQMVItem]? {
+    private func requestSearch(keyword: String, limit: Int, allowRetry: Bool = true) async -> [QQMVItem]? {
         guard let url = URL(string: "https://u.y.qq.com/cgi-bin/musicu.fcg") else { return nil }
         let payload: [String: Any] = [
             "comm": ["ct": "19", "cv": "1859", "uin": "0"],
@@ -271,6 +292,16 @@ final class QQMusicMVService {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+            let code = ((object["req"] as? [String: Any])?["code"] as? Int) ?? -1
+            if code != 0 {
+                // 2001 = 短时间问太勤，歇一下再问一次
+                if allowRetry {
+                    try? await Task.sleep(nanoseconds: 1_600_000_000)
+                    return await requestSearch(keyword: keyword, limit: limit, allowRetry: false)
+                }
+                BeansLogger.shared.log("QQ MV 接口限流（code \(code)），这次先不出 QQ 结果", level: .warn)
+                return nil
+            }
             return Self.items(fromSearchResponse: object, limit: limit)
         } catch {
             BeansLogger.shared.log("QQ MV 接口搜索失败：\(error.localizedDescription)", level: .warn)
@@ -333,24 +364,7 @@ final class QQMusicMVService {
         return text.replacingOccurrences(of: "http://", with: "https://")
     }
 
-    // MARK: 网页兜底搜索
-
-    private func webSearch(keyword: String, limit: Int) async -> [QQMVItem] {
-        let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-        guard let url = URL(string: "https://y.qq.com/n/ryqq_v2/search?w=\(encoded)&t=mv") else { return [] }
-        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 10) { list in
-            !Self.items(from: list).isEmpty
-        }
-        BeansLogger.shared.log("QQ MV 网页线索 \(entries.count) 条", level: .debug)
-        var items: [QQMVItem] = []
-        var seen = Set<String>()
-        for item in Self.items(from: entries) where !item.vid.isEmpty {
-            guard seen.insert(item.vid).inserted else { continue }
-            items.append(item)
-            if items.count >= limit { break }
-        }
-        return items
-    }
+    // MARK: 播放地址
 
     /// 播放地址：打开这个 MV 的播放页，从它请求的资源里挑一条能播的。
     /// QQ 给的是 HLS（.m3u8），AVPlayer 原生就能播。
