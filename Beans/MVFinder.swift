@@ -27,6 +27,13 @@ struct BiliMV: Codable, Equatable, Identifiable {
     var isNetease: Bool { platform == "netease" && (neteaseId ?? 0) > 0 }
     var isQQ: Bool { platform == "qq" && (qqVid?.isEmpty == false) }
 
+    /// 列表里直接标来源，别把 B 站的视频挂成「官方 MV」
+    var platformLabel: String {
+        if isNetease { return "网易云" }
+        if isQQ { return "QQ 音乐" }
+        return "B 站"
+    }
+
     var coverURL: URL? {
         guard var text = cover, !text.isEmpty else { return nil }
         if text.hasPrefix("//") { text = "https:" + text }
@@ -112,6 +119,28 @@ final class BiliMVClient {
         return (cid, duration)
     }
 
+    /// 回 B 站兜底：只认过分门槛的候选，绝不拿搜索第一条能播的就上。
+    /// 以前是「第一条能播就用」，结果经常播成器材演示、混音室试听那种配歌视频。
+    func firstMatchedPlayable(title: String, artist: String, duration: Double) async -> String? {
+        var tried = 0
+        for query in ["\(title) \(artist) MV", "\(title) \(artist)"] {
+            let items = await search(keyword: query)
+            for item in items {
+                guard let candidate = BiliMVMatcher.score(
+                    item: item,
+                    songName: title,
+                    artist: artist,
+                    songDuration: duration
+                ), candidate.score >= BiliMVMatcher.threshold else { continue }
+                tried += 1
+                if tried > 4 { return nil }
+                guard let detail = await detail(bvid: candidate.bvid) else { continue }
+                if await playURL(bvid: candidate.bvid, cid: detail.cid) != nil { return candidate.bvid }
+            }
+        }
+        return nil
+    }
+
     /// 网易云 MV 取不到直链时，用「歌名 + 歌手」回 B 站临时找一条真能播的。
     /// 只试前几条，避免拖慢进入播放的速度。
     func firstPlayable(keyword: String) async -> String? {
@@ -155,7 +184,16 @@ enum BiliMVMatcher {
     private static let blockWords = [
         "翻唱", "伴奏", "remix", "dj", "ktv", "纯音乐", "钢琴", "吉他",
         "鬼畜", "混剪", "串烧", "慢速", "加速", "8d", "片段", "副歌",
-        "教学", "教程", "reaction", "舞蹈", "合唱", "抄袭", "模仿"
+        "教学", "教程", "reaction", "舞蹈", "合唱", "抄袭", "模仿",
+        // 器材演示、录音棚试听这类「配歌视频」，跟 MV 没关系
+        "混音", "监听", "音箱", "音响", "耳机", "声卡", "麦克风", "录音棚",
+        "工作室", "母带", "试听", "音质", "hifi", "hi-res", "无损", "升频",
+        "调音", "器材", "测评", "开箱", "设备", "对比测试", "声学"
+    ]
+
+    /// UP 主本身是器材 / 音频类账号的一律不要
+    private static let blockAuthors = [
+        "测评", "声学", "音响", "音频", "监听", "器材", "发烧", "开箱", "声卡"
     ]
 
     /// 现场、综艺、饭拍这类降权，官方 MV 才是第一优先。
@@ -230,9 +268,11 @@ enum BiliMVMatcher {
         let blob = normalize(title + " " + author + " " + tag + " " + description)
         guard blob.contains(artistKey) else { return nil }
 
-        // 门槛三：标题带翻唱、伴奏这类词一律不要
+        // 门槛三：标题带翻唱、伴奏、器材演示这类词一律不要
         let lowerTitle = title.lowercased()
         for word in blockWords where lowerTitle.contains(word) { return nil }
+        let lowerAuthor = author.lowercased()
+        for word in blockAuthors where lowerAuthor.contains(word) { return nil }
 
         // 门槛四：时长不能离谱（单曲 MV 不会超过 10 分钟）
         guard seconds > 30, seconds <= 600 else { return nil }

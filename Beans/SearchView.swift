@@ -1779,7 +1779,7 @@ struct SearchView: View {
                         if item.playCount > 0 {
                             Text("\(item.playCount) 播放")
                         }
-                        Text(item.isNetease ? "官方 MV" : "B 站")
+                        Text(item.platformLabel)
                     }
                     .font(BeansFont.appFont(10))
                     .foregroundStyle(Color.beansComment.opacity(0.8))

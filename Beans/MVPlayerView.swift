@@ -726,33 +726,39 @@ final class MVPlaybackModel: ObservableObject {
     func load(mv: BiliMV) async {
         if mv.isNetease, let id = mv.neteaseId {
             if await loadNetease(id: id) { return }
-            if let fallback = mv.fallbackBvid, !fallback.isEmpty {
-                if await load(bvid: fallback) { return }
-            }
-            if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
-               await load(bvid: bvid) {
-                return
-            }
+            if let fallback = mv.fallbackBvid, !fallback.isEmpty, await load(bvid: fallback) { return }
+            // 官方源取不到就去 B 站严格找同一首，找不到就老实报错，
+            // 不再像以前那样随手播一条不相关的视频
+            failureHint = "网易云这条没取到地址，正在 B 站找同一首"
+            if await loadMatchedFallback(mv) { return }
+            failureHint = "这条官方 MV 取不到播放地址，换成 B 站来源再看"
             fail()
             return
         }
         // QQ 音乐官方 MV：开一个看不见的网页把地址抠出来，再交给原生播放器
         if mv.isQQ, let vid = mv.qqVid {
             if await loadQQMusic(vid: vid) { return }
-            if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
-               await load(bvid: bvid) {
-                return
-            }
+            failureHint = "QQ 音乐这条没取到地址，正在 B 站找同一首"
+            if await loadMatchedFallback(mv) { return }
             failureHint = "QQ 音乐和 B 站都没取到能播的地址"
             fail()
             return
         }
         if await load(bvid: mv.bvid) { return }
-        if let bvid = await BiliMVClient.shared.firstPlayable(keyword: Self.fallbackKeyword(mv)),
-           await load(bvid: bvid) {
-            return
-        }
+        failureHint = "B 站这条播放地址失效，正在换一条"
+        if await loadMatchedFallback(mv) { return }
+        failureHint = "B 站这条暂时播不了"
         fail()
+    }
+
+    /// 兜底也要过匹配门槛：宁可不播，也不播一条跟这首歌无关的视频
+    private func loadMatchedFallback(_ mv: BiliMV) async -> Bool {
+        guard let bvid = await BiliMVClient.shared.firstMatchedPlayable(
+            title: mv.title,
+            artist: BiliMVMatcher.primaryArtist(mv.author),
+            duration: Double(mv.durationSeconds)
+        ) else { return false }
+        return await load(bvid: bvid)
     }
 
     private func loadQQMusic(vid: String) async -> Bool {

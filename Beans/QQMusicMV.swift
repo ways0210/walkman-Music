@@ -22,14 +22,20 @@ final class HiddenWebHarvester {
       if (window.__beansHooked) { return; }
       window.__beansHooked = true;
       window.__beansBuff = [];
+      window.__beansSeen = {};
       function push(u, b) {
         try {
           u = String(u || ''); b = String(b || '');
-          var keep = /mv|video|stream|qqmusic|\.mp4|\.m3u8/i.test(u)
+          var keep = /^DOM:|^MEDIA:|mv|video|stream|qqmusic|\.mp4|\.m3u8/i.test(u)
                   || /"vid"|mvlist|video_info|\.mp4|\.m3u8/i.test(b);
           if (!keep) { return; }
-          window.__beansBuff.push({ u: u.slice(0, 2000), b: b.slice(0, 160000) });
-          if (window.__beansBuff.length > 60) { window.__beansBuff.shift(); }
+          // 同一条只留一次，否则 DOM 每秒重抓会把接口 JSON 挤出去
+          var key = u + '#' + (b ? b.length : 0);
+          if (window.__beansSeen[key]) { return; }
+          window.__beansSeen[key] = 1;
+          // 响应体不能截太狠，截断了 JSON 就解析不出来
+          window.__beansBuff.push({ u: u.slice(0, 2000), b: b.slice(0, 600000) });
+          if (window.__beansBuff.length > 12) { window.__beansBuff.shift(); }
         } catch (e) {}
       }
       var rawFetch = window.fetch;
@@ -60,6 +66,32 @@ final class HiddenWebHarvester {
           for (var i = 0; i < list.length; i++) {
             var src = list[i].currentSrc || list[i].src;
             if (src) { push('MEDIA:' + src, ''); }
+          }
+        } catch (e) {}
+        // 搜索页默认可能停在「单曲」，帮它点一下 MV 这个标签（只点一次）
+        if (!window.__beansTabDone) {
+          try {
+            var tabs = document.querySelectorAll('a, button, li, div, span');
+            for (var k = 0; k < tabs.length; k++) {
+              var t = (tabs[k].innerText || '').trim();
+              var box = tabs[k].getBoundingClientRect();
+              if ((t === 'MV' || t === 'MV视频') && box.height > 0 && box.height < 60 && box.width < 140) {
+                tabs[k].click();
+                window.__beansTabDone = true;
+                break;
+              }
+            }
+          } catch (e) {}
+        }
+        // 接口数据拿不到时，直接把页面里 MV 链接和文字抓出来兜底
+        try {
+          var links = document.querySelectorAll('a[href*="/mv/"]');
+          for (var j = 0; j < links.length; j++) {
+            var href = links[j].getAttribute('href') || '';
+            var m = /\/mv\/([0-9A-Za-z]+)/.exec(href);
+            if (!m) { continue; }
+            var txt = (links[j].innerText || links[j].textContent || '').replace(/\s+/g, ' ').slice(0, 160);
+            push('DOM:' + m[1] + '|' + txt, '');
           }
         } catch (e) {}
       }, 900);
@@ -178,7 +210,7 @@ final class QQMusicMVService {
     /// 搜 MV 列表：页面自己的请求里就有 vid / 歌名 / 歌手，直接挖出来
     func search(keyword: String, limit: Int = 12) async -> [QQMVItem] {
         guard let url = Self.searchURL(keyword) else { return [] }
-        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 9) { list in
+        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 12) { list in
             !Self.items(from: list).isEmpty
         }
         BeansLogger.shared.log("QQ MV 网页线索 \(entries.count) 条", level: .debug)
@@ -212,9 +244,30 @@ final class QQMusicMVService {
     static func items(from entries: [NetEntry]) -> [QQMVItem] {
         var results: [QQMVItem] = []
         for entry in entries {
-            results.append(contentsOf: items(fromBody: entry.body))
+            if entry.url.hasPrefix("DOM:") {
+                if let item = item(fromDOM: entry.url) { results.append(item) }
+            } else {
+                results.append(contentsOf: items(fromBody: entry.body))
+            }
         }
         return results
+    }
+
+    /// 兜底：DOM 里抓到的 "DOM:vid|歌名 歌手" 这种线索
+    private static func item(fromDOM text: String) -> QQMVItem? {
+        let payload = String(text.dropFirst(4))
+        let parts = payload.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let first = parts.first else { return nil }
+        let vid = String(first).trimmingCharacters(in: .whitespaces)
+        guard !vid.isEmpty else { return nil }
+        let rawText = parts.count > 1 ? String(parts[1]) : ""
+        let pieces = rawText
+            .split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "·" })
+            .map(String.init)
+            .filter { !$0.isEmpty }
+        guard let title = pieces.first, !title.isEmpty else { return nil }
+        let singer = pieces.count > 1 ? pieces[1] : ""
+        return QQMVItem(vid: vid, title: title, singer: singer, duration: 0, cover: nil)
     }
 
     private static func items(fromBody body: String) -> [QQMVItem] {
@@ -245,10 +298,13 @@ final class QQMusicMVService {
             if let vid = vidText ?? vidNumber, !vid.isEmpty {
                 let title = (dict["title"] as? String)
                     ?? (dict["mv_name"] as? String)
+                    ?? (dict["mvname"] as? String)
+                    ?? (dict["songname"] as? String)
                     ?? (dict["name"] as? String)
                     ?? ""
                 let singer = (dict["singername"] as? String)
                     ?? (dict["singer_name"] as? String)
+                    ?? (dict["singerName"] as? String)
                     ?? (dict["singer"] as? String)
                     ?? ""
                 if !title.isEmpty {
