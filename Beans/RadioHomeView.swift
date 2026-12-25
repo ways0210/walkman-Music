@@ -424,34 +424,29 @@ struct RadioHomeView: View {
                                     }
                                 }
                                 Spacer(minLength: 8)
-                                if let size = RadioDownloadStore.sizeText(for: item.id) {
-                                    Text(size)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                VStack(alignment: .trailing, spacing: 4) {
+                                    if exportingId == item.id {
+                                        ProgressView()
+                                            .frame(width: 20, height: 20)
+                                    } else if item.canPlayInside {
+                                        Image(systemName: "play.circle.fill")
+                                            .font(.system(size: 22))
+                                            .foregroundStyle(Color.accentColor)
+                                    } else {
+                                        Image(systemName: "exclamationmark.circle")
+                                            .font(.system(size: 20))
+                                            .foregroundStyle(Color.secondary.opacity(0.6))
+                                    }
+                                    if let size = RadioDownloadStore.sizeText(for: item.id) {
+                                        Text(size)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
                             }
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-
-                        Button {
-                            playDownload(item)
-                        } label: {
-                            if exportingId == item.id {
-                                ProgressView()
-                                    .frame(width: 22, height: 22)
-                            } else if item.canPlayInside {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.system(size: 22))
-                                    .foregroundStyle(Color.accentColor)
-                            } else {
-                                Image(systemName: "exclamationmark.circle")
-                                    .font(.system(size: 20))
-                                    .foregroundStyle(Color.secondary.opacity(0.6))
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!item.canPlayInside)
 
                         Menu {
                             Button {
@@ -465,23 +460,11 @@ struct RadioHomeView: View {
                                 Label("删除", systemImage: "trash")
                             }
                         } label: {
-                            Image(systemName: "ellipsis.circle")
-                                .font(.system(size: 18))
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(Color.secondary)
-                                .frame(width: 26, height: 26)
+                                .frame(width: 30, height: 30)
                                 .contentShape(Rectangle())
-                        }
-                    }
-                    .contextMenu {
-                        Button {
-                            Task { await exportDownload(item) }
-                        } label: {
-                            Label("导出", systemImage: "square.and.arrow.up")
-                        }
-                        Button(role: .destructive) {
-                            downloads.remove(item.id)
-                        } label: {
-                            Label("删除", systemImage: "trash")
                         }
                     }
                 }
@@ -511,7 +494,7 @@ struct RadioHomeView: View {
                 }
             }
         } footer: {
-            Text("电台下载和歌曲下载完全分开，只在这里能看到。点右边的 ⋯（或长按）可以导出或删除。")
+            Text("电台下载和歌曲下载完全分开，只在这里能看到。点右边的 ⋯ 可以导出或删除。")
         }
     }
 

@@ -112,6 +112,17 @@ struct RadioPlayerView: View {
             }
         }
         .alert(
+            "录音",
+            isPresented: Binding(
+                get: { recorder.message != nil },
+                set: { if !$0 { recorder.message = nil } }
+            )
+        ) {
+            Button("知道了", role: .cancel) { recorder.message = nil }
+        } message: {
+            Text(recorder.message ?? "")
+        }
+        .alert(
             "提示",
             isPresented: Binding(
                 get: { downloadMessage != nil },
@@ -449,6 +460,22 @@ struct RadioPlayerView: View {
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
                 .background(Capsule().fill(Color.red))
+            }
+            .buttonStyle(.plain)
+        } else if recorder.isPreparing {
+            Button {
+                recorder.cancel()
+            } label: {
+                HStack(spacing: 5) {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("接通中")
+                }
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(Color.red)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(Color.red.opacity(0.12)))
             }
             .buttonStyle(.plain)
         } else {

@@ -46,7 +46,7 @@ struct RadioDownloadListView: View {
                         Text(downloads.totalSizeText)
                     }
                 } footer: {
-                    Text("长按一条可以导出或删除。导出的文件会存成标准 m4a，别的播放器也能直接打开。")
+                    Text("点右边的 ⋯ 可以导出或删除。导出的文件会存成标准 m4a，别的播放器也能直接打开。")
                 }
             }
         }
@@ -168,23 +168,11 @@ struct RadioDownloadListView: View {
                     Label("删除", systemImage: "trash")
                 }
             } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18))
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.secondary)
-                    .frame(width: 28, height: 28)
+                    .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
-            }
-        }
-        .contextMenu {
-            Button {
-                Task { await export(item) }
-            } label: {
-                Label("导出", systemImage: "square.and.arrow.up")
-            }
-            Button(role: .destructive) {
-                downloads.remove(item.id)
-            } label: {
-                Label("删除", systemImage: "trash")
             }
         }
     }
