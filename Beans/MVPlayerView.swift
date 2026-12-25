@@ -761,6 +761,15 @@ final class MVPlaybackModel: ObservableObject {
             fail()
             return
         }
+        // 酷狗：网页版给的是标准 mp4，取到地址直接播
+        if mv.isKugou, let hash = mv.kugouHash {
+            if await loadKugou(hash: hash) { return }
+            failureHint = "酷狗这条没取到地址，正在 B 站找同一首"
+            if await loadMatchedFallback(mv) { return }
+            failureHint = "酷狗和 B 站都没取到能播的地址"
+            fail()
+            return
+        }
         if await load(bvid: mv.bvid) { return }
         failureHint = "B 站这条播放地址失效，正在换一条"
         if await loadMatchedFallback(mv) { return }
@@ -800,6 +809,30 @@ final class MVPlaybackModel: ObservableObject {
         }
         cacheHint = ""
         failureHint = "QQ 音乐这条没取到能播的地址，已换 B 站再试"
+        isLoading = false
+        return false
+    }
+
+    /// 酷狗：网页版播放器给的是标准 mp4，取到地址直接交给播放器
+    private func loadKugou(hash: String) async -> Bool {
+        isLoading = true
+        failed = false
+        cacheHint = "正在取酷狗的视频地址…"
+        for attempt in 0..<2 {
+            guard let url = await KugouMVService.shared.playURL(hash: hash, refresh: attempt > 0) else {
+                continue
+            }
+            let asset = AVURLAsset(url: url)
+            let playable = (try? await asset.load(.isPlayable)) ?? false
+            if playable {
+                startPlaying(asset)
+                return true
+            }
+            BeansLogger.shared.log("酷狗 MV 第 \(attempt + 1) 次地址播不了", level: .warn)
+            KugouMVService.shared.dropCached(hash: hash)
+            cacheHint = "正在重新取酷狗的视频地址…"
+        }
+        cacheHint = ""
         isLoading = false
         return false
     }

@@ -17,20 +17,25 @@ struct BiliMV: Codable, Equatable, Identifiable {
     var fallbackBvid: String? = nil
     /// 命中 QQ 音乐官方 MV 时填它的 vid，平台标记为 qq
     var qqVid: String? = nil
+    /// 命中酷狗 MV 时填它的 hash，平台标记为 kugou
+    var kugouHash: String? = nil
 
     var id: String {
         if platform == "netease", let neteaseId { return "ne-\(neteaseId)" }
         if platform == "qq", let qqVid, !qqVid.isEmpty { return "qq-\(qqVid)" }
+        if platform == "kugou", let kugouHash, !kugouHash.isEmpty { return "kg-\(kugouHash)" }
         return bvid
     }
 
     var isNetease: Bool { platform == "netease" && (neteaseId ?? 0) > 0 }
     var isQQ: Bool { platform == "qq" && (qqVid?.isEmpty == false) }
+    var isKugou: Bool { platform == "kugou" && (kugouHash?.isEmpty == false) }
 
     /// 列表里直接标来源，别把 B 站的视频挂成「官方 MV」
     var platformLabel: String {
         if isNetease { return "网易云" }
         if isQQ { return "QQ 音乐" }
+        if isKugou { return "酷狗音乐" }
         return "B 站"
     }
 

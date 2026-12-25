@@ -1881,6 +1881,26 @@ struct SearchView: View {
                 qqVid: item.vid
             ))
         }
+
+        let kugouItems = await KugouMVService.shared.search(keyword: keyword, limit: 12)
+        for item in kugouItems {
+            let key = BiliMVMatcher.normalize(item.title)
+            guard !key.isEmpty, !seenTitles.contains(key) else { continue }
+            seenTitles.insert(key)
+            result.append(BiliMV(
+                bvid: "",
+                title: item.title,
+                author: item.singer,
+                cover: item.cover,
+                durationSeconds: item.duration,
+                playCount: 0,
+                score: 56,
+                neteaseId: nil,
+                platform: "kugou",
+                fallbackBvid: nil,
+                kugouHash: item.hash
+            ))
+        }
         return result
     }
 
