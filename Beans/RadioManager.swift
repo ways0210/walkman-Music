@@ -36,6 +36,10 @@ final class RadioManager: ObservableObject {
 
     @Published private(set) var favoriteStations: [RadioStation] = []
     @Published private(set) var favoritePrograms: [RadioProgram] = []
+    /// 最近听过的台（新的在前，最多 24 个）
+    @Published private(set) var history: [RadioStation] = []
+    /// 切台范围：用户是从哪一份列表里点进来的，上一台/下一台和播放列表都按它走
+    @Published private(set) var context: [RadioStation] = []
 
     private var player: AVPlayer?
     private var statusObservation: NSKeyValueObservation?
@@ -52,11 +56,41 @@ final class RadioManager: ObservableObject {
     private let defaults = UserDefaults.standard
     private let stationKey = "beans.radio.favorites.v1"
     private let programKey = "beans.radio.programs.v1"
+    private let historyKey = "beans.radio.history.v1"
+    private let lastStationKey = "beans.radio.last.v1"
 
     private init() {
         favoriteStations = Self.decode([RadioStation].self, key: stationKey) ?? []
         favoritePrograms = Self.decode([RadioProgram].self, key: programKey) ?? []
+        history = Self.decode([RadioStation].self, key: historyKey) ?? []
         installObservers()
+    }
+
+    // MARK: - 切台范围与历史
+
+    /// 设定切台范围。用户在哪儿点的台，上下台就在哪儿轮。
+    func setContext(_ stations: [RadioStation]) {
+        context = stations
+    }
+
+    /// 当前是否还能切台
+    var canStep: Bool {
+        currentStation != nil && RadioStationCatalog.all.count > 1
+    }
+
+    /// 记一笔播放历史（同一个台不重复，最多留 24 个）
+    private func recordHistory(_ station: RadioStation) {
+        var list = history.filter { $0.resId != station.resId }
+        list.insert(station, at: 0)
+        if list.count > 24 { list = Array(list.prefix(24)) }
+        history = list
+        persist(history, key: historyKey)
+    }
+
+    /// 清空播放历史
+    func clearHistory() {
+        history = []
+        persist(history, key: historyKey)
     }
 
     // MARK: - 与音乐的联动（不改动 PlayerManager 的代码）
@@ -88,7 +122,16 @@ final class RadioManager: ObservableObject {
     func present() {
         guard !isPresented else { return }
         pauseMusicIfNeeded()
+        restoreLastStationIfNeeded()
         isPresented = true
+    }
+
+    /// 恢复上次听的那个台：只恢复成「待播」状态，不出声，点一下才播。
+    private func restoreLastStationIfNeeded() {
+        guard currentStation == nil, currentProgram == nil else { return }
+        if let last = Self.decode(RadioStation.self, key: lastStationKey) {
+            currentStation = last
+        }
     }
 
     /// 从左上角返回音乐：电台立即停止，界面收回去。
@@ -106,6 +149,8 @@ final class RadioManager: ObservableObject {
             return
         }
         currentProgram = nil
+        recordHistory(station)
+        persist(station, key: lastStationKey)
         startPlayback(url: url, title: station.name, subtitle: station.subtitle, artworkURL: station.cover)
         currentStation = station
     }
@@ -176,7 +221,16 @@ final class RadioManager: ObservableObject {
     }
 
     func togglePlayPause() {
-        isPlaying ? pause() : resume()
+        if isPlaying {
+            pause()
+            return
+        }
+        // App 重启后恢复出来的台还没有播放器，重新拉起一次
+        if player == nil, let station = currentStation {
+            play(station)
+            return
+        }
+        resume()
     }
 
     /// 彻底停止（退出电台页面、或开始播音乐时调用）
@@ -227,12 +281,23 @@ final class RadioManager: ObservableObject {
     }
 
     private func step(by offset: Int) {
-        guard favoriteStations.count > 1,
-              let current = currentStation,
-              let index = favoriteStations.firstIndex(where: { $0.resId == current.resId })
-        else { return }
-        let count = favoriteStations.count
-        let next = favoriteStations[(index + offset + count) % count]
+        guard let current = currentStation else { return }
+
+        // 优先按用户点进来的那份列表轮；没有就用同一个城市的台；再没有就全国轮
+        var pool = context
+        if pool.count <= 1 {
+            let sameCity = RadioStationCatalog.stations(in: current.province, city: current.city)
+            pool = sameCity.count > 1 ? sameCity : RadioStationCatalog.all
+        }
+        guard pool.count > 1 else { return }
+        guard let index = pool.firstIndex(where: { $0.resId == current.resId }) else {
+            // 当前台不在范围里，直接从头播一个
+            if let first = pool.first { play(first) }
+            return
+        }
+        let count = pool.count
+        let next = pool[(index + offset + count) % count]
+        guard next.resId != current.resId else { return }
         play(next)
     }
 

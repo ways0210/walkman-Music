@@ -7,6 +7,7 @@ import SwiftUI
 struct RadioPlayerView: View {
     @EnvironmentObject private var radio: RadioManager
     @Environment(\.dismiss) private var dismiss
+    @State private var showPlaylist = false
 
     private var station: RadioStation? { radio.currentStation }
     private var program: RadioProgram? { radio.currentProgram }
@@ -50,7 +51,11 @@ struct RadioPlayerView: View {
 
             transportControls
 
-            Spacer(minLength: 28)
+            Spacer(minLength: 16)
+
+            historyStrip
+
+            Spacer(minLength: 20)
 
             if let message = radio.errorMessage {
                 Text(message)
@@ -62,6 +67,9 @@ struct RadioPlayerView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        .sheet(isPresented: $showPlaylist) {
+            playlistSheet
+        }
         .onAppear {
             // 错误提示只出现一次
             if radio.errorMessage != nil {
@@ -75,30 +83,29 @@ struct RadioPlayerView: View {
     // MARK: - 头部
 
     private var header: some View {
-        HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color(.secondarySystemBackground)))
-            }
-            .buttonStyle(.plain)
-
-            Spacer()
-
+        ZStack {
             Text(program == nil ? "正在播放电台" : "节目回听")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
 
-            Spacer()
-
-            favoriteButton
+            HStack(spacing: 8) {
+                Spacer()
+                Button {
+                    showPlaylist = true
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color(.secondarySystemBackground)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("播放列表")
+                favoriteButton
+            }
         }
         .padding(.horizontal, 20)
-        .padding(.top, 12)
+        .padding(.top, 8)
     }
 
     @ViewBuilder
@@ -176,10 +183,10 @@ struct RadioPlayerView: View {
             } label: {
                 Image(systemName: "backward.end.fill")
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(radio.favoriteStations.count > 1 ? Color.primary : Color.secondary.opacity(0.35))
+                    .foregroundStyle(radio.canStep ? Color.primary : Color.secondary.opacity(0.35))
             }
             .buttonStyle(.plain)
-            .disabled(radio.favoriteStations.count <= 1)
+            .disabled(!radio.canStep)
 
             Button {
                 radio.togglePlayPause()
@@ -205,11 +212,124 @@ struct RadioPlayerView: View {
             } label: {
                 Image(systemName: "forward.end.fill")
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(radio.favoriteStations.count > 1 ? Color.primary : Color.secondary.opacity(0.35))
+                    .foregroundStyle(radio.canStep ? Color.primary : Color.secondary.opacity(0.35))
             }
             .buttonStyle(.plain)
-            .disabled(radio.favoriteStations.count <= 1)
+            .disabled(!radio.canStep)
         }
         .padding(.horizontal, 24)
+    }
+
+    // MARK: - 最近播放
+
+    @ViewBuilder
+    private var historyStrip: some View {
+        if !radio.history.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("最近播放")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button("清空") {
+                        radio.clearHistory()
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 28)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(radio.history) { item in
+                            Button {
+                                radio.play(item)
+                            } label: {
+                                VStack(spacing: 5) {
+                                    StationCover(urlString: item.cover, size: 52)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                .stroke(
+                                                    radio.currentStation?.resId == item.resId
+                                                        ? Color.accentColor : Color.clear,
+                                                    lineWidth: 2
+                                                )
+                                        )
+                                    Text(item.name)
+                                        .font(.system(size: 9))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                        .frame(width: 56)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 28)
+                }
+            }
+        }
+    }
+
+    // MARK: - 播放列表
+
+    private var playlistSheet: some View {
+        NavigationStack {
+            List {
+                if !radio.history.isEmpty {
+                    Section("最近播放") {
+                        ForEach(radio.history) { item in
+                            stationRow(item)
+                        }
+                    }
+                }
+                Section("当前列表") {
+                    if radio.context.isEmpty {
+                        Text("从列表里点一个台，这里就会显示同组的其他台")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ForEach(radio.context) { item in
+                            stationRow(item)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("播放列表")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showPlaylist = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func stationRow(_ item: RadioStation) -> some View {
+        Button {
+            radio.play(item)
+            showPlaylist = false
+        } label: {
+            HStack(spacing: 12) {
+                StationCover(urlString: item.cover, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name)
+                        .font(.body)
+                        .lineLimit(1)
+                    Text(item.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if radio.currentStation?.resId == item.resId {
+                    Image(systemName: radio.isPlaying ? "waveform" : "pause.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+            }
+        }
+        .buttonStyle(.plain)
     }
 }

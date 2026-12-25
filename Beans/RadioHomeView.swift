@@ -23,40 +23,158 @@ struct RadioHomeView: View {
         !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var hasNowPlaying: Bool {
+        radio.currentStation != nil || radio.currentProgram != nil
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
-            List {
-                if isSearching {
-                    searchSection
-                } else {
-                    favoriteSection
-                    programSection
-                    catalogSection
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("电台")
-            .navigationBarTitleDisplayMode(.large)
-            .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "台名、城市或频率")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button {
-                        radio.exit()
-                    } label: {
-                        HStack(spacing: 2) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 16, weight: .semibold))
-                            Text("返回")
-                        }
+            ScrollViewReader { proxy in
+                List {
+                    if isSearching {
+                        searchSection
+                    } else {
+                        favoriteSection
+                        programSection
+                        catalogSection
                     }
-                    .accessibilityLabel("返回音乐")
                 }
-            }
-            .navigationDestination(for: RadioRoute.self) { _ in
-                RadioPlayerView()
-                    .environmentObject(radio)
+                .listStyle(.insetGrouped)
+                .navigationTitle("电台")
+                .navigationBarTitleDisplayMode(.large)
+                .searchable(text: $searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "台名、城市或频率")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            radio.exit()
+                        } label: {
+                            HStack(spacing: 2) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 16, weight: .semibold))
+                                Text("返回")
+                            }
+                        }
+                        .accessibilityLabel("返回音乐")
+                    }
+                }
+                .safeAreaInset(edge: .bottom) {
+                    if hasNowPlaying {
+                        miniPlayer
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if radio.currentStation != nil && !isSearching {
+                        locateButton(proxy: proxy)
+                    }
+                }
+                .navigationDestination(for: RadioRoute.self) { _ in
+                    RadioPlayerView()
+                        .environmentObject(radio)
+                }
             }
         }
+    }
+
+    // MARK: - 底部正在播放的小条
+
+    private var miniPlayer: some View {
+        HStack(spacing: 10) {
+            Button {
+                openPlayer()
+            } label: {
+                HStack(spacing: 10) {
+                    StationCover(urlString: miniCover, size: 42)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(miniTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text(miniSubtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+
+            Button { radio.previousStation() } label: {
+                Image(systemName: "backward.fill")
+                    .font(.system(size: 15))
+                    .frame(width: 30, height: 34)
+            }
+            .buttonStyle(.plain)
+            .disabled(!radio.canStep)
+
+            Button { radio.togglePlayPause() } label: {
+                Image(systemName: radio.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 17))
+                    .frame(width: 32, height: 34)
+            }
+            .buttonStyle(.plain)
+
+            Button { radio.nextStation() } label: {
+                Image(systemName: "forward.fill")
+                    .font(.system(size: 15))
+                    .frame(width: 30, height: 34)
+            }
+            .buttonStyle(.plain)
+            .disabled(!radio.canStep)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+
+    private var miniCover: String {
+        radio.currentStation?.cover ?? radio.currentProgram?.cover ?? ""
+    }
+
+    private var miniTitle: String {
+        if let station = radio.currentStation { return station.name }
+        if let program = radio.currentProgram { return program.title }
+        return ""
+    }
+
+    private var miniSubtitle: String {
+        if let station = radio.currentStation { return station.subtitle }
+        if let program = radio.currentProgram { return program.stationName }
+        return ""
+    }
+
+    // MARK: - 定位按钮
+
+    private func locateButton(proxy: ScrollViewProxy) -> some View {
+        Button {
+            guard let station = radio.currentStation else { return }
+            BeansHaptics.tap()
+            withAnimation(.easeInOut(duration: 0.25)) {
+                expandedProvinces.insert(station.province)
+                expandedCities.insert("\(station.province)/\(station.city)")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    proxy.scrollTo("station-\(station.resId)", anchor: .center)
+                }
+            }
+        } label: {
+            Image(systemName: "scope")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(Color.accentColor))
+                .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+        }
+        .padding(.trailing, 18)
+        .padding(.bottom, 88)
+        .accessibilityLabel("定位到正在播放的电台")
     }
 
     // MARK: - 搜索结果
@@ -70,7 +188,7 @@ struct RadioHomeView: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(results.prefix(60)) { station in
-                    stationRow(station)
+                    stationRow(station, context: results)
                 }
                 if results.count > 60 {
                     Text("还有 \(results.count - 60) 个结果，把关键词再写具体一点")
@@ -96,7 +214,7 @@ struct RadioHomeView: View {
                     HStack(spacing: 12) {
                         ForEach(radio.favoriteStations) { station in
                             Button {
-                                tune(to: station)
+                                tune(to: station, context: radio.favoriteStations)
                             } label: {
                                 FavoriteStationCard(
                                     station: station,
@@ -160,7 +278,11 @@ struct RadioHomeView: View {
                     ForEach(RadioStationCatalog.cities(in: province), id: \.self) { city in
                         DisclosureGroup(isExpanded: expandedBinding(for: "\(province)/\(city)", in: $expandedCities)) {
                             ForEach(RadioStationCatalog.stations(in: province, city: city)) { station in
-                                stationRow(station)
+                                stationRow(
+                                    station,
+                                    context: RadioStationCatalog.stations(in: province, city: city)
+                                )
+                                .id("station-\(station.resId)")
                             }
                         } label: {
                             Text(city)
@@ -186,9 +308,9 @@ struct RadioHomeView: View {
 
     // MARK: - 行
 
-    private func stationRow(_ station: RadioStation) -> some View {
+    private func stationRow(_ station: RadioStation, context: [RadioStation] = []) -> some View {
         Button {
-            tune(to: station)
+            tune(to: station, context: context)
         } label: {
             HStack(spacing: 12) {
                 StationCover(urlString: station.cover, size: 42)
@@ -214,8 +336,13 @@ struct RadioHomeView: View {
 
     // MARK: - 交互
 
-    private func tune(to station: RadioStation) {
+    private func tune(to station: RadioStation, context: [RadioStation] = []) {
+        radio.setContext(context.isEmpty ? [station] : context)
         radio.play(station)
+        if path.last != .player { path.append(.player) }
+    }
+
+    private func openPlayer() {
         if path.last != .player { path.append(.player) }
     }
 
