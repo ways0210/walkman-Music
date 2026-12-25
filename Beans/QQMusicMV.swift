@@ -225,6 +225,17 @@ struct QQMVItem {
     let cover: String?
 }
 
+/// 一条 MV 视频的一个切片：可能指向同一个 .ts 文件的不同字节区间
+struct QQMVSegment {
+    let url: URL
+    /// 该段在文件里的起始字节；nil 表示从文件开头算
+    let offset: Int64?
+    /// 该段长度；nil 表示一直到文件结尾
+    let length: Int64?
+    /// 这段对应多长播放时间（#EXTINF）
+    let duration: Double
+}
+
 /// 一条 MV 的整段视频切片清单
 struct QQMVSplit {
     let playlist: URL
@@ -373,22 +384,23 @@ final class QQMusicMVService {
         return text.replacingOccurrences(of: "http://", with: "https://")
     }
 
-    // MARK: 播放地址
+// MARK: 播放地址
 
-    /// 播放地址候选，按「最可能播得出来」排：
-    /// 1. 自己改写的整段 m3u8（QQ 用 BYTERANGE 切分片，AVPlayer 播这种经常只有声音没画面）
-    /// 2. 网页原样的 m3u8
-    /// 3. 整段 .ts
-    /// 拿到的第一份地址的同时就顺手把改写版的本地 m3u8 生成好。
-    /// 整段视频的切片清单：App 照着这份清单把视频抓到本地再播
-    func source(vid: String) async -> QQMVSplit? {
+    /// 拿一条 MV 的切片清单。
+    /// 地址本身很稳定，所以存一份在磁盘上，有效期 20 小时，期间点开直接用，不再开网页。
+    /// refresh = true 时强制重新取（缓存地址播不出来时用）。
+    func source(vid: String, refresh: Bool = false) async -> QQMVSplit? {
         guard !vid.isEmpty else { return nil }
-        playLock.lock()
-        if let cached = splitCache[vid], Date().timeIntervalSince(cached.time) < 600 {
-            playLock.unlock()
-            return cached.split
+        if !refresh, let stored = storedSplit(vid: vid) {
+            BeansLogger.shared.log("QQ MV 用缓存地址 \(vid)：\(stored.segments.count) 段", level: .info)
+            return stored
         }
+        playLock.lock()
+        let memory = splitCache[vid]
         playLock.unlock()
+        if !refresh, let memory, Date().timeIntervalSince(memory.time) < 600 {
+            return memory.split
+        }
 
         guard let page = URL(string: "https://y.qq.com/n/ryqq_v2/mv/\(vid)") else { return nil }
         let entries = await HiddenWebHarvester.shared.harvest(url: page, waitSeconds: 16) { list in
@@ -412,25 +424,105 @@ final class QQMusicMVService {
             "QQ MV 取址 \(vid)：\(segments.count) 段 共 \(max(bytes / 1024 / 1024, 1))MB",
             level: .info
         )
+
         let split = QQMVSplit(playlist: found, segments: segments, expectedBytes: bytes)
         playLock.lock()
         if splitCache.count > 12 { splitCache.removeAll() }
         splitCache[vid] = (split, Date())
         playLock.unlock()
+        storeSplit(split, vid: vid)
         return split
     }
 
     private var splitCache: [String: (split: QQMVSplit, time: Date)] = [:]
+    private let playLock = NSLock()
+
+    // MARK: 地址缓存（只存地址，不存视频）
+
+    private struct StoredSegment: Codable {
+        let url: String
+        let offset: Int64?
+        let length: Int64?
+        let duration: Double
+    }
+
+    private struct StoredSplit: Codable {
+        let vid: String
+        let playlist: String
+        let segments: [StoredSegment]
+        let savedAt: Date
+    }
+
+    private static let storeMaxAge: TimeInterval = 20 * 3600
+
+    private var storeURL: URL? {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return nil
+        }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("qqmv-sources.json")
+    }
+
+    private func loadStore() -> [String: StoredSplit] {
+        guard let url = storeURL, let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: StoredSplit].self, from: data)) ?? [:]
+    }
+
+    private func saveStore(_ store: [String: StoredSplit]) {
+        guard let url = storeURL, let data = try? JSONEncoder().encode(store) else { return }
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func storeSplit(_ split: QQMVSplit, vid: String) {
+        var store = loadStore()
+        let now = Date()
+        store = store.filter { now.timeIntervalSince($0.value.savedAt) < Self.storeMaxAge * 3 }
+        let pieces = split.segments.map {
+            StoredSegment(url: $0.url.absoluteString, offset: $0.offset, length: $0.length, duration: $0.duration)
+        }
+        store[vid] = StoredSplit(vid: vid, playlist: split.playlist.absoluteString, segments: pieces, savedAt: now)
+        if store.count > 60 {
+            let keep = store.sorted { $0.value.savedAt > $1.value.savedAt }.prefix(60)
+            store = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+        }
+        saveStore(store)
+    }
+
+    private func storedSplit(vid: String) -> QQMVSplit? {
+        guard let item = loadStore()[vid], Date().timeIntervalSince(item.savedAt) < Self.storeMaxAge else { return nil }
+        guard let playlist = URL(string: item.playlist) else { return nil }
+        let segments = item.segments.compactMap { piece -> QQMVSegment? in
+            guard let url = URL(string: piece.url) else { return nil }
+            return QQMVSegment(url: url, offset: piece.offset, length: piece.length, duration: piece.duration)
+        }
+        guard !segments.isEmpty else { return nil }
+        let bytes = segments.reduce(Int64(0)) { $0 + ($1.length ?? 0) }
+        return QQMVSplit(playlist: playlist, segments: segments, expectedBytes: bytes)
+    }
+
+    /// 缓存的地址播不出来时把这条记录丢掉，下一轮重新取
+    func dropStoredSplit(vid: String) {
+        var store = loadStore()
+        guard store.removeValue(forKey: vid) != nil else { return }
+        saveStore(store)
+    }
 
     /// 解析清单：同一个 .ts 被按字节区间切段的写法（#EXT-X-BYTERANGE）也认
     static func segments(from text: String, base: URL) -> [QQMVSegment] {
         var result: [QQMVSegment] = []
         var pendingLength: Int64?
         var pendingOffset: Int64?
+        var pendingDuration: Double = 0
         var cursor: Int64 = 0
         for raw in text.split(separator: "\n") {
             let line = raw.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { continue }
+            if line.hasPrefix("#EXTINF:") {
+                let value = line.replacingOccurrences(of: "#EXTINF:", with: "")
+                    .split(separator: ",").first.map(String.init) ?? ""
+                pendingDuration = Double(value) ?? 0
+                continue
+            }
             if line.hasPrefix("#EXT-X-BYTERANGE:") {
                 let spec = line.replacingOccurrences(of: "#EXT-X-BYTERANGE:", with: "").split(separator: "@")
                 if let length = Int64(spec.first ?? ""), length > 0 {
@@ -442,99 +534,13 @@ final class QQMusicMVService {
             if line.hasPrefix("#") { continue }
             guard let url = URL(string: line, relativeTo: base)?.absoluteURL else { continue }
             let offset = pendingOffset ?? (pendingLength != nil ? cursor : nil)
-            result.append(QQMVSegment(url: url, offset: offset, length: pendingLength))
+            result.append(QQMVSegment(url: url, offset: offset, length: pendingLength, duration: pendingDuration))
             if let length = pendingLength, let start = offset { cursor = start + length }
             pendingLength = nil
             pendingOffset = nil
+            pendingDuration = 0
         }
         return result
-    }
-
-    func playCandidates(vid: String) async -> [URL] {
-        guard !vid.isEmpty else { return [] }
-        playLock.lock()
-        let cachedList = playCache[vid].flatMap { Date().timeIntervalSince($0.time) < 300 ? $0.list : nil }
-        playLock.unlock()
-        if let cachedList { return cachedList }
-
-        guard let url = URL(string: "https://y.qq.com/n/ryqq_v2/mv/\(vid)") else { return [] }
-        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 16) { list in
-            Self.pick(from: list) != nil
-        }
-        guard let found = Self.pick(from: entries) else {
-            BeansLogger.shared.log("QQ MV 取址 \(vid)：线索 \(entries.count) 条，没取到", level: .warn)
-            return []
-        }
-        BeansLogger.shared.log("QQ MV 取址 \(vid)：线索 \(entries.count) 条，拿到 \(found.absoluteString.prefix(60))", level: .info)
-
-        var list: [URL] = []
-        let rewritten = await Self.wholeFilePlaylist(from: found, vid: vid)
-        if let rewritten { list.append(rewritten) }
-        if let whole = Self.wholeFileURL(from: found), whole != found { list.append(whole) }
-        list.append(found)
-
-        playLock.lock()
-        if playCache.count > 12 { playCache.removeAll() }
-        playCache[vid] = (list, Date())
-        playLock.unlock()
-        return list
-    }
-
-    private var playCache: [String: (list: [URL], time: Date)] = [:]
-    private let playLock = NSLock()
-
-    /// 把 QQ 的分片 m3u8 改写成「整段一个分片」：直接指向那一个 .ts，
-    /// 不带 BYTERANGE，播放器按普通 VOD 处理，画面就正常了。
-    private static func wholeFilePlaylist(from playlist: URL, vid: String) async -> URL? {
-        guard playlist.absoluteString.lowercased().contains(".m3u8") else { return nil }
-        guard let text = await fetchText(playlist) else { return nil }
-        var segment: String?
-        var total = 0.0
-        for raw in text.split(separator: "\n") {
-            let line = raw.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-            if line.hasPrefix("#EXTINF:") {
-                let value = line.replacingOccurrences(of: "#EXTINF:", with: "")
-                    .split(separator: ",").first.map(String.init) ?? ""
-                total += Double(value) ?? 0
-            } else if !line.hasPrefix("#"), segment == nil {
-                segment = line
-            }
-        }
-        guard let name = segment else { return nil }
-        let base = playlist.deletingLastPathComponent()
-        let segmentURL: String
-        if name.lowercased().hasPrefix("http") {
-            segmentURL = name
-        } else {
-            segmentURL = base.appendingPathComponent(name).absoluteString
-        }
-        let duration = total > 1 ? total : 300
-        let body = """
-        #EXTM3U
-        #EXT-X-VERSION:3
-        #EXT-X-PLAYLIST-TYPE:VOD
-        #EXT-X-TARGETDURATION:\(Int(duration.rounded()) + 1)
-        #EXTINF:\(String(format: "%.3f", duration)),
-        \(segmentURL)
-        #EXT-X-ENDLIST
-
-        """
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("qqmv-\(vid).m3u8")
-        do {
-            try body.write(to: file, atomically: true, encoding: .utf8)
-            return file
-        } catch {
-            return nil
-        }
-    }
-
-    /// 整段 .ts 的地址：把 m3u8 换成同名 .ts
-    private static func wholeFileURL(from playlist: URL) -> URL? {
-        let text = playlist.absoluteString
-        guard text.lowercased().contains(".m3u8") else { return nil }
-        let replaced = text.replacingOccurrences(of: ".m3u8", with: ".ts", options: .caseInsensitive)
-        return URL(string: replaced)
     }
 
     private static func fetchText(_ url: URL) async -> String? {

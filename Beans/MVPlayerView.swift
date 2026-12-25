@@ -781,62 +781,41 @@ final class MVPlaybackModel: ObservableObject {
     private func loadQQMusic(vid: String) async -> Bool {
         isLoading = true
         failed = false
-        // QQ 音乐给的是「一个 ts 按字节区间切成几十段」的伪 HLS，直接播常常只出声不出画。
-        // 所以先看本地有没有存过，没有就把整段视频抓到本地，播放器读本地文件，画面才稳。
-        if let local = QQMVCache.shared.cachedVideo(vid: vid) {
-            if await playLocalVideo(local, vid: vid) { return true }
-            QQMVCache.shared.remove(vid: vid)
-        }
         cacheHint = "正在取 QQ 音乐的视频地址…"
-        guard let split = await QQMusicMVService.shared.source(vid: vid) else {
-            cacheHint = ""
-            failureHint = "QQ 音乐这条没取到播放地址，已换 B 站再试"
-            isLoading = false
-            return false
-        }
-        let mb = max(split.expectedBytes / 1024 / 1024, 1)
-        cacheHint = "QQ 音乐视频缓存中 0%（约 \(mb)MB，只需一次）"
-        let progress: (Double) -> Void = { [weak self] value in
-            let percent = Int(min(max(value, 0), 1) * 100)
-            DispatchQueue.main.async {
-                self?.cacheHint = "QQ 音乐视频缓存中 \(percent)%（约 \(mb)MB，只需一次）"
+        for attempt in 0..<2 {
+            // 地址存在磁盘上，有效期内直接用；播不出来第二次强制重新取
+            let split = await QQMusicMVService.shared.source(vid: vid, refresh: attempt > 0)
+            if let split, let asset = QQMVProxy.shared.makeAsset(split: split, vid: vid) {
+                let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
+                if !tracks.isEmpty {
+                    startPlaying(asset)
+                    return true
+                }
+                BeansLogger.shared.log("QQ MV 第 \(attempt + 1) 次地址没拿到画面", level: .warn)
+                // 代理没走通时，先退回直接播网页给的原始地址
+                if attempt == 0, await playDirect(split.playlist) { return true }
             }
-        }
-        let file = await QQMVCache.shared.download(vid: vid, segments: split.segments, progress: progress)
-        guard let file else {
-            cacheHint = ""
-            failureHint = "QQ 音乐这条视频没下完，已换 B 站再试"
-            isLoading = false
-            return false
+            QQMusicMVService.shared.dropStoredSplit(vid: vid)
+            cacheHint = "正在重新取 QQ 音乐的地址…"
         }
         cacheHint = ""
-        if await playLocalVideo(file, vid: vid) { return true }
-        QQMVCache.shared.remove(vid: vid)
-        failureHint = "QQ 音乐这条视频本机播不了，已换 B 站再试"
+        failureHint = "QQ 音乐这条没取到能播的地址，已换 B 站再试"
         isLoading = false
         return false
     }
 
-    /// 播本地抓下来的整段视频：万一是系统不认的 .ts，就先流拷贝成 mp4 再播
-    private func playLocalVideo(_ file: URL, vid: String) async -> Bool {
-        if await prepareLocal(file) { return true }
-        guard file.pathExtension.lowercased() == "ts",
-              let mp4 = await QQMVCache.shared.remux(file, vid: vid) else { return false }
-        return await prepareLocal(mp4)
+    /// 直接播网页给的原始清单（少数能出画面的条目走这条）
+    private func playDirect(_ url: URL) async -> Bool {
+        let asset = AVURLAsset(url: url)
+        let playable = (try? await asset.load(.isPlayable)) ?? false
+        guard playable else { return false }
+        let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
+        guard !tracks.isEmpty else { return false }
+        startPlaying(asset)
+        return true
     }
 
-    private func prepareLocal(_ file: URL) async -> Bool {
-        let asset = AVURLAsset(url: file)
-        let playable = (try? await asset.load(.isPlayable)) ?? false
-        guard playable else {
-            BeansLogger.shared.log("QQ MV 本地文件打不开：\(file.lastPathComponent)", level: .warn)
-            return false
-        }
-        let tracks = (try? await asset.loadTracks(withMediaType: .video)) ?? []
-        guard !tracks.isEmpty else {
-            BeansLogger.shared.log("QQ MV 本地文件没有画面：\(file.lastPathComponent)", level: .warn)
-            return false
-        }
+    private func startPlaying(_ asset: AVURLAsset) {
         cid = 0
         let item = AVPlayerItem(asset: asset)
         avPlayer.replaceCurrentItem(with: item)
@@ -846,7 +825,6 @@ final class MVPlaybackModel: ObservableObject {
         failureHint = ""
         cacheHint = ""
         scheduleHide()
-        return true
     }
 
     private func loadNetease(id: Int) async -> Bool {
