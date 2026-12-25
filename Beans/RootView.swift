@@ -487,8 +487,7 @@ struct RootView: View {
             // navigation controls and make the test depend on server state.
             guard disclaimerAccepted, !isUITestSmoke else { return }
             if let info = await UpdateChecker.checkIfNeeded() {
-                // 记一笔，同一天最多主动提醒三次；「下次再说」只是关掉这一次
-                UpdateChecker.recordPromptShown()
+                // 只要今天没点过「下次再说」，有新版就弹
                 updateInfo = info
                 showUpdateAlert = true
             }
@@ -500,6 +499,8 @@ struct RootView: View {
                     info: info,
                     onOpen: {
                         showUpdateAlert = false
+                        // 点「立即更新」不设任何限制，以后有新版照常弹
+                        UpdateChecker.clearDismissToday()
                         if let assetURL = info.assetURL {
                             startUpdateDownload(info: info, assetURL: assetURL)
                         } else {
@@ -507,8 +508,8 @@ struct RootView: View {
                         }
                     },
                     onRemindLater: {
-                        // 只关这一次：下次冷启动才会再提醒（每天最多三次），
-                        // 从后台切回来不算冷启动，不会再弹
+                        // 选了「下次再说」：今天不再弹，明天冷启动才会再提醒
+                        UpdateChecker.recordDismissToday()
                         showUpdateAlert = false
                     },
                     onDismiss: {

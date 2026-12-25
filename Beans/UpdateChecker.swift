@@ -9,14 +9,12 @@ struct UpdateChecker {
     private static let releasesAPI = URL(string: "https://api.github.com/repos/\(repoPath)/releases?per_page=30")!
     private static let atomURL = URL(string: "https://github.com/\(repoPath)/releases.atom")!
 
-    // MARK: - 开关与每日提醒次数
+    // MARK: - 开关与「今天别再弹」
 
     /// 「启动检查更新」开关，默认开
     static let autoCheckKey = "beans.update.autoCheck"
-    private static let promptDayKey = "beans.update.promptDay"
-    private static let promptCountKey = "beans.update.promptCount"
-    /// 同一天最多主动提醒几次（点「下次再说」也算一次）
-    static let maxPromptsPerDay = 3
+    /// 只记一件事：哪一天用户点了「下次再说」。那天之内不再自动弹。
+    private static let dismissDayKey = "beans.update.dismissDay"
     /// 一次冷启动只自动查一次
     private static var didCheckThisLaunch = false
 
@@ -32,28 +30,25 @@ struct UpdateChecker {
         return f.string(from: Date())
     }
 
-    /// 今天还能不能主动弹（换天自动清零）
+    /// 今天还能不能主动弹：只要没点过「下次再说」就弹
     static func canPromptToday() -> Bool {
-        let day = UserDefaults.standard.string(forKey: promptDayKey) ?? ""
-        guard day == todayKey else { return true }
-        return UserDefaults.standard.integer(forKey: promptCountKey) < maxPromptsPerDay
+        let day = UserDefaults.standard.string(forKey: dismissDayKey) ?? ""
+        return day != todayKey
     }
 
-    /// 弹过一次就记一次，跨天自动归零
-    static func recordPromptShown() {
-        let day = UserDefaults.standard.string(forKey: promptDayKey) ?? ""
-        if day == todayKey {
-            UserDefaults.standard.set(UserDefaults.standard.integer(forKey: promptCountKey) + 1, forKey: promptCountKey)
-        } else {
-            UserDefaults.standard.set(todayKey, forKey: promptDayKey)
-            UserDefaults.standard.set(1, forKey: promptCountKey)
-        }
+    /// 用户点了「下次再说」：今天到此为止，明天再提醒
+    static func recordDismissToday() {
+        UserDefaults.standard.set(todayKey, forKey: dismissDayKey)
     }
 
-    /// 手动检查过了，就把今天的自动提醒份额用完，避免同一天又被自动弹一次
+    /// 用户点了「立即更新」：不设任何限制，以后有新版照常弹
+    static func clearDismissToday() {
+        UserDefaults.standard.removeObject(forKey: dismissDayKey)
+    }
+
+    /// 手动检查过了，就把今天的自动提醒停掉，避免同一天又被自动弹一次
     static func consumeTodayPrompts() {
-        UserDefaults.standard.set(todayKey, forKey: promptDayKey)
-        UserDefaults.standard.set(maxPromptsPerDay, forKey: promptCountKey)
+        UserDefaults.standard.set(todayKey, forKey: dismissDayKey)
     }
 
     // MARK: - 版本

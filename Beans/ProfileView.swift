@@ -4128,7 +4128,7 @@ struct SettingsView: View {
                     Toggle("启动检查更新", isOn: $autoCheckUpdate)
                         .tint(Color.beansAmber)
                         .font(BeansFont.appFont(13))
-                    Text("开着的话，每次冷启动只查一次，有新版本才提示，同一天最多提醒三次；关掉以后不再自动提示，手动检查照样能用。")
+                    Text("开着的话，每次冷启动只查一次，有新版本就提示；点了「下次再说」当天就不再弹，点「立即更新」不受限制。关掉以后不再自动提示，手动检查照样能用。")
                         .font(BeansFont.appFont(10))
                         .foregroundStyle(Color.beansComment)
                         .fixedSize(horizontal: false, vertical: true)
