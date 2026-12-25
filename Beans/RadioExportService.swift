@@ -10,6 +10,17 @@ enum RadioExportService {
     static func prepare(_ item: RadioDownloadItem) async -> URL? {
         guard let local = RadioDownloadStore.localURL(for: item.id) else { return nil }
         let base = fileName(for: item)
+
+        // 直播录下来的是正经 mp3，直接给出去就行，不用再封装
+        if local.pathExtension.lowercased() == "mp3" {
+            let direct = FileManager.default.temporaryDirectory.appendingPathComponent(base + ".mp3")
+            try? FileManager.default.removeItem(at: direct)
+            if (try? FileManager.default.copyItem(at: local, to: direct)) != nil {
+                return direct
+            }
+            return local
+        }
+
         let dest = FileManager.default.temporaryDirectory.appendingPathComponent(base + ".m4a")
         try? FileManager.default.removeItem(at: dest)
 

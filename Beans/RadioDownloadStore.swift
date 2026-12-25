@@ -75,6 +75,29 @@ final class RadioDownloadManager: ObservableObject {
         persist()
     }
 
+    /// 把一段本地录音登记成一条已下载节目
+    func adopt(id: String, title: String, stationName: String, date: String, cover: String, fileURL: URL) {
+        guard !isDownloaded(id) else {
+            try? FileManager.default.removeItem(at: fileURL)
+            return
+        }
+        do {
+            try RadioDownloadStore.adopt(id: id, from: fileURL)
+            let item = RadioDownloadItem(
+                id: id,
+                title: title,
+                stationName: stationName,
+                date: date,
+                cover: cover,
+                downloadedAt: Date()
+            )
+            items.insert(item, at: 0)
+            persist()
+        } catch {
+            // 挪不进去就算了，别留半截文件
+        }
+    }
+
     /// 清空全部下载
     func removeAll() {
         for item in items {
@@ -114,8 +137,23 @@ enum RadioDownloadStore {
     }
 
     static func localURL(for id: String) -> URL? {
-        let url = directory.appendingPathComponent("\(id).m4a")
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        for ext in ["m4a", "mp3"] {
+            let url = directory.appendingPathComponent("\(id).\(ext)")
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return nil
+    }
+
+    /// 把已经存在的本地文件（比如直播录下来的 mp3）登记进下载目录
+    @discardableResult
+    static func adopt(id: String, from source: URL) throws -> URL {
+        let ext = source.pathExtension.isEmpty ? "mp3" : source.pathExtension
+        let dest = directory.appendingPathComponent("\(id).\(ext)")
+        if FileManager.default.fileExists(atPath: dest.path) {
+            try? FileManager.default.removeItem(at: dest)
+        }
+        try FileManager.default.moveItem(at: source, to: dest)
+        return dest
     }
 
     static func sizeText(for id: String) -> String? {

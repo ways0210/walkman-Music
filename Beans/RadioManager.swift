@@ -207,6 +207,10 @@ final class RadioManager: ObservableObject {
 
     /// 播放某个电台。会先让音乐停下。
     func play(_ station: RadioStation) {
+        // 换台就把正在录的那段收尾，免得录到别的台
+        if RadioRecorder.shared.isRecording {
+            RadioRecorder.shared.stop()
+        }
         currentProgram = nil
         currentStation = station
         lastStation = station

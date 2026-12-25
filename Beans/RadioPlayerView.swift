@@ -15,6 +15,7 @@ struct RadioPlayerView: View {
     @State private var downloadMessage: String?
     @StateObject private var downloads = RadioDownloadManager.shared
     @StateObject private var guide = RadioProgramGuide.shared
+    @StateObject private var recorder = RadioRecorder.shared
 
     private var station: RadioStation? { radio.currentStation }
     private var program: RadioProgram? { radio.currentProgram }
@@ -208,8 +209,32 @@ struct RadioPlayerView: View {
             favoriteActionItem
 
             downloadActionItem
+
+            recordActionItem
         }
         .padding(.horizontal, 8)
+    }
+
+    /// 只有直播时才有意义：录下来的是一段标准 mp3，进「下载管理」
+    @ViewBuilder
+    private var recordActionItem: some View {
+        let live = program == nil && station != nil
+        actionItem(
+            title: recorder.isRecording ? recordClock(recorder.seconds) : "录音",
+            systemImage: recorder.isRecording ? "stop.circle.fill" : "record.circle",
+            tint: recorder.isRecording ? Color.red : (live ? Color.secondary : Color.secondary.opacity(0.3))
+        ) {
+            if recorder.isRecording {
+                recorder.stop()
+            } else if live, let station {
+                recorder.start(resId: station.resId, name: station.name, cover: station.cover)
+            }
+        }
+        .disabled(!live && !recorder.isRecording)
+    }
+
+    private func recordClock(_ seconds: Int) -> String {
+        String(format: "%02d:%02d", seconds / 60, seconds % 60)
     }
 
     private func actionItem(

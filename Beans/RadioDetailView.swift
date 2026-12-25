@@ -7,6 +7,7 @@ import SwiftUI
 struct RadioDetailView: View {
     @EnvironmentObject private var radio: RadioManager
     @StateObject private var downloads = RadioDownloadManager.shared
+    @StateObject private var reminders = RadioReminderCenter.shared
 
     /// 进来时把台存一份：播回听节目时 currentStation 会被清空，
     /// 不能一直读 RadioManager，否则播放回听再回来看就全空了。
@@ -169,7 +170,7 @@ struct RadioDetailView: View {
                 }
             }
         } footer: {
-            Text("电台每天编排差不多，这里只列今天。想补听前几天播过的，点右上角「回听」。")
+            Text("电台每天编排差不多，这里只列今天。想补听前几天播过的，点右上角「回听」；想追还没开始的节目，点右边的铃铛，开播前一分钟提醒你。")
         }
     }
 
@@ -180,42 +181,88 @@ struct RadioDetailView: View {
 
     private func todayRow(_ item: RadioProgramItem) -> some View {
         let live = isLive(item)
-        return Button {
-            if let subject { radio.play(subject) }
-        } label: {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(item.title)
-                            .font(.body)
-                            .foregroundStyle(live ? Color.red : Color.primary)
-                            .lineLimit(1)
-                        if live {
-                            Text("直播中")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 2)
-                                .background(Capsule().fill(Color.red))
+        let canRemind = !live && channelId != nil
+            && startSeconds(item.start) > RadioProgramGuide.secondsSinceMidnight()
+        let rid = reminderId(item)
+
+        return HStack(spacing: 6) {
+            Button {
+                if let subject { radio.play(subject) }
+            } label: {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(item.title)
+                                .font(.body)
+                                .foregroundStyle(live ? Color.red : Color.primary)
+                                .lineLimit(1)
+                            if live {
+                                Text("直播中")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.red))
+                            }
                         }
+                        Text(item.timeRange)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    Text(item.timeRange)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
 
-                Spacer(minLength: 0)
+                    Spacer(minLength: 0)
 
-                if live {
-                    Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Color.red)
+                    if live {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Color.red)
+                    }
                 }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+
+            if canRemind {
+                Button {
+                    reminders.toggle(reminder(item))
+                } label: {
+                    Image(systemName: reminders.isOn(rid) ? "bell.fill" : "bell")
+                        .font(.system(size: 16))
+                        .foregroundStyle(reminders.isOn(rid) ? Color.orange : Color.secondary)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .buttonStyle(.plain)
         .padding(.vertical, 2)
+    }
+
+    private var todayKey: String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
+
+    private func reminderId(_ item: RadioProgramItem) -> String {
+        "\(channelId ?? "")|\(todayKey)|\(item.start)"
+    }
+
+    private func startSeconds(_ text: String) -> Int {
+        RadioProgramGuide.seconds(text) ?? Int.max
+    }
+
+    private func reminder(_ item: RadioProgramItem) -> RadioReminder {
+        RadioReminder(
+            id: reminderId(item),
+            stationResId: subject?.resId ?? "",
+            stationName: subject?.name ?? "",
+            cover: detail?.cover ?? subject?.cover ?? "",
+            channelId: channelId ?? "",
+            programTitle: item.title,
+            date: todayKey,
+            start: RadioProgramGuide.seconds(item.start) ?? 0,
+            end: RadioProgramGuide.seconds(item.end) ?? 0
+        )
     }
 
     // MARK: - 央广行
