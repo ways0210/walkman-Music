@@ -17,6 +17,7 @@ struct DiscoverView: View {
     @EnvironmentObject private var theme: ThemeStore
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var player: PlayerManager
+    @EnvironmentObject private var radio: RadioManager
     @Environment(\.beansUsesSharedRootBackdrop) private var usesSharedRootBackdrop
     @ObservedObject private var platformPrefs = PlatformPreferenceStore.shared
 
@@ -432,6 +433,11 @@ struct DiscoverView: View {
                 }
                 Spacer()
                 HStack(spacing: 10) {
+                    GlassIconButton(systemName: "dot.radiowaves.left.and.right") {
+                        BeansHaptics.tap()
+                        radio.present()
+                    }
+                    .accessibilityLabel("电台")
                     homeProfileButton
                     if isNativeClean && !hidePlatformPicker {
                         nativeHomeProviderMenu

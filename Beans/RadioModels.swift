@@ -1,0 +1,66 @@
+import Foundation
+
+/// 电台（直播源来自蜻蜓 FM）。
+///
+/// 直播地址由 resId 直接拼出，地址本身永久有效、没有防盗链，
+/// 所以整张全国台表可以内置在 App 里：选台、搜索、按省市浏览全走本地，
+/// 只有真正按下播放那一下才联网。
+struct RadioStation: Identifiable, Hashable, Codable {
+    /// 蜻蜓的 res_id，拼直播地址用
+    let resId: String
+    let name: String
+    let province: String
+    let city: String
+    /// 调频频率，例如 "FM100.7"，拿不到时为空
+    let frequency: String
+    /// 台标完整地址，可能为空
+    let cover: String
+
+    var id: String { resId }
+
+    /// 直播流地址。
+    /// 实测：不带任何请求头、不带 Referer 也能直接拉，且 resId 固定不变，
+    /// 所以这个地址可以长期使用，不需要像 MV 那样每次重新取址。
+    var streamURL: URL? {
+        URL(string: "https://ls.qingting.fm/live/\(resId).m3u8")
+    }
+
+    var coverURL: URL? {
+        cover.isEmpty ? nil : URL(string: cover)
+    }
+
+    /// 列表右侧的副标题：有频率显示频率，没有就用城市
+    var subtitle: String {
+        if !frequency.isEmpty { return frequency }
+        if !city.isEmpty { return city }
+        return province
+    }
+
+    /// 搜索用的小写索引串（台名 + 城市 + 省份 + 频率 + resId）
+    var searchKey: String {
+        "\(name) \(city) \(province) \(frequency) \(resId)".lowercased()
+    }
+}
+
+/// 收藏的电台节目（目前仅央广回听支持，节目录音是永久 m4a）
+struct RadioProgram: Identifiable, Hashable, Codable {
+    let id: String
+    let title: String
+    let stationName: String
+    let broadcastId: String
+    /// 播出日期 yyyy-MM-dd
+    let date: String
+    /// 录音地址（央广的 m4a 永久有效）
+    let audioURL: String
+    /// 时长（秒），未知为 0
+    let duration: Int
+    let cover: String
+
+    var streamURL: URL? { URL(string: audioURL) }
+
+    var timeRangeText: String {
+        guard duration > 0 else { return date }
+        let minutes = duration / 60
+        return minutes >= 60 ? "\(date) · \(minutes / 60) 小时" : "\(date) · \(minutes) 分钟"
+    }
+}

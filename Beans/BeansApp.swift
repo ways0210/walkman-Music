@@ -8,6 +8,8 @@ struct BeansApp: App {
     @StateObject private var player = PlayerManager()
     @StateObject private var theme = ThemeStore.shared
     @StateObject private var favorites = FavoritesStore.shared
+    /// 电台：独立于音乐的播放器、收藏与播放状态
+    @StateObject private var radio = RadioManager.shared
     /// 免责声明确认状态：未确认前主界面在模糊层下方可见，确认后移除门禁
     @AppStorage("beans.disclaimerAccepted") private var disclaimerAccepted = false
     @AppStorage("beans.language") private var languageRaw = AppLanguage.chinese.rawValue
@@ -64,6 +66,16 @@ struct BeansApp: App {
                     .environmentObject(player)
                     .environmentObject(theme)
                     .environmentObject(favorites)
+                    .environmentObject(radio)
+                // 电台整屏覆盖：像切到另一个 App，不是弹窗，也不带底部滑入动画
+                if radio.isPresented {
+                    RadioHomeView()
+                        .environmentObject(radio)
+                        .environmentObject(theme)
+                        .environmentObject(auth)
+                        .transition(.opacity)
+                        .zIndex(50)
+                }
                 // 未确认前展示首次使用引导页（分页引导 + 免责确认）
                 if !disclaimerAccepted {
                     OnboardingView { disclaimerAccepted = true }
@@ -86,6 +98,7 @@ struct BeansApp: App {
             }
             .onAppear {
                 BeansCarPlayCoordinator.shared.configure(player: player)
+                radio.bind(player: player)
             }
             .task {
                 // 直接进入主页，首帧完成后恢复已安装用户的数据与媒体偏好。

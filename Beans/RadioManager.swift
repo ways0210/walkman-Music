@@ -1,0 +1,409 @@
+import Foundation
+import AVFoundation
+import MediaPlayer
+import UIKit
+import Combine
+
+extension Notification.Name {
+    /// 电台即将开始播放：音乐需要先让出音频
+    static let beansRadioWillStart = Notification.Name("beans.radio.willStart")
+    /// 电台已经彻底停止：锁屏命令需要还给音乐
+    static let beansRadioDidStop = Notification.Name("beans.radio.didStop")
+    /// 用户点了播放音乐：电台需要先停
+    static let beansMusicWillStart = Notification.Name("beans.music.willStart")
+}
+
+/// 电台播放管理。
+///
+/// 设计原则（和音乐完全隔离）：
+/// - 自己持有独立的 AVPlayer，不碰 PlayerManager 的队列与「最近播放」；
+/// - 收藏的电台、收藏的节目单独存两份，不混进歌曲收藏；
+/// - 进电台前通知音乐暂停，播音乐前通知电台停止，两边绝不同时出声；
+/// - 电台在播期间接管锁屏信息与锁屏按键，退出后交还给音乐。
+final class RadioManager: ObservableObject {
+    static let shared = RadioManager()
+
+    /// 当前正在播（或刚停）的电台
+    @Published private(set) var currentStation: RadioStation?
+    /// 当前正在播的节目（回听时才非空）
+    @Published private(set) var currentProgram: RadioProgram?
+    @Published private(set) var isPlaying = false
+    @Published private(set) var isLoading = false
+    /// 播放失败提示，界面读一次就清掉
+    @Published var errorMessage: String?
+    /// 电台界面是否打开（整屏切换，不是浮层）
+    @Published private(set) var isPresented = false
+
+    @Published private(set) var favoriteStations: [RadioStation] = []
+    @Published private(set) var favoritePrograms: [RadioProgram] = []
+
+    private var player: AVPlayer?
+    private var statusObservation: NSKeyValueObservation?
+    private var observers: [NSObjectProtocol] = []
+    private var nowPlayingArtwork: MPMediaItemArtwork?
+    /// 是否已经抢过锁屏按键（退出时要还回去）
+    private var didTakeOverRemote = false
+
+    /// 音乐播放器（弱引用）。只旁听它的播放状态、只调它自己的播放开关，
+    /// 绝不修改 PlayerManager 里的任何代码或属性。
+    private weak var musicPlayer: PlayerManager?
+    private var musicBag = Set<AnyCancellable>()
+
+    private let defaults = UserDefaults.standard
+    private let stationKey = "beans.radio.favorites.v1"
+    private let programKey = "beans.radio.programs.v1"
+
+    private init() {
+        favoriteStations = Self.decode([RadioStation].self, key: stationKey) ?? []
+        favoritePrograms = Self.decode([RadioProgram].self, key: programKey) ?? []
+        installObservers()
+    }
+
+    // MARK: - 与音乐的联动（不改动 PlayerManager 的代码）
+
+    /// 绑定音乐播放器。
+    /// 只做两件事：电台要出声时把音乐按暂停；音乐开始播时把电台停掉。
+    func bind(player: PlayerManager) {
+        musicBag.removeAll()
+        musicPlayer = player
+        player.$isPlaying
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] playing in
+                guard let self, playing, self.isPlaying else { return }
+                self.stop()
+            }
+            .store(in: &musicBag)
+    }
+
+    /// 如果音乐正在响，就按它自己的播放开关把它停下来。
+    private func pauseMusicIfNeeded() {
+        guard let musicPlayer, musicPlayer.isPlaying else { return }
+        musicPlayer.togglePlayPause()
+    }
+
+    // MARK: - 界面进出
+
+    /// 打开电台界面：像切到另一个 App，整屏替换，同时让音乐停下。
+    func present() {
+        guard !isPresented else { return }
+        pauseMusicIfNeeded()
+        isPresented = true
+    }
+
+    /// 从左上角返回音乐：电台立即停止，界面收回去。
+    func exit() {
+        stop()
+        isPresented = false
+    }
+
+    // MARK: - 播放
+
+    /// 播放某个电台。会先让音乐停下。
+    func play(_ station: RadioStation) {
+        guard let url = station.streamURL else {
+            errorMessage = "这个台没有可用的播放地址"
+            return
+        }
+        currentProgram = nil
+        startPlayback(url: url, title: station.name, subtitle: station.subtitle, artworkURL: station.cover)
+        currentStation = station
+    }
+
+    /// 播放某个回听节目（央广录音，m4a 直链，可拖动进度）
+    func play(_ program: RadioProgram) {
+        guard let url = program.streamURL else {
+            errorMessage = "这个节目的录音地址已失效"
+            return
+        }
+        currentStation = nil
+        startPlayback(url: url, title: program.title, subtitle: program.stationName, artworkURL: program.cover)
+        currentProgram = program
+    }
+
+    private func startPlayback(url: URL, title: String, subtitle: String, artworkURL: String) {
+        // 1. 先让音乐让位
+        pauseMusicIfNeeded()
+
+        // 2. 清掉上一个
+        teardownPlayer()
+        errorMessage = nil
+        isLoading = true
+
+        // 3. 建立新的播放器
+        let item = AVPlayerItem(url: url)
+        let newPlayer = AVPlayer(playerItem: item)
+        newPlayer.automaticallyWaitsToMinimizeStalling = true
+        player = newPlayer
+
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                switch item.status {
+                case .readyToPlay:
+                    self.isLoading = false
+                case .failed:
+                    self.isLoading = false
+                    self.isPlaying = false
+                    self.errorMessage = "这个台暂时连不上，换一个试试"
+                default:
+                    break
+                }
+            }
+        }
+
+        activateAudioSession()
+        newPlayer.play()
+        isPlaying = true
+
+        updateNowPlaying(title: title, subtitle: subtitle, artworkURL: artworkURL)
+        installRemoteCommands()
+    }
+
+    func pause() {
+        guard isPlaying else { return }
+        player?.pause()
+        isPlaying = false
+        refreshNowPlayingState()
+    }
+
+    func resume() {
+        guard let player else { return }
+        activateAudioSession()
+        player.play()
+        isPlaying = true
+        refreshNowPlayingState()
+    }
+
+    func togglePlayPause() {
+        isPlaying ? pause() : resume()
+    }
+
+    /// 彻底停止（退出电台页面、或开始播音乐时调用）
+    func stop() {
+        guard player != nil || currentStation != nil || currentProgram != nil else {
+            restoreMusicControlsIfNeeded()
+            return
+        }
+        teardownPlayer()
+        currentStation = nil
+        currentProgram = nil
+        isPlaying = false
+        isLoading = false
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        restoreMusicControlsIfNeeded()
+        NotificationCenter.default.post(name: .beansRadioDidStop, object: nil)
+    }
+
+    private func teardownPlayer() {
+        statusObservation?.invalidate()
+        statusObservation = nil
+        player?.pause()
+        player = nil
+        nowPlayingArtwork = nil
+        isLoading = false
+    }
+
+    private func restoreMusicControlsIfNeeded() {
+        guard didTakeOverRemote else { return }
+        didTakeOverRemote = false
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.removeTarget(nil)
+        center.pauseCommand.removeTarget(nil)
+        center.togglePlayPauseCommand.removeTarget(nil)
+        center.nextTrackCommand.removeTarget(nil)
+        center.previousTrackCommand.removeTarget(nil)
+    }
+
+    // MARK: - 切台（在收藏的台里轮换）
+
+    func nextStation() {
+        step(by: 1)
+    }
+
+    func previousStation() {
+        step(by: -1)
+    }
+
+    private func step(by offset: Int) {
+        guard favoriteStations.count > 1,
+              let current = currentStation,
+              let index = favoriteStations.firstIndex(where: { $0.resId == current.resId })
+        else { return }
+        let count = favoriteStations.count
+        let next = favoriteStations[(index + offset + count) % count]
+        play(next)
+    }
+
+    // MARK: - 收藏（电台）
+
+    func isFavorite(_ station: RadioStation) -> Bool {
+        favoriteStations.contains { $0.resId == station.resId }
+    }
+
+    func toggleFavorite(_ station: RadioStation) {
+        if let index = favoriteStations.firstIndex(where: { $0.resId == station.resId }) {
+            favoriteStations.remove(at: index)
+        } else {
+            favoriteStations.insert(station, at: 0)
+        }
+        persist(favoriteStations, key: stationKey)
+    }
+
+    // MARK: - 收藏（节目）
+
+    func isFavorite(_ program: RadioProgram) -> Bool {
+        favoritePrograms.contains { $0.id == program.id }
+    }
+
+    func toggleFavorite(_ program: RadioProgram) {
+        if let index = favoritePrograms.firstIndex(where: { $0.id == program.id }) {
+            favoritePrograms.remove(at: index)
+        } else {
+            favoritePrograms.insert(program, at: 0)
+        }
+        persist(favoritePrograms, key: programKey)
+    }
+
+    // MARK: - 搜索
+
+    /// 本地模糊搜索：台名、城市、省份、频率、resId 都能命中
+    func search(_ query: String) -> [RadioStation] {
+        let keyword = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !keyword.isEmpty else { return [] }
+        return RadioStationCatalog.all.filter { $0.searchKey.contains(keyword) }
+    }
+
+    // MARK: - 锁屏
+
+    private func updateNowPlaying(title: String, subtitle: String, artworkURL: String) {
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: title,
+            MPMediaItemPropertyArtist: subtitle,
+            MPMediaItemPropertyAlbumTitle: "电台直播",
+            MPNowPlayingInfoPropertyIsLiveStream: true,
+            MPNowPlayingInfoPropertyPlaybackRate: 1.0,
+            MPNowPlayingInfoPropertyDefaultPlaybackRate: 1.0
+        ]
+        nowPlayingArtwork = nil
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = .playing
+
+        // 台标异步拉取，避免阻塞主线程
+        guard let url = URL(string: artworkURL) else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let result = try? await URLSession.shared.data(from: url),
+                  let image = UIImage(data: result.0) else { return }
+            let artwork = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+            self.nowPlayingArtwork = artwork
+            var current = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? info
+            current[MPMediaItemPropertyArtwork] = artwork
+            MPNowPlayingInfoCenter.default().nowPlayingInfo = current
+        }
+    }
+
+    private func refreshNowPlayingState() {
+        guard MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else { return }
+        var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        info[MPNowPlayingInfoPropertyPlaybackRate] = isPlaying ? 1.0 : 0.0
+        if let artwork = nowPlayingArtwork {
+            info[MPMediaItemPropertyArtwork] = artwork
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = isPlaying ? .playing : .paused
+    }
+
+    private func installRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.removeTarget(nil)
+        center.pauseCommand.removeTarget(nil)
+        center.togglePlayPauseCommand.removeTarget(nil)
+        center.nextTrackCommand.removeTarget(nil)
+        center.previousTrackCommand.removeTarget(nil)
+
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
+        center.nextTrackCommand.isEnabled = favoriteStations.count > 1
+        center.previousTrackCommand.isEnabled = favoriteStations.count > 1
+
+        center.playCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.resume() }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.pause() }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.togglePlayPause() }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.nextStation() }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in self?.previousStation() }
+            return .success
+        }
+        didTakeOverRemote = true
+    }
+
+    // MARK: - 音频会话与中断
+
+    private func activateAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .default, options: [])
+        try? session.setActive(true)
+    }
+
+    private func installObservers() {
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(
+            forName: .beansMusicWillStart, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.stop() }
+        })
+        // 直播流卡住时自动重新拉一次
+        observers.append(center.addObserver(
+            forName: .AVPlayerItemPlaybackStalled, object: nil, queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isPlaying else { return }
+                self.player?.play()
+            }
+        })
+        // 来电等被系统打断：结束后自动接着播
+        observers.append(center.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            Task { @MainActor in
+                guard let self, self.currentStation != nil || self.currentProgram != nil else { return }
+                if type == .began {
+                    self.player?.pause()
+                    self.isPlaying = false
+                    self.refreshNowPlayingState()
+                } else if type == .ended {
+                    self.resume()
+                }
+            }
+        })
+    }
+
+    // MARK: - 持久化
+
+    private func persist<T: Encodable>(_ value: T, key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: key)
+    }
+
+    private static func decode<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+}
