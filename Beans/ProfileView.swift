@@ -2202,11 +2202,11 @@ struct SettingsView: View {
         } message: { result in
             switch result {
             case .update(let info):
-                Text("发现新版本 (info.version)，是否前往更新页？")
+                Text("发现新版本 \(info.version)，是否前往更新页？")
             case .upToDate:
                 Text("当前已是最新版本")
             case .failed:
-                Text("检查失败，请检查网络后重试")
+                Text("没连上 GitHub，再点一次手动检查就行。\n如果开着代理，反而是代理偶尔会拦这条路，换个节点或先关掉再试。")
             }
         }
         .sheet(isPresented: $showEqualizer) {

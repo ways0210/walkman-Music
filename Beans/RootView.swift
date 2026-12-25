@@ -582,7 +582,8 @@ struct RootView: View {
             } catch {
                 await MainActor.run {
                     showUpdateDownloadOverlay = false
-                    updateDownloadError = error.localizedDescription
+                    // 直连和加速线路都已经试过，这里把最后一条错误也带上，方便排查
+                    updateDownloadError = "下载没成功，直连和加速线路都试过了。\n\(error.localizedDescription)\n等网络稳一点再点一次「立即更新」就行。"
                     showUpdateDownloadError = true
                 }
             }
@@ -1769,13 +1770,20 @@ struct UpdatePromptOverlay: View {
     let onDismiss: () -> Void
 
     private var details: String {
-        let body = info.body.trimmingCharacters(in: .whitespacesAndNewlines)
-        return body.isEmpty ? "本次更新暂无详细说明。" : body
+        var body = info.body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !body.isEmpty else { return "本次更新暂无详细说明。" }
+        // 仓库里写的是 markdown，弹窗上直接显示会带 ## 和 **，清一遍更干净
+        body = body.replacingOccurrences(of: "\\*\\*", with: "", options: .regularExpression)
+        body = body.replacingOccurrences(of: "(?m)^#{1,6}\\s*", with: "", options: .regularExpression)
+        body = body.replacingOccurrences(of: "(?m)^[-*]\\s+", with: "· ", options: .regularExpression)
+        body = body.replacingOccurrences(of: "(?m)^build=.*$", with: "", options: .regularExpression)
+        body = body.replacingOccurrences(of: "\\n{3,}", with: "\n\n", options: .regularExpression)
+        return body.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
         ZStack {
-            Color.black.opacity(0.38)
+            Color.black.opacity(0.55)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onDismiss)
@@ -1794,16 +1802,16 @@ struct UpdatePromptOverlay: View {
                     Button(action: onDismiss) {
                         Image(systemName: "xmark")
                             .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Color.beansComment)
+                            .foregroundStyle(Color.beansLabel.opacity(0.7))
                             .frame(width: 30, height: 30)
-                            .background(Color.beansGlassFill, in: Circle())
+                            .background(Color.beansLabel.opacity(0.08), in: Circle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("关闭")
                 }
 
                 Divider()
-                    .overlay(Color.beansComment.opacity(0.16))
+                    .overlay(Color.beansLabel.opacity(0.14))
                     .padding(.vertical, 14)
 
                 ScrollView {
@@ -1812,8 +1820,9 @@ struct UpdatePromptOverlay: View {
                             .font(BeansFont.appFont(14, .semibold))
                             .foregroundStyle(Color.beansLabel)
                         Text(details)
-                            .font(BeansFont.appFont(13))
-                            .foregroundStyle(Color.beansComment)
+                            .font(BeansFont.appFont(13.5))
+                            .foregroundStyle(Color.beansLabel.opacity(0.82))
+                            .lineSpacing(4)
                             .fixedSize(horizontal: false, vertical: true)
                         if let imageURL = info.notesImageURL {
                             AsyncImage(url: imageURL) { phase in
@@ -1829,7 +1838,7 @@ struct UpdatePromptOverlay: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(maxHeight: 260)
+                .frame(maxHeight: 300)
 
                 VStack(spacing: 10) {
                     Button(action: onOpen) {
@@ -1844,7 +1853,7 @@ struct UpdatePromptOverlay: View {
 
                     Button("下次再说", action: onRemindLater)
                         .font(BeansFont.appFont(13, .semibold))
-                        .foregroundStyle(Color.beansComment)
+                        .foregroundStyle(Color.beansLabel.opacity(0.68))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                         .buttonStyle(.plain)
@@ -1854,9 +1863,15 @@ struct UpdatePromptOverlay: View {
             .padding(20)
             .frame(maxWidth: 360)
             .background {
-                BeansGlass(shape: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                // 玻璃底在浅色壁纸上会糊成一片、字压不住，这里换成实底卡面
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Color.beansCard)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .strokeBorder(Color.beansLabel.opacity(0.10), lineWidth: 0.8)
+                    }
             }
-            .beansCardShadow(radius: 16, y: 8)
+            .beansCardShadow(radius: 18, y: 10)
             .padding(.horizontal, 24)
         }
     }

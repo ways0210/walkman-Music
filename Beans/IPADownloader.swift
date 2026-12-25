@@ -42,6 +42,8 @@ final class IPADownloader: NSObject, ObservableObject {
     }
 
     /// 下载指定版本 IPA，返回本地文件 URL。新包落盘前会把更早的包清掉，只留「当前 + 上一个」。
+    /// GitHub 的资源域名（objects.githubusercontent.com）在国内经常直连不通，
+    /// 所以直连失败后会依次换公共加速前缀再试，用户不用自己来回开关代理。
     func download(assetURL: URL, version: String) async throws -> URL {
         cancelQuietly()
         let dir = Self.packetsDirectory
@@ -51,9 +53,45 @@ final class IPADownloader: NSObject, ObservableObject {
         progress = 0
         isDownloading = true
         state = .downloading(progress: 0)
-        return try await withCheckedThrowingContinuation { continuation in
+
+        var lastError: Error = URLError(.cannotConnectToHost)
+        for candidate in Self.channels(for: assetURL) {
+            if Task.isCancelled { throw CancellationError() }
+            do {
+                let url = try await run(candidate)
+                isDownloading = false
+                state = .finished(fileURL: url)
+                return url
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                lastError = error
+                // 换线路重来，进度条回到起点，避免停在 90% 让人以为卡住
+                progress = 0
+                isDownloading = true
+                state = .downloading(progress: 0)
+            }
+        }
+        isDownloading = false
+        state = .failed(message: lastError.localizedDescription)
+        throw lastError
+    }
+
+    /// 下载线路：直连优先，再接公共 GitHub 加速前缀
+    private static func channels(for assetURL: URL) -> [URL] {
+        var list = [assetURL]
+        let absolute = assetURL.absoluteString
+        for prefix in ["https://gh-proxy.com/", "https://ghfast.top/"] {
+            guard let url = URL(string: prefix + absolute) else { continue }
+            list.append(url)
+        }
+        return list
+    }
+
+    private func run(_ url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
-            let t = session?.downloadTask(with: assetURL)
+            let t = session?.downloadTask(with: url)
             task = t
             t?.resume()
         }

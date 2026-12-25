@@ -7,6 +7,7 @@ struct UpdateChecker {
     static let releasePageURL = URL(string: "https://github.com/\(repoPath)/releases")!
     private static let latestAPI = URL(string: "https://api.github.com/repos/\(repoPath)/releases/latest")!
     private static let releasesAPI = URL(string: "https://api.github.com/repos/\(repoPath)/releases?per_page=30")!
+    private static let atomURL = URL(string: "https://github.com/\(repoPath)/releases.atom")!
 
     // MARK: - 开关与每日提醒次数
 
@@ -135,19 +136,99 @@ struct UpdateChecker {
 
     // MARK: - 取数据
 
+    /// 两条路一起上：先走 API（直连友好），不通再走 release 的 atom 源。
+    /// 实测有人开着代理时 api.github.com 反而被拦，github.com 那条能过，正好互补。
     static func fetchLatest() async throws -> ReleaseInfo {
-        var request = URLRequest(url: latestAPI)
-        request.timeoutInterval = 12
+        if let info = try? await fetchViaAPI() { return info }
+        return try await fetchViaAtom()
+    }
+
+    private static func fetchViaAPI() async throws -> ReleaseInfo {
+        var lastError: Error = URLError(.timedOut)
+        for attempt in 0..<2 {
+            do {
+                var request = URLRequest(url: latestAPI)
+                request.timeoutInterval = 18
+                request.cachePolicy = .reloadIgnoringLocalCacheData
+                request.setValue("Sushenting/\(displayVersion)", forHTTPHeaderField: "User-Agent")
+                request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
+                let release = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
+                guard let info = releaseInfo(from: release) else { throw URLError(.cannotParseResponse) }
+                return info
+            } catch {
+                lastError = error
+                if attempt == 0 { try? await Task.sleep(nanoseconds: 600_000_000) }
+            }
+        }
+        throw lastError
+    }
+
+    /// atom 只给最新一条的标题和时间，正文是 HTML；包名是我们自己 CI 固定的，
+    /// 所以直链可以按 tag 直接拼出来，不用等 API。
+    private static func fetchViaAtom() async throws -> ReleaseInfo {
+        var request = URLRequest(url: atomURL)
+        request.timeoutInterval = 20
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("Sushenting/\(displayVersion)", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let text = String(data: data, encoding: .utf8) else {
             throw URLError(.badServerResponse)
         }
-        let release = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
-        guard let info = releaseInfo(from: release) else { throw URLError(.cannotParseResponse) }
-        return info
+        guard let entry = Self.firstMatch(in: text, pattern: "<entry>([\\s\\S]*?)</entry>") else {
+            throw URLError(.cannotParseResponse)
+        }
+        guard let tag = Self.firstMatch(in: entry, pattern: "/releases/tag/([^\"<>/]+)") else {
+            throw URLError(.cannotParseResponse)
+        }
+        let version = tag.hasPrefix("v") ? String(tag.dropFirst()) : tag
+        let html = Self.firstMatch(in: entry, pattern: "<content[^>]*>([\\s\\S]*?)</content>") ?? ""
+        let body = Self.plainText(fromHTML: html)
+        let asset = URL(string: "https://github.com/\(repoPath)/releases/download/\(tag)/Sushenting-unsigned.ipa")
+        let page = URL(string: "https://github.com/\(repoPath)/releases/tag/\(tag)") ?? releasePageURL
+        return ReleaseInfo(
+            version: version,
+            build: buildNumber(fromTag: tag, body: body),
+            name: "随身听 \(version)",
+            body: body,
+            htmlURL: page,
+            assetURL: asset,
+            notesImageURL: nil,
+            notesTextColorHex: nil
+        )
+    }
+
+    private static func firstMatch(in text: String, pattern: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: []) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: range),
+              match.numberOfRanges > 1,
+              let valueRange = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[valueRange])
+    }
+
+    /// 把 atom 里的 HTML 说明压成能直接看的纯文本
+    static func plainText(fromHTML html: String) -> String {
+        // 先把实体还原成标签，再按标签切行，最后才把标签清掉，
+        // 不然 &lt;p&gt; 这种会原样留成 <p> 文本
+        var value = html
+            .replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">")
+            .replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&#39;", with: "'")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .replacingOccurrences(of: "&amp;", with: "&")
+        value = value
+            .replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "</(p|div|li|h\\d)>", with: "\n", options: .regularExpression)
+            .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        value = value.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
+        value = value.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+        return value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func fetchHistory() async throws -> [ReleaseInfo] {
