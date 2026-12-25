@@ -764,30 +764,34 @@ final class MVPlaybackModel: ObservableObject {
     private func loadQQMusic(vid: String) async -> Bool {
         isLoading = true
         failed = false
-        guard let url = await QQMusicMVService.shared.playURL(vid: vid) else {
+        let candidates = await QQMusicMVService.shared.playCandidates(vid: vid)
+        guard !candidates.isEmpty else {
             failureHint = "QQ 音乐这条没取到播放地址，已换 B 站再试"
             isLoading = false
             return false
         }
-        // QQ 给的是 HLS，先确认这条地址真能播（地址是按次生成的，过期就废），
-        // 打不开就别让用户盯着黑屏
-        let asset = AVURLAsset(url: url)
-        let playable = (try? await asset.load(.isPlayable)) ?? false
-        guard playable else {
-            BeansLogger.shared.log("QQ MV 地址打不开：\(url.absoluteString.prefix(120))", level: .warn)
-            failureHint = "QQ 音乐这条地址打不开，已换 B 站再试"
+        // QQ 是「一个 ts 被切成很多字节段」的 HLS，直接播经常只有声音没画面，
+        // 所以按候选顺序挨个试，第一个能播的才用
+        for url in candidates {
+            let asset = AVURLAsset(url: url)
+            let playable = (try? await asset.load(.isPlayable)) ?? false
+            guard playable else {
+                BeansLogger.shared.log("QQ MV 地址打不开：\(url.absoluteString.prefix(90))", level: .warn)
+                continue
+            }
+            cid = 0
+            let item = AVPlayerItem(asset: asset)
+            avPlayer.replaceCurrentItem(with: item)
+            avPlayer.play()
+            isPlaying = true
             isLoading = false
-            return false
+            failureHint = ""
+            scheduleHide()
+            return true
         }
-        cid = 0
-        let item = AVPlayerItem(asset: asset)
-        avPlayer.replaceCurrentItem(with: item)
-        avPlayer.play()
-        isPlaying = true
+        failureHint = "QQ 音乐这条地址打不开，已换 B 站再试"
         isLoading = false
-        failureHint = ""
-        scheduleHide()
-        return true
+        return false
     }
 
     private func loadNetease(id: Int) async -> Bool {

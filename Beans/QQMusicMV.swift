@@ -368,19 +368,109 @@ final class QQMusicMVService {
 
     // MARK: 播放地址
 
-    /// 播放地址：打开这个 MV 的播放页，从它请求的资源里挑一条能播的。
-    /// QQ 给的是 HLS（.m3u8），AVPlayer 原生就能播。
-    func playURL(vid: String) async -> URL? {
-        guard !vid.isEmpty, let url = URL(string: "https://y.qq.com/n/ryqq_v2/mv/\(vid)") else { return nil }
+    /// 播放地址候选，按「最可能播得出来」排：
+    /// 1. 自己改写的整段 m3u8（QQ 用 BYTERANGE 切分片，AVPlayer 播这种经常只有声音没画面）
+    /// 2. 网页原样的 m3u8
+    /// 3. 整段 .ts
+    /// 拿到的第一份地址的同时就顺手把改写版的本地 m3u8 生成好。
+    func playCandidates(vid: String) async -> [URL] {
+        guard !vid.isEmpty else { return [] }
+        playLock.lock()
+        let cachedList = playCache[vid].flatMap { Date().timeIntervalSince($0.time) < 300 ? $0.list : nil }
+        playLock.unlock()
+        if let cachedList { return cachedList }
+
+        guard let url = URL(string: "https://y.qq.com/n/ryqq_v2/mv/\(vid)") else { return [] }
         let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 16) { list in
             Self.pick(from: list) != nil
         }
-        let found = Self.pick(from: entries)
-        BeansLogger.shared.log(
-            "QQ MV 取址 \(vid)：线索 \(entries.count) 条，\(found == nil ? "没取到" : "拿到地址")",
-            level: found == nil ? .warn : .info
-        )
-        return found
+        guard let found = Self.pick(from: entries) else {
+            BeansLogger.shared.log("QQ MV 取址 \(vid)：线索 \(entries.count) 条，没取到", level: .warn)
+            return []
+        }
+        BeansLogger.shared.log("QQ MV 取址 \(vid)：线索 \(entries.count) 条，拿到 \(found.absoluteString.prefix(60))", level: .info)
+
+        var list: [URL] = []
+        let rewritten = await Self.wholeFilePlaylist(from: found, vid: vid)
+        if let rewritten { list.append(rewritten) }
+        if let whole = Self.wholeFileURL(from: found), whole != found { list.append(whole) }
+        list.append(found)
+
+        playLock.lock()
+        if playCache.count > 12 { playCache.removeAll() }
+        playCache[vid] = (list, Date())
+        playLock.unlock()
+        return list
+    }
+
+    private var playCache: [String: (list: [URL], time: Date)] = [:]
+    private let playLock = NSLock()
+
+    /// 把 QQ 的分片 m3u8 改写成「整段一个分片」：直接指向那一个 .ts，
+    /// 不带 BYTERANGE，播放器按普通 VOD 处理，画面就正常了。
+    private static func wholeFilePlaylist(from playlist: URL, vid: String) async -> URL? {
+        guard playlist.absoluteString.lowercased().contains(".m3u8") else { return nil }
+        guard let text = await fetchText(playlist) else { return nil }
+        var segment: String?
+        var total = 0.0
+        for raw in text.split(separator: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            if line.hasPrefix("#EXTINF:") {
+                let value = line.replacingOccurrences(of: "#EXTINF:", with: "")
+                    .split(separator: ",").first.map(String.init) ?? ""
+                total += Double(value) ?? 0
+            } else if !line.hasPrefix("#"), segment == nil {
+                segment = line
+            }
+        }
+        guard let name = segment else { return nil }
+        let base = playlist.deletingLastPathComponent()
+        let segmentURL: String
+        if name.lowercased().hasPrefix("http") {
+            segmentURL = name
+        } else {
+            segmentURL = base.appendingPathComponent(name).absoluteString
+        }
+        let duration = total > 1 ? total : 300
+        let body = """
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-PLAYLIST-TYPE:VOD
+        #EXT-X-TARGETDURATION:\(Int(duration.rounded()) + 1)
+        #EXTINF:\(String(format: "%.3f", duration)),
+        \(segmentURL)
+        #EXT-X-ENDLIST
+
+        """
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("qqmv-\(vid).m3u8")
+        do {
+            try body.write(to: file, atomically: true, encoding: .utf8)
+            return file
+        } catch {
+            return nil
+        }
+    }
+
+    /// 整段 .ts 的地址：把 m3u8 换成同名 .ts
+    private static func wholeFileURL(from playlist: URL) -> URL? {
+        let text = playlist.absoluteString
+        guard text.lowercased().contains(".m3u8") else { return nil }
+        let replaced = text.replacingOccurrences(of: ".m3u8", with: ".ts", options: .caseInsensitive)
+        return URL(string: replaced)
+    }
+
+    private static func fetchText(_ url: URL) async -> String? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            return String(data: data, encoding: .utf8)
+        } catch {
+            return nil
+        }
     }
 
     // MARK: 解析网页线索
