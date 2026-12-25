@@ -11,6 +11,7 @@ enum RadioRoute: Hashable {
     case player
     case detail
     case downloads
+    case region(String)
 }
 
 struct RadioHomeView: View {
@@ -43,7 +44,7 @@ struct RadioHomeView: View {
                             downloadedSection
                         }
                         centralSection
-                        catalogSection
+                        regionGridSection
                     }
                 }
                 .listStyle(.insetGrouped)
@@ -85,6 +86,11 @@ struct RadioHomeView: View {
                     case .downloads:
                         RadioDownloadListView {
                             if path.last != .player { path.append(.player) }
+                        }
+                        .environmentObject(radio)
+                    case .region(let province):
+                        RadioRegionView(province: province) { station, context in
+                            tune(to: station, context: context)
                         }
                         .environmentObject(radio)
                     }
@@ -323,40 +329,32 @@ struct RadioHomeView: View {
         }
     }
 
-    // MARK: - 全国电台
+    // MARK: - 地区网格
 
-    private var catalogSection: some View {
+    private var regionGridSection: some View {
         Section {
-            ForEach(RadioStationCatalog.provinces, id: \.self) { province in
-                DisclosureGroup(isExpanded: expandedBinding(for: province, in: $expandedProvinces)) {
-                    ForEach(RadioStationCatalog.cities(in: province), id: \.self) { city in
-                        DisclosureGroup(isExpanded: expandedBinding(for: "\(province)/\(city)", in: $expandedCities)) {
-                            ForEach(RadioStationCatalog.stations(in: province, city: city)) { station in
-                                stationRow(
-                                    station,
-                                    context: RadioStationCatalog.stations(in: province, city: city)
-                                )
-                                .id("station-\(station.resId)")
-                            }
-                        } label: {
-                            Text(city)
-                                .font(.subheadline)
-                        }
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3),
+                spacing: 10
+            ) {
+                NavigationLink(value: RadioRoute.region("")) {
+                    RegionTile(name: "中央台", count: CentralRadio.stations.count, highlighted: true)
+                }
+                .buttonStyle(.plain)
+
+                ForEach(RadioStationCatalog.provinces, id: \.self) { province in
+                    NavigationLink(value: RadioRoute.region(province)) {
+                        RegionTile(
+                            name: province,
+                            count: RadioStationCatalog.stations(in: province).count
+                        )
                     }
-                } label: {
-                    HStack {
-                        Text(province)
-                        Spacer()
-                        Text("\(RadioStationCatalog.stations(in: province).count) 个台")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                    .buttonStyle(.plain)
                 }
             }
-        } header: {
-            Text("全国电台")
+            .padding(.vertical, 6)
         } footer: {
-            Text("共 \(RadioStationCatalog.all.count) 个台，数据来自蜻蜓 FM。台表内置在本地，选台不需要联网。")
+            Text("共 \(RadioStationCatalog.all.count) 个地方台 + \(CentralRadio.stations.count) 个央广频率。点一个地区进去选台，台表内置在本地，选台不用联网。")
         }
     }
 

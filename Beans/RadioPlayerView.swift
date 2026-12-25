@@ -11,6 +11,7 @@ struct RadioPlayerView: View {
     @State private var showSleepPicker = false
     @State private var sleepHour = 0
     @State private var sleepMinute = 30
+    @State private var showHistory = false
 
     private var station: RadioStation? { radio.currentStation }
     private var program: RadioProgram? { radio.currentProgram }
@@ -57,11 +58,10 @@ struct RadioPlayerView: View {
 
             transportControls
 
+            actionBar
+                .padding(.top, 26)
+
             Spacer(minLength: 16)
-
-            historyStrip
-
-            Spacer(minLength: 20)
 
             if let message = radio.errorMessage {
                 Text(message)
@@ -79,6 +79,9 @@ struct RadioPlayerView: View {
         .sheet(isPresented: $showSleepPicker) {
             sleepPickerSheet
         }
+        .sheet(isPresented: $showHistory) {
+            historySheet
+        }
         .onAppear {
             // 错误提示只出现一次
             if radio.errorMessage != nil {
@@ -92,54 +95,11 @@ struct RadioPlayerView: View {
     // MARK: - 头部
 
     private var header: some View {
-        ZStack {
-            Text(program == nil ? "正在播放电台" : "节目回听")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                sleepButton
-                Spacer()
-                Button {
-                    showPlaylist = true
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color(.secondarySystemBackground)))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("播放列表")
-                favoriteButton
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 8)
-    }
-
-    /// 定时关闭按钮：设了会显示剩余时间
-    private var sleepButton: some View {
-        Button {
-            showSleepPicker = true
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: radio.hasSleepTimer ? "timer" : "timer")
-                    .font(.system(size: 14, weight: .semibold))
-                if radio.hasSleepTimer {
-                    Text(radio.sleepRemainingText)
-                        .font(.system(size: 11, weight: .medium))
-                        .monospacedDigit()
-                }
-            }
-            .foregroundStyle(radio.hasSleepTimer ? Color.accentColor : Color.secondary)
-            .padding(.horizontal, radio.hasSleepTimer ? 10 : 0)
-            .frame(height: 36)
-            .frame(minWidth: 36)
-            .background(Capsule().fill(Color(.secondarySystemBackground)))
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("定时关闭")
+        Text(program == nil ? "正在播放电台" : "节目回听")
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, 10)
     }
 
     private var sleepPickerSheet: some View {
@@ -201,35 +161,136 @@ struct RadioPlayerView: View {
         .presentationDetents([.height(330)])
     }
 
+    // MARK: - 底部功能条
+
+    private var actionBar: some View {
+        HStack(alignment: .top, spacing: 0) {
+            actionItem(
+                title: radio.hasSleepTimer ? radio.sleepRemainingText : "定时",
+                systemImage: "timer",
+                tint: radio.hasSleepTimer ? Color.accentColor : Color.secondary
+            ) {
+                showSleepPicker = true
+            }
+
+            actionItem(title: "最近播放", systemImage: "clock.arrow.circlepath") {
+                showHistory = true
+            }
+
+            actionItem(title: "播放列表", systemImage: "list.bullet") {
+                showPlaylist = true
+            }
+
+            favoriteActionItem
+        }
+        .padding(.horizontal, 12)
+    }
+
+    private func actionItem(
+        title: String,
+        systemImage: String,
+        tint: Color = .secondary,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 18, weight: .medium))
+                    .frame(height: 20)
+                Text(title)
+                    .font(.system(size: 10, weight: .medium))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .foregroundStyle(tint)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     @ViewBuilder
-    private var favoriteButton: some View {
+    private var favoriteActionItem: some View {
         if let station {
             let liked = radio.isFavorite(station)
-            Button {
+            actionItem(
+                title: liked ? "已收藏" : "收藏",
+                systemImage: liked ? "heart.fill" : "heart",
+                tint: liked ? Color.red : Color.secondary
+            ) {
                 radio.toggleFavorite(station)
-            } label: {
-                Image(systemName: liked ? "heart.fill" : "heart")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(liked ? Color.red : Color.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color(.secondarySystemBackground)))
             }
-            .buttonStyle(.plain)
         } else if let program {
             let liked = radio.isFavorite(program)
-            Button {
+            actionItem(
+                title: liked ? "已收藏" : "收藏",
+                systemImage: liked ? "heart.fill" : "heart",
+                tint: liked ? Color.red : Color.secondary
+            ) {
                 radio.toggleFavorite(program)
-            } label: {
-                Image(systemName: liked ? "heart.fill" : "heart")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(liked ? Color.red : Color.secondary)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(Color(.secondarySystemBackground)))
             }
-            .buttonStyle(.plain)
         } else {
-            Color.clear.frame(width: 36, height: 36)
+            Color.clear.frame(maxWidth: .infinity)
         }
+    }
+
+    // MARK: - 最近播放（弹出）
+
+    private var historySheet: some View {
+        NavigationStack {
+            List {
+                if radio.history.isEmpty {
+                    Text("还没有听过的台")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(radio.history) { item in
+                        Button {
+                            radio.play(item)
+                            showHistory = false
+                        } label: {
+                            HStack(spacing: 12) {
+                                StationCover(urlString: item.cover, size: 40)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name)
+                                        .font(.body)
+                                        .lineLimit(1)
+                                    Text(item.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer(minLength: 8)
+                                if radio.currentStation?.resId == item.resId {
+                                    Image(systemName: radio.isPlaying ? "waveform" : "pause.fill")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle("最近播放")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("清空") {
+                        radio.clearHistory()
+                    }
+                    .disabled(radio.history.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        showHistory = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     // MARK: - 标题
@@ -311,57 +372,6 @@ struct RadioPlayerView: View {
             .disabled(!radio.canStep)
         }
         .padding(.horizontal, 24)
-    }
-
-    // MARK: - 最近播放
-
-    @ViewBuilder
-    private var historyStrip: some View {
-        if !radio.history.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("最近播放")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("清空") {
-                        radio.clearHistory()
-                    }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 28)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(radio.history) { item in
-                            Button {
-                                radio.play(item)
-                            } label: {
-                                VStack(spacing: 5) {
-                                    StationCover(urlString: item.cover, size: 52)
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                .stroke(
-                                                    radio.currentStation?.resId == item.resId
-                                                        ? Color.accentColor : Color.clear,
-                                                    lineWidth: 2
-                                                )
-                                        )
-                                    Text(item.name)
-                                        .font(.system(size: 9))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                        .frame(width: 56)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 28)
-                }
-            }
-        }
     }
 
     // MARK: - 播放列表
