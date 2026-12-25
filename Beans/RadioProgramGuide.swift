@@ -15,11 +15,10 @@ struct RadioProgramSlot: Equatable {
 /// 直播流本身没有进度可言，但节目单里有起止时间，
 /// 拿它算「45/60 分钟」就够用了。地方台走蜻蜓的周节目单，
 /// 央广那几个台拿不到干净的时段，就不显示。
-@MainActor
 final class RadioProgramGuide: ObservableObject {
     static let shared = RadioProgramGuide()
 
-    @Published private(set) var slot: RadioProgramSlot?
+    @Published fileprivate(set) var slot: RadioProgramSlot?
 
     private var channelIds: [String: String] = [:]
     private var loadedResId: String?
@@ -27,16 +26,14 @@ final class RadioProgramGuide: ObservableObject {
 
     func load(for station: RadioStation) {
         guard !station.isCentral else {
-            slot = nil
-            loadedResId = nil
-            task?.cancel()
+            clear()
             return
         }
         guard loadedResId != station.resId else { return }
         loadedResId = station.resId
-        slot = nil
+        publish(nil)
         task?.cancel()
-        task = Task { @MainActor [weak self] in
+        task = Task { [weak self] in
             guard let self else { return }
             var cid = self.channelIds[station.resId]
             if cid == nil {
@@ -47,23 +44,30 @@ final class RadioProgramGuide: ObservableObject {
             let week = await RadioMetaService.weeklyPlaybills(channelId: cid)
             guard !Task.isCancelled else { return }
             let weekday = Calendar.current.component(.weekday, from: Date())
-            let now = Self.secondsSinceMidnight()
+            let now = RadioProgramGuide.secondsSinceMidnight()
             let items = week[weekday] ?? []
             guard let hit = items.first(where: { item in
-                guard let s = Self.seconds(item.start), let e = Self.seconds(item.end) else { return false }
+                guard let s = RadioProgramGuide.seconds(item.start),
+                      let e = RadioProgramGuide.seconds(item.end) else { return false }
                 return now >= s && now < e
             }),
-                let s = Self.seconds(hit.start),
-                let e = Self.seconds(hit.end)
+                let s = RadioProgramGuide.seconds(hit.start),
+                let e = RadioProgramGuide.seconds(hit.end)
             else { return }
-            self.slot = RadioProgramSlot(title: hit.title, start: s, end: e)
+            self.publish(RadioProgramSlot(title: hit.title, start: s, end: e))
         }
     }
 
     func clear() {
-        slot = nil
         loadedResId = nil
         task?.cancel()
+        publish(nil)
+    }
+
+    private func publish(_ value: RadioProgramSlot?) {
+        DispatchQueue.main.async { [weak self] in
+            self?.slot = value
+        }
     }
 
     static func secondsSinceMidnight(_ date: Date = Date()) -> Int {
