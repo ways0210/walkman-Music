@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// 电台下载管理：每个节目一行，可单个导出/删除，也可全部导出/删除。
 ///
@@ -80,7 +79,7 @@ struct RadioDownloadListView: View {
             Text("会删掉 \(downloads.items.count) 个节目文件，删了要重新下载。")
         }
         .sheet(isPresented: $showShare) {
-            RadioExportSheet(items: exportURLs)
+            ShareSheet(items: exportURLs)
         }
     }
 
@@ -155,15 +154,4 @@ struct RadioDownloadListView: View {
         exportURLs = urls
         showShare = true
     }
-}
-
-/// 系统分享面板，用来一次导出多个文件
-struct RadioExportSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
