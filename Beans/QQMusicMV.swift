@@ -11,7 +11,8 @@ struct NetEntry {
 
 /// 一个永远不会出现在界面上的网页。页面里的 XHR / fetch 和 media 元素地址
 /// 先写进 window.__beansBuff，外面每隔 0.7 秒取一次。
-/// 之所以走网页，是因为 QQ 音乐的两个接口一个加密一个签名，直接调拿不到地址。
+/// 搜索已经改成直接调接口了，这里只负责把「播放地址」抠出来——
+/// QQ 音乐的 MV 地址是按次生成的，必须当场从播放页里拿。
 final class HiddenWebHarvester {
     static let shared = HiddenWebHarvester()
 
@@ -26,16 +27,15 @@ final class HiddenWebHarvester {
       function push(u, b) {
         try {
           u = String(u || ''); b = String(b || '');
-          var keep = /^DOM:|^MEDIA:|mv|video|stream|qqmusic|\.mp4|\.m3u8/i.test(u)
-                  || /"vid"|mvlist|video_info|\.mp4|\.m3u8/i.test(b);
+          var keep = /^DOM:|^MEDIA:|\.mp4|\.m3u8/i.test(u)
+                  || /"vid"|mvlist|video_info|\.mp4|\.m3u8|#EXTM3U/i.test(b);
           if (!keep) { return; }
-          // 同一条只留一次，否则 DOM 每秒重抓会把接口 JSON 挤出去
+          // 同一条只留一次，否则 DOM 每秒重抓会把接口数据挤出去
           var key = u + '#' + (b ? b.length : 0);
           if (window.__beansSeen[key]) { return; }
           window.__beansSeen[key] = 1;
-          // 响应体不能截太狠，截断了 JSON 就解析不出来
-          window.__beansBuff.push({ u: u.slice(0, 2000), b: b.slice(0, 600000) });
-          if (window.__beansBuff.length > 12) { window.__beansBuff.shift(); }
+          window.__beansBuff.push({ u: u.slice(0, 2000), b: b.slice(0, 400000) });
+          if (window.__beansBuff.length > 20) { window.__beansBuff.shift(); }
         } catch (e) {}
       }
       var rawFetch = window.fetch;
@@ -55,20 +55,41 @@ final class HiddenWebHarvester {
       XMLHttpRequest.prototype.open = function (m, u) { this.__beansURL = u; return rawOpen.apply(this, arguments); };
       XMLHttpRequest.prototype.send = function () {
         var xhr = this;
+        // 光知道请求地址就够了（m3u8 的地址就是我们要的那条），响应体也顺手存着
+        push(xhr.__beansURL, '');
         xhr.addEventListener('load', function () {
           try { push(xhr.__beansURL, xhr.responseText); } catch (e) {}
         });
         return rawSend.apply(this, arguments);
       };
-      setInterval(function () {
+      // media 元素的原生 HLS 地址（Safari 内核里常直接是 m3u8）
+      function mediaSrc() {
         try {
           var list = document.querySelectorAll('video, audio, source');
           for (var i = 0; i < list.length; i++) {
             var src = list[i].currentSrc || list[i].src;
             if (src) { push('MEDIA:' + src, ''); }
+            try { if (list[i].play && list[i].paused) { list[i].play(); } } catch (e) {}
           }
         } catch (e) {}
-        // 搜索页默认可能停在「单曲」，帮它点一下 MV 这个标签（只点一次）
+      }
+      function clickPlay() {
+        if (window.__beansPlayDone) { return; }
+        try {
+          var cands = document.querySelectorAll('[class*=play],[id*=play],button');
+          for (var p = 0; p < cands.length; p++) {
+            var box = cands[p].getBoundingClientRect();
+            if (box.width > 20 && box.width < 260 && box.height > 20 && box.height < 260) {
+              cands[p].click();
+              window.__beansPlayDone = 1;
+              return;
+            }
+          }
+        } catch (e) {}
+      }
+      setInterval(function () {
+        mediaSrc();
+        clickPlay();
         if (!window.__beansTabDone) {
           try {
             var tabs = document.querySelectorAll('a, button, li, div, span');
@@ -83,7 +104,6 @@ final class HiddenWebHarvester {
             }
           } catch (e) {}
         }
-        // 接口数据拿不到时，直接把页面里 MV 链接和文字抓出来兜底
         try {
           var links = document.querySelectorAll('a[href*="/mv/"]');
           for (var j = 0; j < links.length; j++) {
@@ -174,6 +194,10 @@ final class HiddenWebHarvester {
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 25
+        request.setValue(
+            "https://y.qq.com/",
+            forHTTPHeaderField: "Referer"
+        )
         await load(web, request)
 
         let steps = max(1, Int(waitSeconds / 0.7))
@@ -202,15 +226,119 @@ struct QQMVItem {
 final class QQMusicMVService {
     static let shared = QQMusicMVService()
 
-    private static func searchURL(_ keyword: String) -> URL? {
-        let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-        return URL(string: "https://y.qq.com/n/ryqq/search?w=\(encoded)&t=mv")
+    private static let userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    /// 搜 MV 列表：直接问接口（不用登录、不用签名），比开网页快得多也稳得多。
+    /// 接口不通的时候才退回老办法——开网页挖数据。
+    func search(keyword: String, limit: Int = 12) async -> [QQMVItem] {
+        if let items = await requestSearch(keyword: keyword, limit: limit), !items.isEmpty {
+            BeansLogger.shared.log("QQ MV 搜索「\(keyword)」接口命中 \(items.count) 条", level: .debug)
+            return items
+        }
+        BeansLogger.shared.log("QQ MV 搜索「\(keyword)」接口没结果，改用网页兜底", level: .warn)
+        return await webSearch(keyword: keyword, limit: limit)
     }
 
-    /// 搜 MV 列表：页面自己的请求里就有 vid / 歌名 / 歌手，直接挖出来
-    func search(keyword: String, limit: Int = 12) async -> [QQMVItem] {
-        guard let url = Self.searchURL(keyword) else { return [] }
-        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 12) { list in
+    // MARK: 接口搜索
+
+    private func requestSearch(keyword: String, limit: Int) async -> [QQMVItem]? {
+        guard let url = URL(string: "https://u.y.qq.com/cgi-bin/musicu.fcg") else { return nil }
+        let payload: [String: Any] = [
+            "comm": ["ct": "19", "cv": "1859", "uin": "0"],
+            "req": [
+                "method": "DoSearchForQQMusicDesktop",
+                "module": "music.search.SearchCgiService",
+                "param": [
+                    "num_per_page": max(limit, 10),
+                    "page_num": 1,
+                    "query": keyword,
+                    "search_type": 4
+                ]
+            ]
+        ]
+        guard JSONSerialization.isValidJSONObject(payload),
+              let body = try? JSONSerialization.data(withJSONObject: payload) else { return nil }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 12
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("https://y.qq.com/", forHTTPHeaderField: "Referer")
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.httpBody = body
+
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+            return Self.items(fromSearchResponse: object, limit: limit)
+        } catch {
+            BeansLogger.shared.log("QQ MV 接口搜索失败：\(error.localizedDescription)", level: .warn)
+            return nil
+        }
+    }
+
+    /// 接口返回是 {"req":{"data":{"body":{...}}}}，body 有时还是被转义的字符串
+    static func items(fromSearchResponse object: [String: Any], limit: Int) -> [QQMVItem] {
+        guard let req = object["req"] as? [String: Any],
+              let data = req["data"] as? [String: Any] else { return [] }
+        var body = data["body"]
+        if let text = body as? String {
+            body = try? JSONSerialization.jsonObject(with: Data(text.utf8))
+        }
+        guard let bodyObject = body as? [String: Any],
+              let mv = bodyObject["mv"] as? [String: Any],
+              let list = mv["list"] as? [[String: Any]] else { return [] }
+
+        var results: [QQMVItem] = []
+        var seen = Set<String>()
+        for item in list {
+            let vid = (item["v_id"] as? String)
+                ?? (item["vid"] as? String)
+                ?? (item["mvid"] as? String)
+                ?? ""
+            guard !vid.isEmpty, seen.insert(vid).inserted else { continue }
+
+            let title = plain((item["mv_name"] as? String) ?? (item["title"] as? String) ?? "")
+            let singer = plain((item["singer_name"] as? String) ?? "")
+            guard title.count >= 2, !singer.isEmpty else { continue }
+
+            let lower = title.lowercased()
+            if ["ktv", "翻唱", "伴奏", "混剪", "片段", "预告", "dj版", "自制"].contains(where: { lower.contains($0) }) {
+                continue
+            }
+
+            let duration = (item["duration"] as? Int) ?? Int((item["duration"] as? Double) ?? 0)
+            results.append(QQMVItem(vid: vid, title: title, singer: singer, duration: duration, cover: cover(item)))
+            if results.count >= limit { break }
+        }
+        return results
+    }
+
+    private static func plain(_ text: String) -> String {
+        let stripped = text.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        return stripped
+            .replacingOccurrences(of: "&amp;", with: "&")
+            .replacingOccurrences(of: "&nbsp;", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func cover(_ dict: [String: Any]) -> String? {
+        let raw = (dict["mv_pic_url"] as? String)
+            ?? (dict["cover_pic"] as? String)
+            ?? (dict["picurl"] as? String)
+            ?? (dict["imgurl"] as? String)
+        guard var text = raw, !text.isEmpty else { return nil }
+        if text.hasPrefix("//") { text = "https:" + text }
+        return text.replacingOccurrences(of: "http://", with: "https://")
+    }
+
+    // MARK: 网页兜底搜索
+
+    private func webSearch(keyword: String, limit: Int) async -> [QQMVItem] {
+        let encoded = keyword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        guard let url = URL(string: "https://y.qq.com/n/ryqq_v2/search?w=\(encoded)&t=mv") else { return [] }
+        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 10) { list in
             !Self.items(from: list).isEmpty
         }
         BeansLogger.shared.log("QQ MV 网页线索 \(entries.count) 条", level: .debug)
@@ -221,14 +349,14 @@ final class QQMusicMVService {
             items.append(item)
             if items.count >= limit { break }
         }
-        BeansLogger.shared.log("QQ MV 搜索「\(keyword)」线索 \(entries.count) 条，命中 \(items.count) 条", level: .debug)
         return items
     }
 
-    /// 播放地址：打开这个 MV 的网页，从它请求的资源里挑一条能播的
+    /// 播放地址：打开这个 MV 的播放页，从它请求的资源里挑一条能播的。
+    /// QQ 给的是 HLS（.m3u8），AVPlayer 原生就能播。
     func playURL(vid: String) async -> URL? {
-        guard !vid.isEmpty, let url = URL(string: "https://y.qq.com/n/ryqq/mv/\(vid)") else { return nil }
-        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 11) { list in
+        guard !vid.isEmpty, let url = URL(string: "https://y.qq.com/n/ryqq_v2/mv/\(vid)") else { return nil }
+        let entries = await HiddenWebHarvester.shared.harvest(url: url, waitSeconds: 16) { list in
             Self.pick(from: list) != nil
         }
         let found = Self.pick(from: entries)
@@ -239,7 +367,7 @@ final class QQMusicMVService {
         return found
     }
 
-    // MARK: 解析
+    // MARK: 解析网页线索
 
     static func items(from entries: [NetEntry]) -> [QQMVItem] {
         var results: [QQMVItem] = []
@@ -275,7 +403,6 @@ final class QQMusicMVService {
         var text = body
             .replacingOccurrences(of: "\\/", with: "/")
             .replacingOccurrences(of: "&amp;", with: "&")
-        // JSONP：只留最外层对象
         if let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end {
             text = String(text[start...end])
         } else {
@@ -290,24 +417,22 @@ final class QQMusicMVService {
 
     private static func collect(from object: Any, into results: inout [QQMVItem]) {
         if let dict = object as? [String: Any] {
-            let vidText = (dict["vid"] as? String)
+            let vid = (dict["v_id"] as? String)
+                ?? (dict["vid"] as? String)
                 ?? (dict["mvid"] as? String)
                 ?? (dict["mv_id"] as? String)
-                ?? (dict["mvId"] as? String)
-            let vidNumber = (dict["vid"] as? Int).map(String.init)
-            if let vid = vidText ?? vidNumber, !vid.isEmpty {
-                let title = (dict["title"] as? String)
-                    ?? (dict["mv_name"] as? String)
+                ?? ""
+            if !vid.isEmpty {
+                let title = plain((dict["mv_name"] as? String)
+                    ?? (dict["title"] as? String)
                     ?? (dict["mvname"] as? String)
                     ?? (dict["songname"] as? String)
-                    ?? (dict["name"] as? String)
-                    ?? ""
-                let singer = (dict["singername"] as? String)
-                    ?? (dict["singer_name"] as? String)
-                    ?? (dict["singerName"] as? String)
+                    ?? "")
+                let singer = plain((dict["singer_name"] as? String)
+                    ?? (dict["singername"] as? String)
                     ?? (dict["singer"] as? String)
-                    ?? ""
-                if !title.isEmpty {
+                    ?? "")
+                if title.count >= 2 {
                     results.append(QQMVItem(
                         vid: vid,
                         title: title,
@@ -335,24 +460,21 @@ final class QQMusicMVService {
         return 0
     }
 
-    private static func cover(_ dict: [String: Any]) -> String? {
-        let raw = (dict["cover_pic"] as? String)
-            ?? (dict["picurl"] as? String)
-            ?? (dict["pic"] as? String)
-            ?? (dict["imgurl"] as? String)
-        guard var text = raw, !text.isEmpty else { return nil }
-        if text.hasPrefix("//") { text = "https:" + text }
-        return text.replacingOccurrences(of: "http://", with: "https://")
-    }
-
     // MARK: 挑地址
 
-    /// 从抓到的请求里挑一条最像正片的：mp4 优先，其次 m3u8；带 720/1080 的加分，广告降权
+    /// 从抓到的请求里挑一条最像正片的。
+    /// 关键：请求地址本身也是候选（HLS 的 m3u8 常常只出现在请求地址里，
+    /// 播放器拿到的是 blob，光看 currentSrc 是抓不到的）。
     static func pick(from entries: [NetEntry]) -> URL? {
         var candidates: [String] = []
         for entry in entries {
             if entry.url.hasPrefix("MEDIA:") {
                 candidates.append(String(entry.url.dropFirst(6)))
+            } else if !entry.url.hasPrefix("DOM:") {
+                let lower = entry.url.lowercased()
+                if lower.contains(".m3u8") || lower.contains(".mp4") {
+                    candidates.append(entry.url)
+                }
             }
             if !entry.body.isEmpty {
                 candidates.append(contentsOf: urls(in: entry.body))
@@ -384,11 +506,12 @@ final class QQMusicMVService {
     private static func score(_ text: String) -> Int {
         let lower = text.lowercased()
         var value = 0
-        if lower.contains(".mp4") { value += 40 } else if lower.contains(".m3u8") { value += 30 }
-        if lower.contains("m800") || lower.contains("720") || lower.contains("1080") || lower.contains("m1000") { value += 20 }
+        if lower.contains(".m3u8") { value += 46 } else if lower.contains(".mp4") { value += 40 }
+        if lower.contains("music.tc.qq.com") { value += 26 }
+        if lower.contains("m800") || lower.contains("720") || lower.contains("1080") || lower.contains("m1000") { value += 18 }
         if lower.contains("vkey") { value += 10 }
         if lower.contains("preroll") || lower.contains("advert") || lower.contains("/ad/") || lower.contains("trailer") { value -= 60 }
-        if lower.contains("blob:") { value -= 80 }
+        if lower.hasPrefix("blob:") { value -= 80 }
         return value
     }
 
@@ -414,7 +537,7 @@ enum QQMusicMVMatcher {
         guard !artistKey.isEmpty, !singerKey.isEmpty else { return nil }
         guard singerKey.contains(artistKey) || artistKey.contains(singerKey) else { return nil }
 
-        for word in ["翻唱", "伴奏", "remix", "dj", "ktv", "片段", "预告"] where item.title.lowercased().contains(word) {
+        for word in ["翻唱", "伴奏", "remix", "dj", "ktv", "片段", "预告", "混剪", "自制"] where item.title.lowercased().contains(word) {
             return nil
         }
 

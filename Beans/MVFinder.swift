@@ -187,14 +187,18 @@ enum BiliMVMatcher {
         "教学", "教程", "reaction", "舞蹈", "合唱", "抄袭", "模仿",
         // 器材演示、录音棚试听这类「配歌视频」，跟 MV 没关系
         "混音", "监听", "音箱", "音响", "耳机", "声卡", "麦克风", "录音棚",
-        "工作室", "母带", "试听", "音质", "hifi", "hi-res", "无损", "升频",
-        "调音", "器材", "测评", "开箱", "设备", "对比测试", "声学"
+        "工作室", "母带", "试听", "试音", "音质", "hifi", "hi-res", "无损", "升频",
+        "调音", "器材", "测评", "开箱", "设备", "对比测试", "声学",
+        "功放", "解码", "耳放", "分频", "声场", "发烧", "鉴赏", "播放器"
     ]
 
     /// UP 主本身是器材 / 音频类账号的一律不要
     private static let blockAuthors = [
-        "测评", "声学", "音响", "音频", "监听", "器材", "发烧", "开箱", "声卡"
+        "测评", "评测", "声学", "音响", "音频", "监听", "器材", "发烧", "开箱", "声卡", "试音"
     ]
+
+    /// 分区是数码 / 科技这类的一律不要（器材演示基本都在这些区）
+    private static let blockCategories = ["数码", "科技", "机械", "家居房产"]
 
     /// 现场、综艺、饭拍这类降权，官方 MV 才是第一优先。
     private static let weakWords = ["现场", "live", "演唱会", "综艺", "节目", "彩排", "饭拍", "采访"]
@@ -273,6 +277,7 @@ enum BiliMVMatcher {
         for word in blockWords where lowerTitle.contains(word) { return nil }
         let lowerAuthor = author.lowercased()
         for word in blockAuthors where lowerAuthor.contains(word) { return nil }
+        if blockCategories.contains(where: { typeName.contains($0) }) { return nil }
 
         // 门槛四：时长不能离谱（单曲 MV 不会超过 10 分钟）
         guard seconds > 30, seconds <= 600 else { return nil }
