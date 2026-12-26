@@ -27,6 +27,8 @@ final class RadioDownloadManager: ObservableObject {
 
     @Published private(set) var items: [RadioDownloadItem] = []
     @Published private(set) var downloading: Set<String> = []
+    /// 正在下载的节目：id -> 0…1，界面拿它显示绿色进度
+    @Published private(set) var progress: [String: Double] = [:]
 
     private let key = "beans.radio.downloads.v1"
     private let defaults = UserDefaults.standard
@@ -62,6 +64,11 @@ final class RadioDownloadManager: ObservableObject {
         downloading.contains(id)
     }
 
+    /// 0…1；还没收到第一段数据时是 nil
+    func progressValue(for id: String) -> Double? {
+        progress[id]
+    }
+
     func localURL(for id: String) -> URL? {
         RadioDownloadStore.localURL(for: id)
     }
@@ -70,10 +77,18 @@ final class RadioDownloadManager: ObservableObject {
     func download(id: String, title: String, stationName: String, date: String, cover: String, remote: URL) async {
         guard !isDownloaded(id), !isDownloading(id) else { return }
         downloading.insert(id)
-        defer { downloading.remove(id) }
+        progress[id] = 0
+        defer {
+            downloading.remove(id)
+            progress[id] = nil
+        }
 
         do {
-            try await RadioDownloadStore.download(id: id, from: remote)
+            try await RadioDownloadStore.download(id: id, from: remote) { fraction in
+                Task { @MainActor [weak self] in
+                    self?.progress[id] = fraction
+                }
+            }
             let playable = await RadioExportService.makePlayable(id: id)
             let item = RadioDownloadItem(
                 id: id,
@@ -187,14 +202,10 @@ enum RadioDownloadStore {
     }
 
     @discardableResult
-    static func download(id: String, from remote: URL) async throws -> URL {
-        let (temp, _) = try await URLSession.shared.download(from: remote)
+    static func download(id: String, from remote: URL, onProgress: @escaping (Double) -> Void = { _ in }) async throws -> URL {
         let dest = directory.appendingPathComponent("\(id).m4a")
-        if FileManager.default.fileExists(atPath: dest.path) {
-            try? FileManager.default.removeItem(at: dest)
-        }
-        try FileManager.default.moveItem(at: temp, to: dest)
-        return dest
+        let downloader = RadioProgressDownloader(destination: dest, onProgress: onProgress)
+        return try await downloader.start(from: remote)
     }
 
     static func remove(_ id: String) {
@@ -212,5 +223,72 @@ enum RadioDownloadStore {
             return sum + Int64(size)
         }
         return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
+    }
+}
+
+/// 带进度的下载：用 URLSession 的 delegate 拿字节数，边下边回报百分比。
+/// 不落内存里，系统自己写临时文件，下完直接挪进电台下载目录。
+final class RadioProgressDownloader: NSObject, URLSessionDownloadDelegate {
+    private let destination: URL
+    private let onProgress: (Double) -> Void
+    private var continuation: CheckedContinuation<URL, Error>?
+    private var session: URLSession?
+    private var task: URLSessionDownloadTask?
+
+    init(destination: URL, onProgress: @escaping (Double) -> Void) {
+        self.destination = destination
+        self.onProgress = onProgress
+        super.init()
+    }
+
+    func start(from url: URL) async throws -> URL {
+        try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 30
+            config.timeoutIntervalForResource = 1800
+            let session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+            self.session = session
+            let task = session.downloadTask(with: url)
+            self.task = task
+            task.resume()
+        }
+    }
+
+    private func finish(_ result: Result<URL, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        session?.finishTasksAndInvalidate()
+        session = nil
+        task = nil
+        continuation.resume(with: result)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        onProgress(min(1, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        do {
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try? FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.moveItem(at: location, to: destination)
+            finish(.success(destination))
+        } catch {
+            finish(.failure(error))
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error else { return }
+        finish(.failure(error))
     }
 }

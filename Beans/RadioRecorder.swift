@@ -28,8 +28,10 @@ final class RadioRecorder: NSObject, ObservableObject {
     private var handle: FileHandle?
     private var tempURL: URL?
     private var timer: Timer?
+    private var preparingTimer: Timer?
     private var channelId = ""
     private var cover = ""
+    private var programTitle = ""
     private var startedAt = Date()
     private var attempt = 0
 
@@ -38,10 +40,11 @@ final class RadioRecorder: NSObject, ObservableObject {
 
     // MARK: - 对外
 
-    func start(resId: String, name: String, cover: String) {
+    func start(resId: String, name: String, cover: String, programTitle: String = "") {
         guard !isRecording, !isPreparing else { return }
         stationName = name
         self.cover = cover
+        self.programTitle = programTitle
         attempt = 0
         isPreparing = true
         message = nil
@@ -52,7 +55,9 @@ final class RadioRecorder: NSObject, ObservableObject {
             await MainActor.run {
                 guard let cid, !cid.isEmpty else {
                     self.isPreparing = false
-                    self.message = "这个台暂时录不了，换一个试试"
+                    self.message = resId.hasPrefix("cnr-")
+                        ? "央广的台暂时录不了，地方台可以录"
+                        : "这个台暂时录不了，换一个试试"
                     return
                 }
                 self.channelId = cid
@@ -90,8 +95,15 @@ final class RadioRecorder: NSObject, ObservableObject {
         }
 
         bytes = size
+        // 改成「电台-节目-时间.mp3」，分享到「文件」时名字直接能认
+        let named = url.deletingLastPathComponent()
+            .appendingPathComponent(Self.displayName(station: stationName, program: programTitle))
+        var finalURL = url
+        if (try? FileManager.default.moveItem(at: url, to: named)) != nil {
+            finalURL = named
+        }
         // App 不做任何备份，录完就交给分享面板，存不存由用户自己决定
-        finishedURL = url
+        finishedURL = finalURL
     }
 
     // MARK: - 连接
@@ -110,11 +122,14 @@ final class RadioRecorder: NSObject, ObservableObject {
         cleanupSession()
         discardTemp()
 
-        guard let url = Self.signedURL(channelId: channelId) else {
+        let urls = Self.streamURLs(channelId: channelId)
+        guard !urls.isEmpty else {
             isPreparing = false
             message = "取不到录音地址"
             return
         }
+        // 每条线路轮流试：免签直连排第一，签名版兜底
+        let url = urls[(attempt - 1) % urls.count]
 
         let tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("rec-\(UUID().uuidString).mp3")
@@ -142,11 +157,24 @@ final class RadioRecorder: NSObject, ObservableObject {
         task = newTask
         isPreparing = true
         newTask.resume()
+        armPrepareTimeout()
+    }
+
+    /// 连上了但一直没数据（服务端 200 却不出声）也会一直「接通中」，
+    /// 这里给 9 秒兜底，到点还没开录就换下一条线路。
+    private func armPrepareTimeout() {
+        preparingTimer?.invalidate()
+        preparingTimer = Timer.scheduledTimer(withTimeInterval: 9, repeats: false) { [weak self] _ in
+            guard let self, self.isPreparing, !self.isRecording else { return }
+            self.scheduleRetry()
+        }
     }
 
     /// 真正通了，才开始计时
     private func confirmStart() {
         guard !isRecording else { return }
+        preparingTimer?.invalidate()
+        preparingTimer = nil
         isPreparing = false
         isRecording = true
         startedAt = Date()
@@ -184,6 +212,8 @@ final class RadioRecorder: NSObject, ObservableObject {
     }
 
     private func cleanupSession() {
+        preparingTimer?.invalidate()
+        preparingTimer = nil
         task?.cancel()
         session?.invalidateAndCancel()
         task = nil
@@ -208,6 +238,38 @@ final class RadioRecorder: NSObject, ObservableObject {
         let mac = HMAC<Insecure.MD5>.authenticationCode(for: Data(msg.utf8), using: key)
         let sign = mac.map { String(format: "%02x", $0) }.joined()
         return URL(string: "https://lhttp-hw.qtfm.cn\(path)?app_id=web&ts=\(ts)&sign=\(sign)")
+    }
+
+    /// 直播录音的取流线路。
+    /// 2026-12 实测：lhttp.qtfm.cn 的主域名免签名就能直接拉，
+    /// 带 hw 的签名域名反而常年 503（上游连接超时），所以它只当兜底。
+    static func streamURLs(channelId: String) -> [URL] {
+        var list: [URL] = []
+        if let url = URL(string: "https://lhttp.qtfm.cn/live/\(channelId)/64k.mp3") {
+            list.append(url)
+        }
+        if let signed = signedURL(channelId: channelId) {
+            list.append(signed)
+        }
+        return list
+    }
+
+    /// 「哈尔滨文艺广播-快乐老家-20261226-1530.mp3」
+    static func displayName(station: String, program: String) -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd-HHmm"
+        var parts: [String] = []
+        let stationName = station.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !stationName.isEmpty { parts.append(stationName) }
+        let programName = program.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !programName.isEmpty { parts.append(programName) }
+        parts.append(formatter.string(from: Date()))
+        let raw = parts.joined(separator: "-")
+        let cleaned = raw
+            .replacingOccurrences(of: "/", with: "-")
+            .replacingOccurrences(of: ":", with: "-")
+            .replacingOccurrences(of: "\\", with: "-")
+        return cleaned + ".mp3"
     }
 }
 

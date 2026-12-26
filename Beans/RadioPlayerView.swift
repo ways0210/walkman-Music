@@ -481,7 +481,13 @@ struct RadioPlayerView: View {
         } else {
             Button {
                 guard let station else { return }
-                recorder.start(resId: station.resId, name: station.name, cover: station.cover)
+                let programName = guide.current(at: Date())?.title ?? ""
+                recorder.start(
+                    resId: station.resId,
+                    name: station.name,
+                    cover: station.cover,
+                    programTitle: programName
+                )
             } label: {
                 Image(systemName: "record.circle")
                     .font(.system(size: 20))

@@ -377,9 +377,13 @@ final class RadioManager: ObservableObject {
         pausedAt = nil
 
         // 直播没有进度，暂停久了再按播放会从暂停那一刻接着放，
-        // 听到的就是几分钟前的内容。这里直接贴着直播边缘播。
+        // 听到的就是几分钟前的内容。这里直接贴着直播边缘播；
+        // 有的流压根不给 seekable 区间，那就把这一路重新拉一遍，保证是最新的。
         if currentProgram == nil, paused > 2 {
-            jumpToLiveEdge(of: player)
+            if !jumpToLiveEdge(of: player), let station = currentStation {
+                play(station)
+                return
+            }
         } else {
             player.play()
         }
@@ -392,17 +396,21 @@ final class RadioManager: ObservableObject {
         activateAudioSession()
         isPlaying = true
         pausedAt = nil
-        jumpToLiveEdge(of: player)
+        if !jumpToLiveEdge(of: player), let station = currentStation {
+            play(station)
+            return
+        }
         refreshNowPlayingState()
     }
 
-    private func jumpToLiveEdge(of player: AVPlayer) {
+    /// 返回是否真的能贴到直播边缘；贴不了说明这条流没有可跳的时间轴
+    @discardableResult
+    private func jumpToLiveEdge(of player: AVPlayer) -> Bool {
         guard let item = player.currentItem,
               let range = item.seekableTimeRanges.last?.timeRangeValue,
               range.end.isValid, range.end.seconds.isFinite
         else {
-            player.play()
-            return
+            return false
         }
 
         let edge = range.end
@@ -410,12 +418,13 @@ final class RadioManager: ObservableObject {
         // 只往前追，落后不到 2 秒就不折腾
         if current.isValid, current.seconds.isFinite, (edge - current).seconds < 2 {
             player.play()
-            return
+            return true
         }
 
         player.seek(to: edge, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
             player.play()
         }
+        return true
     }
 
     func togglePlayPause() {

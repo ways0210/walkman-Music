@@ -208,6 +208,26 @@ struct RadioReplayListView: View {
     }
 
     @ViewBuilder
+    private func downloadingIndicator(_ identifier: String) -> some View {
+        if let fraction = downloads.progressValue(for: identifier), fraction > 0 {
+            VStack(alignment: .trailing, spacing: 3) {
+                ProgressView(value: min(max(fraction, 0), 1))
+                    .progressViewStyle(.linear)
+                    .tint(.green)
+                    .frame(width: 56)
+                Text("\(Int((min(max(fraction, 0), 1)) * 100))%")
+                    .font(.system(size: 9, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.green)
+            }
+            .frame(width: 56)
+        } else {
+            ProgressView()
+                .frame(width: 20, height: 20)
+        }
+    }
+
+    @ViewBuilder
     private func downloadControl(_ item: RadioProgramItem, url: URL) -> some View {
         let identifier = replayIdentifier(item)
         if let local = downloads.localURL(for: identifier) {
@@ -226,8 +246,7 @@ struct RadioReplayListView: View {
                     .foregroundStyle(Color.green)
             }
         } else if downloads.isDownloading(identifier) {
-            ProgressView()
-                .frame(width: 20, height: 20)
+            downloadingIndicator(identifier)
         } else {
             Button {
                 Task {

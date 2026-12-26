@@ -38,6 +38,25 @@ struct RadioDownloadListView: View {
                 Section {
                     ForEach(downloads.items) { item in
                         row(item)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    downloads.remove(item.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
+                            .contextMenu {
+                                Button {
+                                    Task { await export(item) }
+                                } label: {
+                                    Label("导出到文件", systemImage: "square.and.arrow.up")
+                                }
+                                Button(role: .destructive) {
+                                    downloads.remove(item.id)
+                                } label: {
+                                    Label("删除", systemImage: "trash")
+                                }
+                            }
                     }
                 } header: {
                     HStack {

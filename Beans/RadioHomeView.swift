@@ -38,6 +38,12 @@ struct RadioHomeView: View {
         radio.currentStation != nil || radio.currentProgram != nil
     }
 
+    /// 正在播的台属于哪个地区：中央台用空字符串表示，和 .region("") 对齐
+    private var highlightedRegion: String? {
+        guard let station = radio.currentStation else { return nil }
+        return station.isCentral ? "" : station.province
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             ScrollViewReader { proxy in
@@ -51,9 +57,6 @@ struct RadioHomeView: View {
                         }
                         if showHistoryPanel {
                             historyContentSection
-                        }
-                        if showDownloadsPanel {
-                            downloadContentSection
                         }
                         regionGridSection
                     }
@@ -257,13 +260,36 @@ struct RadioHomeView: View {
             .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 5, trailing: 16))
             .listRowBackground(Color.clear)
 
-            quickButton(
-                title: "下载管理",
-                systemImage: "arrow.down.circle.fill",
-                tint: .green,
-                count: downloads.items.count,
-                expanded: $showDownloadsPanel
-            )
+            Button {
+                BeansHaptics.tap()
+                path.append(.downloads)
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "arrow.down.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.green)
+                    Text("下载管理")
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: 2)
+                    Text("\(downloads.items.count)")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 12)
+                .frame(maxWidth: .infinity)
+                .frame(height: 44)
+                .background(
+                    RoundedRectangle(cornerRadius: 13, style: .continuous)
+                        .fill(Color(.secondarySystemGroupedBackground))
+                )
+            }
+            .buttonStyle(.plain)
             .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 10, trailing: 16))
             .listRowBackground(Color.clear)
         }
@@ -509,7 +535,11 @@ struct RadioHomeView: View {
                 Button {
                     path.append(.region(""))
                 } label: {
-                    RegionTile(name: "中央台", count: CentralRadio.stations.count, highlighted: true)
+                    RegionTile(
+                        name: "中央台",
+                        count: CentralRadio.stations.count,
+                        highlighted: highlightedRegion == ""
+                    )
                 }
                 .buttonStyle(.plain)
 
@@ -519,7 +549,8 @@ struct RadioHomeView: View {
                     } label: {
                         RegionTile(
                             name: province,
-                            count: RadioStationCatalog.stations(in: province).count
+                            count: RadioStationCatalog.stations(in: province).count,
+                            highlighted: highlightedRegion == province
                         )
                     }
                     .buttonStyle(.plain)
