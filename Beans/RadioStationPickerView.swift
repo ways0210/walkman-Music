@@ -1,10 +1,13 @@
 import SwiftUI
 
 /// 播放页左上角的选台面板：可以手动挑任意一个台。
+/// 中央台和各地区默认都是收起的，点哪个开哪个，省得满屏台名滚半天。
 struct RadioStationPickerView: View {
     @EnvironmentObject private var radio: RadioManager
     @Environment(\.dismiss) private var dismiss
     @State private var keyword = ""
+    /// 当前展开的地区（中央台用空字符串当 key）
+    @State private var expanded: Set<String> = []
 
     private var trimmed: String {
         keyword.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -14,22 +17,14 @@ struct RadioStationPickerView: View {
         NavigationStack {
             List {
                 if trimmed.isEmpty {
-                    Section {
-                        ForEach(CentralRadio.stations) { station in
-                            row(station, context: CentralRadio.stations)
-                        }
-                    } header: {
-                        Text("中央台")
-                    }
+                    group(key: "", title: "中央台", stations: CentralRadio.stations)
 
                     ForEach(RadioStationCatalog.provinces, id: \.self) { province in
-                        Section {
-                            ForEach(RadioStationCatalog.stations(in: province)) { station in
-                                row(station, context: RadioStationCatalog.stations(in: province))
-                            }
-                        } header: {
-                            Text(province)
-                        }
+                        group(
+                            key: province,
+                            title: province,
+                            stations: RadioStationCatalog.stations(in: province)
+                        )
                     }
                 } else {
                     let results = radio.search(trimmed)
@@ -61,6 +56,41 @@ struct RadioStationPickerView: View {
                     Button("关闭") { dismiss() }
                 }
             }
+        }
+    }
+
+    /// 一组可折叠的地区
+    private func group(key: String, title: String, stations: [RadioStation]) -> some View {
+        let isOpen = expanded.contains(key)
+        return Section {
+            if isOpen {
+                ForEach(stations) { station in
+                    row(station, context: stations)
+                }
+            }
+        } header: {
+            Button {
+                BeansHaptics.tap()
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    if isOpen { expanded.remove(key) } else { expanded.insert(key) }
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(title)
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 4)
+                    Text("\(stations.count) 个台")
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                }
+                .font(.footnote)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .textCase(nil)
         }
     }
 

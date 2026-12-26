@@ -14,16 +14,24 @@ enum IPADownloadState {
 final class IPADownloader: NSObject, ObservableObject {
     static let shared = IPADownloader()
 
+    /// 正式包差不多 19MB，不到这个数的一律当假包（代理常回 2KB 错误页）
+    static let minimumIPASize: Int64 = 5 * 1024 * 1024
+
     @Published var state: IPADownloadState = .idle
     @Published var progress: Double = 0
     @Published var isDownloading = false
-    /// 当前正在用哪条线路，界面可以顺手显示出来
+    /// 当前正在用哪条线路（下载中会带上实时速度），界面可以顺手显示出来
     @Published var channelLabel = ""
 
     private var session: URLSession?
     private var task: URLSessionDownloadTask?
     private var continuation: CheckedContinuation<URL, Error>?
     private var destination: URL?
+
+    /// 用来算实时速度
+    private var lineName = ""
+    private var speedBaseBytes: Int64 = 0
+    private var speedBaseDate = Date()
 
     private override init() {
         super.init()
@@ -51,6 +59,8 @@ final class IPADownloader: NSObject, ObservableObject {
     func download(assetURL: URL, version: String) async throws -> URL {
         cancelQuietly()
         let dir = Self.packetsDirectory
+        // 先把以前留下的残缺包（代理返回的 2KB 错误页之类）清掉
+        Self.removeBrokenPackets(in: dir)
         Self.prunePackets(keeping: 2)
         destination = dir.appendingPathComponent("随身听-\(version)-unsigned.ipa")
 
@@ -63,11 +73,13 @@ final class IPADownloader: NSObject, ObservableObject {
         let channels = await Self.orderedChannels(for: assetURL)
         for (name, candidate) in channels {
             if Task.isCancelled { throw CancellationError() }
+            lineName = name
             do {
                 channelLabel = name
                 let url = try await run(candidate)
                 isDownloading = false
                 channelLabel = ""
+                lineName = ""
                 state = .finished(fileURL: url)
                 return url
             } catch is CancellationError {
@@ -82,6 +94,7 @@ final class IPADownloader: NSObject, ObservableObject {
         }
         isDownloading = false
         channelLabel = ""
+        lineName = ""
         state = .failed(message: lastError.localizedDescription)
         throw lastError
     }
@@ -104,49 +117,74 @@ final class IPADownloader: NSObject, ObservableObject {
         return list
     }
 
-    /// 并发探一遍：每条线路只取开头 1KB，谁先有数据就排在前面；
-    /// 探测全失败的再按原始顺序兜底，保证最后还是会把每条都试到。
+    /// 并发探一遍：每条线路只取开头 1KB，顺便记下花了多少毫秒。
+    /// 按「拿到数据的速度」排队，最快的先用——先响应不等于下得快，得看实测。
     private static func orderedChannels(for assetURL: URL) async -> [(String, URL)] {
         let candidates = directAndMirrors(for: assetURL)
-        var winners: [Int] = []
-        await withTaskGroup(of: (Int, Bool).self) { group in
+        var results: [(index: Int, ms: Int)] = []
+        await withTaskGroup(of: (Int, Int?).self) { group in
             for (index, item) in candidates.enumerated() {
-                group.addTask { (index, await probe(item.1)) }
+                group.addTask { (index, await probeMs(item.1)) }
             }
-            for await (index, ok) in group {
-                if ok { winners.append(index) }
-                if winners.count >= 3 { group.cancelAll() }
+            for await (index, ms) in group {
+                if let ms { results.append((index, ms)) }
             }
         }
-        var ordered = winners.map { candidates[$0] }
-        for (index, item) in candidates.enumerated() where !winners.contains(index) {
+        results.sort { $0.ms < $1.ms }
+        var ordered: [(String, URL)] = results.map { candidates[$0.index] }
+        for (index, item) in candidates.enumerated() where !results.contains(where: { $0.index == index }) {
             ordered.append(item)
         }
         return ordered
     }
 
-    /// 只确认「连得上、有数据流动」，拿到 1KB 就断开，不会把整个包拉下来
-    private static func probe(_ url: URL) async -> Bool {
+    /// 只确认「连得上、有数据流动」，拿到 1KB 就断开，返回耗时毫秒
+    private static func probeMs(_ url: URL) async -> Int? {
         var request = URLRequest(url: url)
-        request.timeoutInterval = 6
+        request.timeoutInterval = 5
         request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
         request.setValue("Sushenting/\(UpdateChecker.displayVersion)", forHTTPHeaderField: "User-Agent")
+        let start = Date()
         do {
             let (bytes, response) = try await URLSession.shared.bytes(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
             var received = 0
             for try await _ in bytes {
                 received += 1
                 if received >= 1024 { break }
             }
-            return received > 0
+            guard received > 0 else { return nil }
+            return Int(Date().timeIntervalSince(start) * 1000)
         } catch {
-            return false
+            return nil
         }
     }
 
+    /// 之前那种 2KB 的假包会把目录弄脏，启动下载时顺手清掉
+    private static func removeBrokenPackets(in dir: URL) {
+        guard let files = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.fileSizeKey]
+        ) else { return }
+        for url in files where url.pathExtension.lowercased() == "ipa" {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            if Int64(size) < minimumIPASize {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+    }
+
+    private static func speedString(_ bytesPerSecond: Double) -> String {
+        guard bytesPerSecond > 1 else { return "0 KB/s" }
+        let mb = bytesPerSecond / 1_048_576
+        if mb >= 1 { return String(format: "%.1f MB/s", mb) }
+        return String(format: "%.0f KB/s", bytesPerSecond / 1024)
+    }
+
     private func run(_ url: URL) async throws -> URL {
-        try await withCheckedThrowingContinuation { continuation in
+        speedBaseBytes = 0
+        speedBaseDate = Date()
+        return try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             let t = session?.downloadTask(with: url)
             task = t
@@ -191,10 +229,39 @@ extension IPADownloader: URLSessionDownloadDelegate {
             progress = -1
         }
         state = .downloading(progress: progress)
+
+        // 每秒更新一次实时速度，跟线路名拼在一起显示
+        let now = Date()
+        let elapsed = now.timeIntervalSince(speedBaseDate)
+        if elapsed >= 1 {
+            let delta = totalBytesWritten - speedBaseBytes
+            let speed = Self.speedString(Double(delta) / elapsed)
+            speedBaseBytes = totalBytesWritten
+            speedBaseDate = now
+            channelLabel = lineName.isEmpty ? speed : "\(lineName) · \(speed)"
+        }
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let dest = destination else { return }
+
+        // 代理和镜像有时候会回一个 2KB 的错误网页，之前被当成安装包存下来了。
+        // 这里必须验两件事：状态码是 2xx，大小够一个真包。
+        if let http = downloadTask.response as? HTTPURLResponse,
+           !(200..<300).contains(http.statusCode) {
+            try? FileManager.default.removeItem(at: location)
+            failWith(IPAError.badResponse(http.statusCode))
+            return
+        }
+
+        let attributes = try? FileManager.default.attributesOfItem(atPath: location.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+        guard size >= Self.minimumIPASize else {
+            try? FileManager.default.removeItem(at: location)
+            failWith(IPAError.tooSmall(size))
+            return
+        }
+
         do {
             if FileManager.default.fileExists(atPath: dest.path) {
                 try FileManager.default.removeItem(at: dest)
@@ -212,6 +279,14 @@ extension IPADownloader: URLSessionDownloadDelegate {
         }
     }
 
+    private func failWith(_ error: Error) {
+        isDownloading = false
+        guard let continuation else { return }
+        self.continuation = nil
+        state = .failed(message: error.localizedDescription)
+        continuation.resume(throwing: error)
+    }
+
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error else { return }
         guard let continuation else { return }
@@ -219,5 +294,20 @@ extension IPADownloader: URLSessionDownloadDelegate {
         self.continuation = nil
         state = .failed(message: error.localizedDescription)
         continuation.resume(throwing: error)
+    }
+}
+
+/// 下载到的不是安装包时，说清楚是哪一步不对
+enum IPAError: LocalizedError {
+    case badResponse(Int)
+    case tooSmall(Int64)
+
+    var errorDescription: String? {
+        switch self {
+        case .badResponse(let code):
+            return "这条线路返回了 \(code)，不是安装包"
+        case .tooSmall(let size):
+            return "这条线路只拿到 \(size) 字节，是假包"
+        }
     }
 }

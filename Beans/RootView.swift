@@ -471,6 +471,14 @@ struct RootView: View {
         }
         .onChange(of: scenePhase) { phase in
             ShakeSkipMonitor.shared.setForeground(phase == .active)
+            // 从后台回来落在音乐界面，可电台还在响：把这路电台停掉，
+            // 免得两边各说各话。只在回到前台这一下判断一次，不常驻监听。
+            if phase == .active {
+                let radio = RadioManager.shared
+                if !radio.isPresented, radio.currentStation != nil || radio.currentProgram != nil {
+                    radio.stop()
+                }
+            }
         }
     }
 

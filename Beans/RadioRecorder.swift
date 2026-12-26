@@ -245,10 +245,15 @@ final class RadioRecorder: NSObject, ObservableObject {
     /// 带 hw 的签名域名反而常年 503（上游连接超时），所以它只当兜底。
     static func streamURLs(channelId: String) -> [URL] {
         var list: [URL] = []
-        if let url = URL(string: "https://lhttp.qtfm.cn/live/\(channelId)/64k.mp3") {
-            list.append(url)
+        // 配置里的模板优先（可以在 radio-config/sources.json 里远程换掉）
+        for template in RadioSources.recordStreamTemplates {
+            let filled = template.replacingOccurrences(of: "{channelId}", with: channelId)
+            if let url = URL(string: filled), !list.contains(url) {
+                list.append(url)
+            }
         }
-        if let signed = signedURL(channelId: channelId) {
+        // 全都拿不到再退回签名版
+        if let signed = signedURL(channelId: channelId), !list.contains(signed) {
             list.append(signed)
         }
         return list

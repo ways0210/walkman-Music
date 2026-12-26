@@ -1765,6 +1765,8 @@ struct SettingsView: View {
     @State private var downloadedIPA: URL?
     @State private var showUpdateShare = false
     @State private var isDownloadingUpdate = false
+    /// 让「上次检查」那一行在检查完能跟着刷新
+    @State private var lastCheckTick = 0
     @State private var downloadOutcome: DownloadOutcome?
     @State private var showDownloadOutcome = false
     @State private var disclaimerExpanded = false
@@ -4212,6 +4214,12 @@ struct SettingsView: View {
                         .font(BeansFont.appFont(10))
                         .foregroundStyle(Color.beansComment)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    Text("上次检查：\(UpdateChecker.lastCheckInfo)")
+                        .font(BeansFont.appFont(10))
+                        .foregroundStyle(Color.beansComment.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                        .id(lastCheckTick)
                 }
                 .padding(.horizontal, 4)
                 .padding(.bottom, 4)
@@ -4305,6 +4313,7 @@ struct SettingsView: View {
             let result = await UpdateChecker.checkNow()
             await MainActor.run {
                 manualCheckingUpdate = false
+                lastCheckTick += 1
                 switch result {
                 case .update(let info):
                     // 只是查到了新版，不写「今天别再弹」；

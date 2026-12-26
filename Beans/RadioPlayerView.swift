@@ -595,41 +595,29 @@ struct RadioPlayerView: View {
                 let ratio = slot.duration > 0 ? Double(played) / Double(slot.duration) : 0
                 let remain = max(0, slot.end - now)
 
-                VStack(spacing: 6) {
-                    progressTrack(ratio: ratio)
-                    HStack(spacing: 6) {
-                        Text(slot.title)
-                            .lineLimit(1)
+                VStack(spacing: 8) {
+                    LiveScrubBar(
+                        ratio: ratio,
+                        label: "\(liveClock(played))/\(max(1, slot.duration / 60))"
+                    )
+                    HStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        Text("\(played / 60)/\(slot.duration / 60) 分钟 · 还剩 \(remain / 60) 分钟")
-                            .monospacedDigit()
+                        Text("\(slot.title)·时长\(max(1, slot.duration / 60))分钟还剩\(remain / 60)分钟")
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
-                        Button {
-                            radio.jumpToLive()
-                        } label: {
-                            Image(systemName: "forward.end.fill")
-                                .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(Color.red)
-                                .frame(width: 18, height: 18)
-                                .background(Circle().fill(Color.red.opacity(0.12)))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("回到直播")
+                            .minimumScaleFactor(0.75)
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 }
             } else if let next = guide.next(after: context.date) {
                 let wait = max(0, next.start - now)
-                VStack(spacing: 6) {
-                    progressTrack(ratio: 0)
-                    HStack(spacing: 6) {
-                        Text("接下来：\(next.title)")
-                            .lineLimit(1)
+                VStack(spacing: 8) {
+                    LiveScrubBar(ratio: 0, label: nil)
+                    HStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        Text("\(wait / 60) 分钟后开始")
-                            .monospacedDigit()
+                        Text("接下来：\(next.title)·\(wait / 60) 分钟后开始")
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -638,16 +626,10 @@ struct RadioPlayerView: View {
         }
     }
 
-    private func progressTrack(ratio: Double) -> some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.secondary.opacity(0.18))
-                Capsule()
-                    .fill(Color.red.opacity(0.75))
-                    .frame(width: max(2, geo.size.width * min(max(ratio, 0), 1)))
-            }
-        }
-        .frame(height: 4)
+    /// 定时器按秒算出来的「已播 分:秒」，超过一小时也照实显示分钟数，70:30 就是 70 分 30 秒
+    private func liveClock(_ seconds: Int) -> String {
+        let total = max(0, seconds)
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 
     private func clockText(_ seconds: Double) -> String {
@@ -706,4 +688,62 @@ struct RadioPlayerView: View {
         .padding(.horizontal, 24)
     }
 
+}
+
+// MARK: - 直播进度条（蜻蜓那种带时间气泡）
+
+/// 一根细进度条，进度点上骑一个黑色小胶囊显示「已播/总分钟」。
+/// 气泡到两端会自动贴边，不会跑出轨道。
+private struct LiveScrubBar: View {
+    let ratio: Double
+    /// nil 表示不显示气泡（比如节目空档时）
+    let label: String?
+
+    @State private var bubbleWidth: CGFloat = 64
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let clamped = min(max(ratio, 0), 1)
+            let headX = width * clamped
+
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.secondary.opacity(0.18))
+                    .frame(height: 4)
+
+                Capsule()
+                    .fill(Color.red.opacity(0.75))
+                    .frame(width: max(2, headX), height: 4)
+
+                if let label {
+                    Text(label)
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.black.opacity(0.82)))
+                        .fixedSize()
+                        .background(
+                            GeometryReader { inner in
+                                Color.clear.preference(key: LiveBubbleWidthKey.self, value: inner.size.width)
+                            }
+                        )
+                        // 气泡中心对准进度点，两端贴边不出界
+                        .offset(x: min(max(headX - bubbleWidth / 2, 0), max(0, width - bubbleWidth)))
+                }
+            }
+            .frame(height: 24)
+            .onPreferenceChange(LiveBubbleWidthKey.self) { bubbleWidth = $0 }
+        }
+        .frame(height: 24)
+    }
+}
+
+private struct LiveBubbleWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 64
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = nextValue()
+    }
 }

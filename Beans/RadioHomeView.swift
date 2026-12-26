@@ -11,6 +11,7 @@ enum RadioRoute: Hashable {
     case player
     case detail
     case downloads
+    case settings
     case region(String)
     /// 回听：某台过去几天的节目录音
     case replay(channelId: String, name: String, cover: String)
@@ -78,6 +79,16 @@ struct RadioHomeView: View {
                         }
                         .accessibilityLabel("返回音乐")
                     }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            BeansHaptics.tap()
+                            path.append(.settings)
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .font(.system(size: 16, weight: .medium))
+                        }
+                        .accessibilityLabel("电台设置")
+                    }
                 }
                 .safeAreaInset(edge: .bottom) {
                     if hasNowPlaying {
@@ -102,6 +113,8 @@ struct RadioHomeView: View {
                             if path.last != .player { path.append(.player) }
                         }
                         .environmentObject(radio)
+                    case .settings:
+                        RadioSettingsView()
                     case .region(let province):
                         RadioRegionView(province: province) { station, context in
                             tune(to: station, context: context)

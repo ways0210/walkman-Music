@@ -8,6 +8,8 @@ struct UpdateChecker {
     private static let latestAPI = URL(string: "https://api.github.com/repos/\(repoPath)/releases/latest")!
     private static let releasesAPI = URL(string: "https://api.github.com/repos/\(repoPath)/releases?per_page=30")!
     private static let atomURL = URL(string: "https://github.com/\(repoPath)/releases.atom")!
+    /// jsDelivr 的版本列表接口，国内一般能直连
+    private static let jsDelivrAPI = URL(string: "https://data.jsdelivr.com/v1/packages/gh/\(repoPath)")!
 
     // MARK: - 开关与「今天别再弹」
 
@@ -89,19 +91,58 @@ struct UpdateChecker {
 
     /// 冷启动自动检查：开关关掉、今天已经弹满、这次启动已经查过，都不再查
     static func checkIfNeeded() async -> ReleaseInfo? {
-        guard autoCheckEnabled else { return nil }
+        guard autoCheckEnabled else {
+            record("启动检查更新是关着的，跳过")
+            return nil
+        }
         guard !didCheckThisLaunch else { return nil }
-        didCheckThisLaunch = true
-        guard canPromptToday() else { return nil }
-        guard let info = try? await fetchLatest(), isNewer(info) else { return nil }
-        return info
+        guard canPromptToday() else {
+            record("今天已经点过「下次再说」，明天再提示")
+            return nil
+        }
+
+        // 冷启动那一下经常赶上网还没连好，第一次失败就等 15 秒再来一次
+        for attempt in 0..<2 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: 15_000_000_000) }
+            do {
+                let info = try await fetchLatest()
+                didCheckThisLaunch = true
+                if isNewer(info) {
+                    record("发现新版 \(info.version)")
+                    return info
+                }
+                record("已经是最新 \(displayVersion)")
+                return nil
+            } catch {
+                record("检查失败：\(error.localizedDescription)")
+            }
+        }
+        return nil
+    }
+
+    // MARK: - 检查记录（设置页能看，方便判断到底是没新版还是没连上）
+
+    static let lastCheckKey = "beans.update.lastCheckInfo"
+
+    static var lastCheckInfo: String {
+        UserDefaults.standard.string(forKey: lastCheckKey) ?? "还没检查过"
+    }
+
+    private static func record(_ text: String) {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MM-dd HH:mm"
+        UserDefaults.standard.set("\(formatter.string(from: Date())) \(text)", forKey: lastCheckKey)
     }
 
     static func checkNow() async -> CheckResult {
         do {
             let info = try await fetchLatest()
-            return isNewer(info) ? .update(info) : .upToDate
+            let newer = isNewer(info)
+            record(newer ? "手动检查：发现新版 \(info.version)" : "手动检查：已经是最新 \(displayVersion)")
+            return newer ? .update(info) : .upToDate
         } catch {
+            record("手动检查失败：\(error.localizedDescription)")
             return .failed
         }
     }
@@ -131,11 +172,54 @@ struct UpdateChecker {
 
     // MARK: - 取数据
 
-    /// 两条路一起上：先走 API（直连友好），不通再走 release 的 atom 源。
-    /// 实测有人开着代理时 api.github.com 反而被拦，github.com 那条能过，正好互补。
+    /// 三条路一起上：jsDelivr 的版本接口在国内能通，先用它；
+    /// 它还没收录刚发的版本时，再走 api.github.com 和 release 的 atom 源。
     static func fetchLatest() async throws -> ReleaseInfo {
+        var fallback: ReleaseInfo?
+        if let jd = try? await fetchViaJSDelivr() {
+            // 已经确认比本地新，直接返回，不用再等慢的那两条
+            if isNewer(jd) { return jd }
+            fallback = jd
+        }
         if let info = try? await fetchViaAPI() { return info }
-        return try await fetchViaAtom()
+        if let info = try? await fetchViaAtom() { return info }
+        if let fallback { return fallback }
+        throw URLError(.cannotConnectToHost)
+    }
+
+    /// jsDelivr 的包信息接口会列出仓库所有 tag，取最大的 2.0.3.N 就行。
+    /// 好处是国内一般能直连，不用翻代理。
+    private static func fetchViaJSDelivr() async throws -> ReleaseInfo {
+        var request = URLRequest(url: jsDelivrAPI)
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("Sushenting/\(displayVersion)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        let payload = try JSONDecoder().decode(JSDelivrPayload.self, from: data)
+        let builds: [(String, Int)] = payload.versions.compactMap { item in
+            let segments = item.version.split(separator: ".")
+            guard segments.count >= 4, let build = Int(segments[3]) else { return nil }
+            return (item.version, build)
+        }
+        guard let newest = builds.max(by: { $0.1 < $1.1 }) else {
+            throw URLError(.cannotParseResponse)
+        }
+        let tag = "v\(newest.0)"
+        let asset = URL(string: "https://github.com/\(repoPath)/releases/download/\(tag)/Sushenting-unsigned.ipa")
+        let page = URL(string: "https://github.com/\(repoPath)/releases/tag/\(tag)") ?? releasePageURL
+        return ReleaseInfo(
+            version: newest.0,
+            build: newest.1,
+            name: "随身听 \(newest.0)",
+            body: "",
+            htmlURL: page,
+            assetURL: asset,
+            notesImageURL: nil,
+            notesTextColorHex: nil
+        )
     }
 
     private static func fetchViaAPI() async throws -> ReleaseInfo {
@@ -311,5 +395,20 @@ private struct GitHubReleasePayload: Decodable {
         draft = try container.decodeIfPresent(Bool.self, forKey: .draft) ?? false
         prerelease = try container.decodeIfPresent(Bool.self, forKey: .prerelease) ?? false
         assets = try container.decodeIfPresent([GitHubAsset].self, forKey: .assets) ?? []
+    }
+}
+private struct JSDelivrPayload: Decodable {
+    struct Item: Decodable {
+        let version: String
+    }
+    let versions: [Item]
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        versions = try container.decodeIfPresent([Item].self, forKey: .versions) ?? []
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case versions
     }
 }

@@ -103,7 +103,9 @@ final class RadioManager: ObservableObject {
                 if left <= 0 {
                     self.sleepRemaining = 0
                     self.sleepTask = nil
-                    self.stop()
+                    // 到点只是不再出声，台还留着：
+                    // 这样直接点播放按钮就能接着听，不用回列表重新点一次
+                    self.pause()
                     return
                 }
                 self.sleepRemaining = left
@@ -186,8 +188,20 @@ final class RadioManager: ObservableObject {
         pauseMusicIfNeeded()
         restoreLastStationIfNeeded()
         isPresented = true
-        // 顺手拉一次最新线路配置；拉不到就继续用现有的，不影响播放
-        Task { await RadioSources.refresh() }
+        // 「打开电台自动播放」开着，就直接把上次听的台拉起来
+        if autoResumeEnabled, player == nil, let station = lastStation {
+            currentStation = station
+            play(station)
+        }
+        // 按设置里的策略拉一次线路配置（每次打开 / 每 N 小时），不满足条件就直接跳过
+        RadioSources.refreshIfNeeded()
+    }
+
+    /// 打开电台后自动续播上次听的台，默认关
+    static let autoResumeKey = "beans.radio.autoResume"
+
+    var autoResumeEnabled: Bool {
+        UserDefaults.standard.bool(forKey: Self.autoResumeKey)
     }
 
     /// 恢复上次听的那个台：只恢复成「待播」状态，不出声，点一下才播。
