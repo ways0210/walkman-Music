@@ -4071,6 +4071,21 @@ struct SettingsView: View {
                     Text(shakeStore.gear.hint)
                         .font(BeansFont.appFont(11))
                         .foregroundStyle(Color.beansComment)
+                    Button {
+                        ShakeHaptics.fire()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "iphone.radiowaves.left.and.right")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text("试一下震动")
+                                .font(BeansFont.appFont(12, .medium))
+                        }
+                        .foregroundStyle(Color.beansAmber)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background { BeansSurface(shape: Capsule()) }
+                    }
+                    .buttonStyle(.plain)
                     Text("只在播放中生效，设置页里摇不会切歌。切歌时轻轻震一下，不弹提示；两次之间至少隔 2 秒，避免一次晃动连跳好几首。")
                         .font(BeansFont.appFont(11))
                         .foregroundStyle(Color.beansComment.opacity(0.8))

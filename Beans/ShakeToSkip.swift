@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import CoreMotion
+import AudioToolbox
 import SwiftUI
 import UIKit
 
@@ -69,6 +70,21 @@ final class ShakeToSkipStore: ObservableObject {
 extension Notification.Name {
     /// 摇一摇真正甩够了：由根视图接住去切歌
     static let beansShakeToSkip = Notification.Name("beans.shakeToSkip")
+}
+
+/// 摇一摇的震动反馈：先用 Taptic Engine 的「重」一下，
+/// 再补一个系统振动兜底——老机型、或者系统里关掉「触感反馈」时，
+/// Taptic 可能一点反应都没有，两条一起上才保证手里能摸到。
+enum ShakeHaptics {
+    private static let engine = UIImpactFeedbackGenerator(style: .heavy)
+
+    static func fire() {
+        engine.prepare()
+        engine.impactOccurred()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            AudioServicesPlaySystemSound(kSystemSoundID_Vibrate)
+        }
+    }
 }
 
 final class ShakeSkipMonitor {
@@ -149,7 +165,7 @@ final class ShakeSkipMonitor {
         guard now.timeIntervalSince(lastFireAt) >= minimumInterval else { return }
         armed = false
         lastFireAt = now
-        BeansHaptics.medium()
+        ShakeHaptics.fire()
         NotificationCenter.default.post(name: .beansShakeToSkip, object: nil)
     }
 }
