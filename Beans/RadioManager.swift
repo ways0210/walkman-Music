@@ -83,6 +83,9 @@ final class RadioManager: ObservableObject {
         favoriteStations = Self.decode([RadioStation].self, key: stationKey) ?? []
         favoritePrograms = Self.decode([RadioProgram].self, key: programKey) ?? []
         history = Self.decode([RadioStation].self, key: historyKey) ?? []
+        // 上次听的那个台也要在冷启动时恢复出来，
+        // 不然「打开电台自动播放」重启后会找不到台，等于失效
+        lastStation = Self.decode(RadioStation.self, key: lastStationKey)
         installObservers()
     }
 
@@ -189,7 +192,7 @@ final class RadioManager: ObservableObject {
         restoreLastStationIfNeeded()
         isPresented = true
         // 「打开电台自动播放」开着，就直接把上次听的台拉起来
-        if autoResumeEnabled, player == nil, let station = lastStation {
+        if autoResumeEnabled, player == nil, let station = currentStation ?? lastStation {
             currentStation = station
             play(station)
         }
