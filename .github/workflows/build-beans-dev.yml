@@ -35,6 +35,8 @@ jobs:
       - name: Build unsigned
         run: |
           set -o pipefail
+          BUILD=$((260 + GITHUB_RUN_NUMBER))
+          echo "本次构建号：$BUILD"
           xcodebuild \
             -project Beans.xcodeproj \
             -scheme Beans \
@@ -42,7 +44,7 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             MARKETING_VERSION="2.0.3" \
-            CURRENT_PROJECT_VERSION="${{ 260 + github.run_number }}" \
+            CURRENT_PROJECT_VERSION="$BUILD" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -77,9 +79,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION="2.0.3.${{ 260 + github.run_number }}"
+          BUILD=$((260 + GITHUB_RUN_NUMBER))
+          VERSION="2.0.3.$BUILD"
           TAG="v$VERSION"
-          NOTES=$(printf "%s\n\nbuild=%s" "$(git log -1 --pretty=%s)" "${{ 260 + github.run_number }}")
+          NOTES=$(printf "%s\n\nbuild=%s" "$(git log -1 --pretty=%s)" "$BUILD")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Sushenting-unsigned.ipa --clobber
           else
@@ -95,7 +98,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          CUR=$((260 + ${{ github.run_number }}))
+          CUR=$((260 + GITHUB_RUN_NUMBER))
           gh release list --limit 200 --json tagName --jq '.[].tagName' > all_tags.txt || true
           while read -r tag; do
             [ -z "$tag" ] && continue
