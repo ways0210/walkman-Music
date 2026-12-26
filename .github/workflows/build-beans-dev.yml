@@ -31,7 +31,7 @@ jobs:
         run: xcodegen generate
 
       # 版本号约定：对外版本固定 2.0.3（系统里认的三段），
-      # 第 4 位用构建序号，App 里显示成 2.0.3.<run_number>，每次构建都不同。
+      # 第 4 位用构建序号（新仓库从 261 起，接住旧仓库最后的 260），App 里显示成 2.0.3.N，每次构建都不同。
       - name: Build unsigned
         run: |
           set -o pipefail
@@ -42,7 +42,7 @@ jobs:
             -sdk iphoneos \
             -derivedDataPath build \
             MARKETING_VERSION="2.0.3" \
-            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CURRENT_PROJECT_VERSION="${{ 260 + github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
@@ -77,9 +77,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          VERSION="2.0.3.${{ github.run_number }}"
+          VERSION="2.0.3.${{ 260 + github.run_number }}"
           TAG="v$VERSION"
-          NOTES=$(printf '%s\n\nbuild=%s' "$(git log -1 --pretty=%s)" "${{ github.run_number }}")
+          NOTES=$(printf "%s\n\nbuild=%s" "$(git log -1 --pretty=%s)" "${{ 260 + github.run_number }}")
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" Sushenting-unsigned.ipa --clobber
           else
@@ -95,7 +95,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          CUR=${{ github.run_number }}
+          CUR=$((260 + ${{ github.run_number }}))
           gh release list --limit 200 --json tagName --jq '.[].tagName' > all_tags.txt || true
           while read -r tag; do
             [ -z "$tag" ] && continue
