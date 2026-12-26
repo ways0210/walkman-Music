@@ -2,6 +2,11 @@ import SwiftUI
 import UIKit
 
 /// App 桌面图标样式。切换走系统自带的「备用图标」机制，不需要越狱或额外权限。
+extension Notification.Name {
+    /// 桌面图标换好了：设置页右上角那个圆形图标要跟着换
+    static let beansAppIconDidChange = Notification.Name("beans.appIconDidChange")
+}
+
 enum BeansAppIcon: String, CaseIterable, Identifiable {
     case classic
     case monoLight
@@ -78,6 +83,9 @@ enum BeansAppIconSwitcher {
         }
         UIApplication.shared.setAlternateIconName(icon.alternateName) { error in
             DispatchQueue.main.async {
+                if error == nil {
+                    NotificationCenter.default.post(name: .beansAppIconDidChange, object: nil)
+                }
                 completion(error == nil)
             }
         }

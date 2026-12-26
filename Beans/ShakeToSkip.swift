@@ -31,20 +31,21 @@ enum ShakeGear: Int, CaseIterable, Identifiable {
     var hint: String {
         switch self {
         case .off: return "关掉之后摇手机不会切歌"
-        case .low: return "要明显用力甩一下才切，最不容易误触"
-        case .medium: return "正常甩一下就行，日常拿手机不会触发"
-        case .high: return "轻轻一摇就会切，把玩手机时可能误触"
+        case .low: return "得狠狠抡一下才切，拿起手机基本不可能触发"
+        case .medium: return "像微信摇一摇那样，得来回甩两下才切"
+        case .high: return "三档里最轻，但也要真摇了才切，拿起来不会触发"
         }
     }
 
     /// 触发一次切歌需要的加速度峰值（单位 g，含 1g 重力）。
-    /// 走路、拿起手机的波动一般在 1.5 以下，用力甩能到 2.5 以上。
+    /// 走路、拿起手机的波动一般在 1.5–2.2 之间，真甩手能到 3g 以上。
+    /// 三档整体上抬，参考微信摇一摇：不真摇不动。
     var threshold: Double {
         switch self {
         case .off: return .greatestFiniteMagnitude
-        case .low: return 2.80
-        case .medium: return 2.25
-        case .high: return 1.85
+        case .low: return 4.60
+        case .medium: return 3.90
+        case .high: return 3.30
         }
     }
 }
@@ -97,11 +98,17 @@ final class ShakeSkipMonitor {
     private var settingsVisible = false
     private var armed = true
     private var lastFireAt = Date.distantPast
+    /// 最近一小段时间里冲过阈值的次数：拿起手机的冲击只蹦一两下，真甩能连着蹦十几下
+    private var hits: [Date] = []
+    /// 要连续这么多次超过阈值才算真摇
+    private let requiredHits = 3
+    /// 超过这么久的记录就丢掉
+    private let hitWindow: TimeInterval = 0.45
 
     /// 两次切歌至少隔这么久，不然一次晃动会连跳好几首
     private let minimumInterval: TimeInterval = 2.0
     /// 加速度回落到这个值以下，才算「这一下甩完了」，可以认下一次
-    private let rearmLevel: Double = 1.35
+    private let rearmLevel: Double = 1.70
 
     private init() {}
 
@@ -156,14 +163,23 @@ final class ShakeSkipMonitor {
         let magnitude = (acceleration.x * acceleration.x
                          + acceleration.y * acceleration.y
                          + acceleration.z * acceleration.z).squareRoot()
+        let now = Date()
+
         if magnitude < rearmLevel {
+            // 回落了，这一下结束，重新计数
             armed = true
+            hits.removeAll()
             return
         }
         guard armed, magnitude >= gear.threshold else { return }
-        let now = Date()
+
+        hits.append(now)
+        hits.removeAll { now.timeIntervalSince($0) > hitWindow }
+        guard hits.count >= requiredHits else { return }
         guard now.timeIntervalSince(lastFireAt) >= minimumInterval else { return }
+
         armed = false
+        hits.removeAll()
         lastFireAt = now
         ShakeHaptics.fire()
         NotificationCenter.default.post(name: .beansShakeToSkip, object: nil)

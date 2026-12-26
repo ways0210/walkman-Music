@@ -52,18 +52,36 @@ extension LicenseGate {
     }
 }
 
+// MARK: - 当前图标（系统值优先，本地记录兜底）
+
+extension BeansAppIcon {
+    /// 系统记的图标名最准；万一系统没及时更新，再退回设置里存的那个。
+    static var resolvedCurrent: BeansAppIcon {
+        if let name = UIApplication.shared.alternateIconName,
+           let match = allCases.first(where: { $0.alternateName == name }) {
+            return match
+        }
+        if let raw = UserDefaults.standard.string(forKey: "beans.settings.appIcon"),
+           let stored = BeansAppIcon(rawValue: raw) {
+            return stored
+        }
+        return .classic
+    }
+}
+
 // MARK: - 设置页右上角的圆形图标
 
 /// 圆形图标跟着桌面图标走：换过 App 图标，这里也跟着变。
 struct ProfileLicenseButton: View {
     @State private var showing = false
+    @State private var icon: BeansAppIcon = BeansAppIcon.resolvedCurrent
 
     var body: some View {
         Button {
             BeansHaptics.tap()
             showing.toggle()
         } label: {
-            Image(BeansAppIcon.current.previewImage)
+            Image(icon.previewImage)
                 .resizable()
                 .scaledToFill()
                 .frame(width: 34, height: 34)
@@ -80,6 +98,21 @@ struct ProfileLicenseButton: View {
             LicenseStatusCard()
                 .presentationCompactAdaptation(.popover)
         }
+        .onAppear { icon = BeansAppIcon.resolvedCurrent }
+        .onReceive(NotificationCenter.default.publisher(for: .beansAppIconDidChange)) { _ in
+            icon = BeansAppIcon.resolvedCurrent
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            icon = BeansAppIcon.resolvedCurrent
+        }
+        // 换图标时系统不一定发通知，每秒对一下，保证这里永远和桌面一致
+        .task {
+            while !Task.isCancelled {
+                let now = BeansAppIcon.resolvedCurrent
+                if now != icon { icon = now }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
         .accessibilityLabel("授权状态")
     }
 }
@@ -89,13 +122,14 @@ struct ProfileLicenseButton: View {
 struct LicenseStatusCard: View {
     @ObservedObject private var gate = LicenseGate.shared
     @State private var copied = false
+    @State private var icon: BeansAppIcon = BeansAppIcon.resolvedCurrent
 
     private var active: Bool { gate.phase == .granted }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Image(BeansAppIcon.current.previewImage)
+                Image(icon.previewImage)
                     .resizable()
                     .scaledToFill()
                     .frame(width: 24, height: 24)
@@ -112,17 +146,43 @@ struct LicenseStatusCard: View {
             VStack(alignment: .leading, spacing: 9) {
                 row("设备 UID", DeviceIdentity.publicID)
                 deviceCodeRow
-                row("激活状态", active ? "已激活" : "未激活")
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    row("剩余时间", gate.remainingText)
+                    statusRow
                 }
-                row("激活时间", gate.grantedAtText)
                 row("到期时间", gate.expiryText)
+                row("激活时间", gate.grantedAtText)
             }
         }
         .padding(16)
         .frame(width: 292)
         .background(Color(.secondarySystemGroupedBackground))
+        .task {
+            icon = BeansAppIcon.resolvedCurrent
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .beansAppIconDidChange)) { _ in
+            icon = BeansAppIcon.resolvedCurrent
+        }
+    }
+
+    /// 激活状态和剩余时间并排一行
+    private var statusRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("激活状态")
+                .font(BeansFont.appFont(12))
+                .foregroundStyle(Color.beansSecondary)
+            Text(active ? "已激活" : "未激活")
+                .font(BeansFont.appFont(12.5, .medium))
+                .foregroundStyle(active ? Color.beansAmber : Color.red)
+
+            Spacer(minLength: 8)
+
+            Text("剩余时间")
+                .font(BeansFont.appFont(12))
+                .foregroundStyle(Color.beansSecondary)
+            Text(gate.remainingText)
+                .font(BeansFont.appFont(12.5, .medium))
+                .foregroundStyle(Color.beansLabel)
+        }
     }
 
     private var deviceCodeRow: some View {

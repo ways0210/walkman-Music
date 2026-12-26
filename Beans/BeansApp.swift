@@ -12,6 +12,8 @@ struct BeansApp: App {
     @StateObject private var radio = RadioManager.shared
     /// 设备授权：没授权的设备挡在门口
     @StateObject private var licenseGate = LicenseGate.shared
+    /// 前台定时校验授权（断网进来、之后续上网络也不至于一直放行）
+    @State private var licenseHeartbeat: Task<Void, Never>?
     /// 免责声明确认状态：未确认前主界面在模糊层下方可见，确认后移除门禁
     @AppStorage("beans.disclaimerAccepted") private var disclaimerAccepted = false
     @AppStorage("beans.language") private var languageRaw = AppLanguage.chinese.rawValue
@@ -129,16 +131,35 @@ struct BeansApp: App {
                 await SourceUpdateCenter.shared.automaticallyCheckIfNeeded()
             }
             .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
+                guard phase == .active else {
+                    licenseHeartbeat?.cancel()
+                    licenseHeartbeat = nil
+                    return
+                }
                 // 每次回到前台顺手重新校验一次授权：作者把到期日改成过去之后，
                 // 不需要用户重装或重启也能立刻拦住
                 Task { await licenseGate.refresh() }
+                startLicenseHeartbeat()
                 HighRefreshKeeper.shared.startIfNeeded()
                 // 后台待久了界面可能回到音乐播放器，但电台还在响。
                 // 这时候把电台界面重新顶回来，别让人找不到正在播的台。
                 if radio.isPlaying, !radio.isPresented {
                     radio.present()
                 }
+            }
+        }
+    }
+
+    /// 前台每 5 分钟重新问一次服务器。
+    /// 堵的是「断网启动 → 本地宽限放行 → 连上网也不退出」这条路：
+    /// 只要还在前台用，最多 5 分钟就会被重新校验一次。
+    private func startLicenseHeartbeat() {
+        licenseHeartbeat?.cancel()
+        licenseHeartbeat = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5 * 60 * 1_000_000_000)
+                guard !Task.isCancelled else { break }
+                await licenseGate.refresh()
             }
         }
     }

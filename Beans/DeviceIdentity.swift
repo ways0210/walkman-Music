@@ -9,6 +9,10 @@ enum DeviceIdentity {
     private static let account = "anonymous-user-id"
     private static let publicIDAccount = "public-user-id"
     private static let originalPublicIDAccount = "original-public-user-id"
+    /// 显示用的 UID 换代标记：老版本存的是 6 位数 / 开发机的 5201314，
+    /// 升到 2 之后统一重算成 5 位（10000 起）
+    private static let publicIDFormatKey = "beans.publicID.format"
+    private static let publicIDFormat = 3
     private static let developerIdentifierHash = "f6073926d77dd0947338f5f27f133201a484a2d2b28f68f7fbd95cb168526d36"
 
     static let userID: String = {
@@ -24,6 +28,7 @@ enum DeviceIdentity {
     /// through the device keychain. The developer device starts with its
     /// familiar ID, but it can be changed through developer tools as well.
     static var publicID: String {
+        migratePublicIDIfNeeded()
         // Prefer the app's current persisted value during this install.
         // Keychain can retain an older value if an update races or fails; using
         // it first made some devices keep showing the previous ID indefinitely.
@@ -41,7 +46,7 @@ enum DeviceIdentity {
             UserDefaults.standard.set(value, forKey: "beans.stablePublicID")
             return value
         }
-        let generated = isDeveloperInstallation ? "5201314" : String(Int.random(in: 100000...500000))
+        let generated = makePublicID()
         saveToKeychain(generated, account: publicIDAccount)
         saveToKeychain(generated, account: originalPublicIDAccount)
         UserDefaults.standard.set(generated, forKey: "beans.stablePublicID")
@@ -70,6 +75,29 @@ enum DeviceIdentity {
         _ = originalPublicID
         UserDefaults.standard.set(value, forKey: "beans.stablePublicID")
         saveToKeychain(value, account: publicIDAccount)
+    }
+
+    /// 5 位数字，从 12345 起：
+    /// 拿设备码算一个固定编号，同一台设备永远是同一个号，重装也不变；
+    /// 不同设备算出来各不相同，值域 12345–99999。
+    private static func makePublicID() -> String {
+        let digest = SHA256.hash(data: Data(userID.lowercased().utf8))
+        var number: UInt64 = 0
+        for byte in digest.prefix(8) {
+            number = number &* 256 &+ UInt64(byte)
+        }
+        let offset = Int(number % 87_655)
+        return String(12_345 + offset)
+    }
+
+    /// 换代：把老的 UID 一次性换成按设备码算出来的新编号
+    private static func migratePublicIDIfNeeded() {
+        guard UserDefaults.standard.integer(forKey: publicIDFormatKey) < publicIDFormat else { return }
+        let generated = makePublicID()
+        UserDefaults.standard.set(generated, forKey: "beans.stablePublicID")
+        saveToKeychain(generated, account: publicIDAccount)
+        saveToKeychain(generated, account: originalPublicIDAccount)
+        UserDefaults.standard.set(publicIDFormat, forKey: publicIDFormatKey)
     }
 
     static func isValidPublicID(_ value: String) -> Bool {
