@@ -42,7 +42,7 @@ final class LicenseGate: ObservableObject {
 
     private let grantedAtKey = "beans.license.grantedAt"
     /// 授权之后离线也能用多少天，避免断网把自己关在门外
-    private let graceDays: Double = 30
+    private let graceDays: Double = 3
 
     /// 本地还有效的授权记录（启动时用来判断要不要等网络）
     private(set) var hasLocalGrant: Bool = false
@@ -70,6 +70,7 @@ final class LicenseGate: ObservableObject {
     }
 
     func refresh() async {
+        guard isConfigured else { return }
         guard var components = URLComponents(string: endpoint) else {
             phase = .denied(.offline)
             return
@@ -109,6 +110,9 @@ final class LicenseGate: ObservableObject {
             default:
                 phase = .denied(.unknown)
             }
+            // 被拒就把本地的授权时间清掉，免得下次断网启动又被放行
+            UserDefaults.standard.removeObject(forKey: grantedAtKey)
+            hasLocalGrant = false
         } catch {
             if phase == .granted { return }
             phase = .denied(.offline)
