@@ -108,6 +108,10 @@ targets:
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # 授权页里点 QQ 群号要能唤起 QQ
+        LSApplicationQueriesSchemes:
+          - mqqapi
+          - mqq
   BeansLiveActivity:
     type: app-extension
     platform: iOS
