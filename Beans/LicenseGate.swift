@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import Foundation
 
 /// 设备授权闸门。
