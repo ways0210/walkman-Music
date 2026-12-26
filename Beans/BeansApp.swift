@@ -10,6 +10,8 @@ struct BeansApp: App {
     @StateObject private var favorites = FavoritesStore.shared
     /// 电台：独立于音乐的播放器、收藏与播放状态
     @StateObject private var radio = RadioManager.shared
+    /// 设备授权：没授权的设备挡在门口
+    @StateObject private var licenseGate = LicenseGate.shared
     /// 免责声明确认状态：未确认前主界面在模糊层下方可见，确认后移除门禁
     @AppStorage("beans.disclaimerAccepted") private var disclaimerAccepted = false
     @AppStorage("beans.language") private var languageRaw = AppLanguage.chinese.rawValue
@@ -80,6 +82,12 @@ struct BeansApp: App {
                 if !disclaimerAccepted {
                     OnboardingView { disclaimerAccepted = true }
                 }
+                // 引导看完还没授权的设备，必须先过这一关
+                if disclaimerAccepted, licenseGate.isBlocking {
+                    LicenseGateView(gate: licenseGate)
+                        .transition(.opacity)
+                        .zIndex(200)
+                }
                 if showEasterEgg {
                     EasterEggOverlay {
                         showEasterEgg = false
@@ -103,8 +111,16 @@ struct BeansApp: App {
             .task {
                 // 直接进入主页，首帧完成后恢复已安装用户的数据与媒体偏好。
                 await Task.yield()
-                player.restorePersistedPlayMode()
-                player.resumePersistedPlaybackIfEnabled()
+                // 授权过的老用户不等网络，先把播放恢复起来；没授权的才等校验结果
+                if licenseGate.hasLocalGrant {
+                    player.restorePersistedPlayMode()
+                    player.resumePersistedPlaybackIfEnabled()
+                    Task { await licenseGate.start() }
+                } else {
+                    await licenseGate.start()
+                    player.restorePersistedPlayMode()
+                    player.resumePersistedPlaybackIfEnabled()
+                }
                 FontManager.reinstallIfNeeded()
                 // 不再向作者的服务器注册设备和心跳：自签自用，没必要把机型、系统版本
                 // 每分钟报给别人的服务器，本地功能（播放/下载）本来就已经完全不看服务器了
