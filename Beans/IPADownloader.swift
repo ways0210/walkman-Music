@@ -17,6 +17,8 @@ final class IPADownloader: NSObject, ObservableObject {
     @Published var state: IPADownloadState = .idle
     @Published var progress: Double = 0
     @Published var isDownloading = false
+    /// 当前正在用哪条线路，界面可以顺手显示出来
+    @Published var channelLabel = ""
 
     private var session: URLSession?
     private var task: URLSessionDownloadTask?
@@ -26,8 +28,9 @@ final class IPADownloader: NSObject, ObservableObject {
     private override init() {
         super.init()
         let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 60
-        config.timeoutIntervalForResource = 600
+        // 18 秒内一点数据都不来就换线路，避免卡在 0% 一动不动
+        config.timeoutIntervalForRequest = 18
+        config.timeoutIntervalForResource = 900
         session = URLSession(configuration: config, delegate: self, delegateQueue: .main)
     }
 
@@ -43,23 +46,28 @@ final class IPADownloader: NSObject, ObservableObject {
 
     /// 下载指定版本 IPA，返回本地文件 URL。新包落盘前会把更早的包清掉，只留「当前 + 上一个」。
     /// GitHub 的资源域名（objects.githubusercontent.com）在国内经常直连不通，
-    /// 所以直连失败后会依次换公共加速前缀再试，用户不用自己来回开关代理。
+    /// 所以先把直连和几条公共加速线路一起探一遍，谁先有数据就先走谁：
+    /// 开着代理时直连最快，不开代理时加速线路先回来，两条路都不用手动开关。
     func download(assetURL: URL, version: String) async throws -> URL {
         cancelQuietly()
         let dir = Self.packetsDirectory
         Self.prunePackets(keeping: 2)
         destination = dir.appendingPathComponent("随身听-\(version)-unsigned.ipa")
 
-        progress = 0
+        progress = -1
         isDownloading = true
-        state = .downloading(progress: 0)
+        channelLabel = "正在选择线路…"
+        state = .downloading(progress: -1)
 
         var lastError: Error = URLError(.cannotConnectToHost)
-        for candidate in Self.channels(for: assetURL) {
+        let channels = await Self.orderedChannels(for: assetURL)
+        for (name, candidate) in channels {
             if Task.isCancelled { throw CancellationError() }
             do {
+                channelLabel = name
                 let url = try await run(candidate)
                 isDownloading = false
+                channelLabel = ""
                 state = .finished(fileURL: url)
                 return url
             } catch is CancellationError {
@@ -67,25 +75,74 @@ final class IPADownloader: NSObject, ObservableObject {
             } catch {
                 lastError = error
                 // 换线路重来，进度条回到起点，避免停在 90% 让人以为卡住
-                progress = 0
+                progress = -1
                 isDownloading = true
-                state = .downloading(progress: 0)
+                state = .downloading(progress: -1)
             }
         }
         isDownloading = false
+        channelLabel = ""
         state = .failed(message: lastError.localizedDescription)
         throw lastError
     }
 
-    /// 下载线路：直连优先，再接公共 GitHub 加速前缀
-    private static func channels(for assetURL: URL) -> [URL] {
-        var list = [assetURL]
+    /// 直连 + 公共加速前缀，名字只是给人看的
+    private static func directAndMirrors(for assetURL: URL) -> [(String, URL)] {
+        var list: [(String, URL)] = [("直连", assetURL)]
         let absolute = assetURL.absoluteString
-        for prefix in ["https://gh-proxy.com/", "https://ghfast.top/"] {
+        let mirrors: [(String, String)] = [
+            ("加速 A", "https://ghfast.top/"),
+            ("加速 B", "https://gh-proxy.com/"),
+            ("加速 C", "https://ghproxy.net/"),
+            ("加速 D", "https://github.moeyy.xyz/"),
+            ("加速 E", "https://gh.llkk.cc/")
+        ]
+        for (name, prefix) in mirrors {
             guard let url = URL(string: prefix + absolute) else { continue }
-            list.append(url)
+            list.append((name, url))
         }
         return list
+    }
+
+    /// 并发探一遍：每条线路只取开头 1KB，谁先有数据就排在前面；
+    /// 探测全失败的再按原始顺序兜底，保证最后还是会把每条都试到。
+    private static func orderedChannels(for assetURL: URL) async -> [(String, URL)] {
+        let candidates = directAndMirrors(for: assetURL)
+        var winners: [Int] = []
+        await withTaskGroup(of: (Int, Bool).self) { group in
+            for (index, item) in candidates.enumerated() {
+                group.addTask { (index, await probe(item.1)) }
+            }
+            for await (index, ok) in group {
+                if ok { winners.append(index) }
+                if winners.count >= 3 { group.cancelAll() }
+            }
+        }
+        var ordered = winners.map { candidates[$0] }
+        for (index, item) in candidates.enumerated() where !winners.contains(index) {
+            ordered.append(item)
+        }
+        return ordered
+    }
+
+    /// 只确认「连得上、有数据流动」，拿到 1KB 就断开，不会把整个包拉下来
+    private static func probe(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 6
+        request.setValue("bytes=0-2047", forHTTPHeaderField: "Range")
+        request.setValue("Sushenting/\(UpdateChecker.displayVersion)", forHTTPHeaderField: "User-Agent")
+        do {
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return false }
+            var received = 0
+            for try await _ in bytes {
+                received += 1
+                if received >= 1024 { break }
+            }
+            return received > 0
+        } catch {
+            return false
+        }
     }
 
     private func run(_ url: URL) async throws -> URL {

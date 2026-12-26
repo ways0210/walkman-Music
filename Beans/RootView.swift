@@ -160,6 +160,7 @@ struct RootView: View {
     @EnvironmentObject private var favorites: FavoritesStore
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var platformPrefs = PlatformPreferenceStore.shared
     @ObservedObject private var localLibrary = LocalLibraryStore.shared
     @ObservedObject private var qqAuth = QQMusicAuth.shared
@@ -456,6 +457,21 @@ struct RootView: View {
             let request = notification.object as? BeansThemeToggleRequest
             beginThemeReveal(from: request?.location)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .beansShakeToSkip)) { _ in
+            guard player.isPlaying else { return }
+            player.next()
+        }
+        .onAppear {
+            ShakeSkipMonitor.shared.apply(gear: ShakeToSkipStore.shared.gear)
+            ShakeSkipMonitor.shared.setPlaying(player.isPlaying)
+            ShakeSkipMonitor.shared.setForeground(scenePhase == .active)
+        }
+        .onChange(of: player.isPlaying) { playing in
+            ShakeSkipMonitor.shared.setPlaying(playing)
+        }
+        .onChange(of: scenePhase) { phase in
+            ShakeSkipMonitor.shared.setForeground(phase == .active)
+        }
     }
 
     private var rootSheets: some View {
@@ -615,13 +631,17 @@ struct RootView: View {
                     ProgressView(value: ipaDownloader.progress)
                         .progressViewStyle(.linear)
                         .tint(Color.beansAmber)
-                    Text("\(Int(ipaDownloader.progress * 100))%")
+                    Text(ipaDownloader.channelLabel.isEmpty
+                         ? "\(Int(ipaDownloader.progress * 100))%"
+                         : "\(Int(ipaDownloader.progress * 100))% · \(ipaDownloader.channelLabel)")
                         .font(BeansFont.appFont(12))
                         .foregroundStyle(Color.beansComment)
                 } else {
                     ProgressView()
                         .tint(Color.beansAmber)
-                    Text("正在连接下载服务器…")
+                    Text(ipaDownloader.channelLabel.isEmpty
+                         ? "正在连接下载服务器…"
+                         : "\(ipaDownloader.channelLabel) · 正在下载")
                         .font(BeansFont.appFont(12))
                         .foregroundStyle(Color.beansComment)
                 }

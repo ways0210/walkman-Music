@@ -1757,6 +1757,9 @@ struct SettingsView: View {
     @State private var manualCheckingUpdate = false
     @State private var manualUpdateInfo: UpdateChecker.ReleaseInfo?
     @State private var showManualUpdatePrompt = false
+    // 摇一摇切歌：一根四档条兼管开关和灵敏度，入口默认收起
+    @StateObject private var shakeStore = ShakeToSkipStore.shared
+    @State private var shakeExpanded = false
     @AppStorage(UpdateChecker.autoCheckKey) private var autoCheckUpdate = true
     @ObservedObject private var updateDownloader = IPADownloader.shared
     @State private var downloadedIPA: URL?
@@ -2138,13 +2141,19 @@ struct SettingsView: View {
                     info: info,
                     onOpen: {
                         showManualUpdatePrompt = false
+                        // 点了「立即更新」不受当天限制，以后有新版照常弹
+                        UpdateChecker.clearDismissToday()
                         if let assetURL = info.assetURL {
                             beginUpdateDownload(info: info, assetURL: assetURL)
                         } else {
                             UIApplication.shared.open(info.htmlURL)
                         }
                     },
-                    onRemindLater: { showManualUpdatePrompt = false },
+                    onRemindLater: {
+                        // 只有这一种情况才记「今天别再弹」
+                        UpdateChecker.recordDismissToday()
+                        showManualUpdatePrompt = false
+                    },
                     onDismiss: { showManualUpdatePrompt = false }
                 )
                 .transition(.opacity)
@@ -2231,9 +2240,12 @@ struct SettingsView: View {
         }
         .onAppear {
             homeRenderingPaused = true
+            // 设置页里不响应摇一摇，免得调档位时手一晃就切歌
+            ShakeSkipMonitor.shared.setSettingsVisible(true)
         }
         .onDisappear {
             homeRenderingPaused = false
+            ShakeSkipMonitor.shared.setSettingsVisible(false)
             onClose?()
             if #unavailable(iOS 26) {
                 HighRefreshKeeper.shared.resumeAfterTemporaryPause()
@@ -4009,12 +4021,65 @@ struct SettingsView: View {
                 .toggleStyle(.switch)
                 .tint(Color.beansAmber)
 
+                Divider().overlay(Color.beansComment.opacity(0.15))
+
+                shakeToSkipCard
+
             }
             .padding(.horizontal, 4)
             .padding(.bottom, 14)
             .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
+    }
+
+    /// 摇一摇切歌：默认收起，点开是一根四档条（关闭 — 低 — 中 — 高）
+    private var shakeToSkipCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                BeansHaptics.select()
+                withAnimation(.easeInOut(duration: 0.22)) {
+                    shakeExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "iphone.radiowaves.left.and.right")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Color.beansAmber)
+                        .frame(width: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("摇一摇切歌")
+                            .font(BeansFont.appFont(15))
+                            .foregroundStyle(Color.beansLabel)
+                        Text(shakeStore.gear == .off ? "已关闭" : "灵敏度：\(shakeStore.gear.title)")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
+                    Spacer()
+                    Image(systemName: shakeExpanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Color.beansComment.opacity(0.6))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if shakeExpanded {
+                VStack(alignment: .leading, spacing: 10) {
+                    ShakeGearBar(gear: $shakeStore.gear)
+                        .frame(height: 44)
+                    Text(shakeStore.gear.hint)
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment)
+                    Text("只在播放中生效，设置页里摇不会切歌。切歌时轻轻震一下，不弹提示；两次之间至少隔 2 秒，避免一次晃动连跳好几首。")
+                        .font(BeansFont.appFont(11))
+                        .foregroundStyle(Color.beansComment.opacity(0.8))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.top, 4)
     }
 
     /// 更新日志入口
@@ -4227,8 +4292,8 @@ struct SettingsView: View {
                 manualCheckingUpdate = false
                 switch result {
                 case .update(let info):
-                    // 手动查过了，今天不再自动弹同一个版本
-                    UpdateChecker.consumeTodayPrompts()
+                    // 只是查到了新版，不写「今天别再弹」；
+                    // 那个标记只在用户点「下次再说」时才记
                     manualUpdateInfo = info
                     showManualUpdatePrompt = true
                 case .upToDate:
@@ -4485,12 +4550,24 @@ struct SettingsView: View {
         ZStack {
             Color.black.opacity(0.28).ignoresSafeArea()
             VStack(spacing: 12) {
-                ProgressView(value: max(0, updateDownloader.progress))
-                    .tint(Color.beansAmber)
-                    .frame(width: 180)
-                Text("正在下载新版本 \(Int(max(0, updateDownloader.progress) * 100))%")
-                    .font(BeansFont.appFont(12, .medium))
-                    .foregroundStyle(Color.beansLabel)
+                if updateDownloader.progress >= 0 {
+                    ProgressView(value: updateDownloader.progress)
+                        .tint(Color.beansAmber)
+                        .frame(width: 180)
+                    Text(updateDownloader.channelLabel.isEmpty
+                         ? "正在下载新版本 \(Int(updateDownloader.progress * 100))%"
+                         : "正在下载新版本 \(Int(updateDownloader.progress * 100))% · \(updateDownloader.channelLabel)")
+                        .font(BeansFont.appFont(12, .medium))
+                        .foregroundStyle(Color.beansLabel)
+                } else {
+                    ProgressView()
+                        .tint(Color.beansAmber)
+                    Text(updateDownloader.channelLabel.isEmpty
+                         ? "正在连接下载服务器…"
+                         : "\(updateDownloader.channelLabel) · 正在下载")
+                        .font(BeansFont.appFont(12, .medium))
+                        .foregroundStyle(Color.beansLabel)
+                }
             }
             .padding(22)
             .background {
