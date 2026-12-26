@@ -251,11 +251,10 @@ struct ProfileView: View {
     }
 
     @ViewBuilder
-    private var profileThemeToggleButton: some View {
-        // The profile opened from a header avatar keeps the original profile
-        // layout, but does not expose a second theme control.
+    private var profileLicenseStatusButton: some View {
+        // 右上角原来放的是深浅色切换，主题和壁纸里已经能设，这里改成授权状态入口
         if !forceHomeBackdrop {
-            BeansThemeToggleButton(colorScheme: colorScheme)
+            ProfileLicenseButton()
         }
     }
 
@@ -385,7 +384,7 @@ struct ProfileView: View {
                     .foregroundStyle(Color.beansLabel)
             }
             Spacer()
-            profileThemeToggleButton
+            profileLicenseStatusButton
         }
         .padding(.top, 8)
     }
@@ -399,7 +398,7 @@ struct ProfileView: View {
                         .foregroundStyle(Color.beansLabel)
                 }
                 Spacer(minLength: 12)
-                profileThemeToggleButton
+                profileLicenseStatusButton
             }
             Rectangle()
                 .fill(Color.beansLabel.opacity(0.10))

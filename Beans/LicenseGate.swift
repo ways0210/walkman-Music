@@ -36,11 +36,19 @@ final class LicenseGate: ObservableObject {
     static let contactGroup = "939452117"
 
     @Published private(set) var phase: Phase = .checking
+    /// 第一次授权成功的时间
+    @Published private(set) var grantedAt: Date?
+    /// 服务端返回的到期日，nil 表示永久
+    @Published private(set) var expiryDate: String?
 
     /// 校验服务地址
     private let endpoint = "https://sushenting-license.ways0520.workers.dev/check"
 
     private let grantedAtKey = "beans.license.grantedAt"
+    /// 第一次授权成功的时间，只用来显示
+    private let firstGrantedAtKey = "beans.license.firstGrantedAt"
+    /// 服务端给的到期日（yyyy-MM-dd），空表示永久
+    private let untilKey = "beans.license.until"
     /// 授权之后离线也能用多少天，避免断网把自己关在门外
     private let graceDays: Double = 3
 
@@ -57,6 +65,8 @@ final class LicenseGate: ObservableObject {
     var isBlocking: Bool { isConfigured && phase != .granted }
 
     private init() {
+        grantedAt = UserDefaults.standard.object(forKey: firstGrantedAtKey) as? Date
+        expiryDate = UserDefaults.standard.string(forKey: untilKey)
         // 授权过的老用户一开 App 就直接放行，不闪一下授权页、也不用等网络
         if let stamp = UserDefaults.standard.object(forKey: grantedAtKey) as? Date,
            Date().timeIntervalSince(stamp) < graceDays * 86400 {
@@ -95,7 +105,18 @@ final class LicenseGate: ObservableObject {
             }
             if payload.ok {
                 // 记一笔时间，之后离线也能续上
-                UserDefaults.standard.set(Date(), forKey: grantedAtKey)
+                let now = Date()
+                UserDefaults.standard.set(now, forKey: grantedAtKey)
+                if UserDefaults.standard.object(forKey: firstGrantedAtKey) == nil {
+                    UserDefaults.standard.set(now, forKey: firstGrantedAtKey)
+                }
+                grantedAt = UserDefaults.standard.object(forKey: firstGrantedAtKey) as? Date
+                expiryDate = payload.until
+                if let until = payload.until, !until.isEmpty {
+                    UserDefaults.standard.set(until, forKey: untilKey)
+                } else {
+                    UserDefaults.standard.removeObject(forKey: untilKey)
+                }
                 hasLocalGrant = true
                 phase = .granted
                 return
