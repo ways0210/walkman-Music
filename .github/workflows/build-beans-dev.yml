@@ -3,6 +3,14 @@ name: Build Beans Dev IPA
 on:
   push:
     branches: [beandev/opt]
+    # 只改远端配置文件（radio-config 下那堆 json）或文档时不用重新编包：
+    # 这些改动 App 冷启动直接拉新的，不涉及二进制，推上去就别白占一次 40 分钟的构建。
+    # 一次推送里只要有一个代码文件，构建照常触发。
+    paths-ignore:
+      - 'radio-config/**'
+      - 'docs/**'
+      - '**/*.md'
+  # 想重跑上一次构建、或者只改配置但要出个新包时，在 Actions 页面手动点这个
   workflow_dispatch:
 
 concurrency:
@@ -15,6 +23,8 @@ permissions:
 jobs:
   build-ipa:
     runs-on: macos-15-intel
+    # 正常 37–40 分钟；卡死的时候别一直占着，超时直接判失败
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -50,6 +60,15 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee xcodebuild.log
+
+      # 编译挂了就把错误行直接打在构建页面上，不用再去下整份日志翻
+      - name: 编译失败时打印错误
+        if: failure()
+        run: |
+          echo "===== error 行（全部，不截断）====="
+          grep -nE "(: error:|fatal error|Failed frontend|Stack dump|Segmentation|signal|PLEASE)" xcodebuild.log | head -200 || true
+          echo "===== 日志尾部 200 行 ====="
+          tail -200 xcodebuild.log || true
 
       - name: Upload log
         if: always()
