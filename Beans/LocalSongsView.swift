@@ -27,6 +27,8 @@ struct LocalSongsView: View {
     @State private var renameTarget: LocalSongItem?
     @State private var renameText = ""
     @State private var infoTarget: LocalSongItem?
+    /// 剪铃声：长按菜单里点了「剪为铃声」就把它带进面板
+    @State private var ringtoneTarget: LocalSongItem?
     @ObservedObject private var metaStore = LocalSongMetaStore.shared
     /// 只看「当前哪首 / 在不在播」，不跟着播放进度重绘整个列表
     @ObservedObject private var nowPlaying = NowPlayingFlag.shared
@@ -282,6 +284,16 @@ struct LocalSongsView: View {
                 )
                 .environmentObject(theme)
             }
+            .sheet(item: $ringtoneTarget) { item in
+                RingtoneMakerSheet(
+                    request: RingtoneRequest(
+                        url: store.fileURL(for: item),
+                        title: item.title,
+                        artist: item.displayArtist
+                    )
+                )
+                .environmentObject(theme)
+            }
         }
     }
 
@@ -424,6 +436,11 @@ struct LocalSongsView: View {
                 playNext(item)
             } label: {
                 Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
+            }
+            Button {
+                ringtoneTarget = item
+            } label: {
+                Label("剪为铃声", systemImage: "waveform.badge.plus")
             }
             Button {
                 beginRename(item)

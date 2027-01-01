@@ -16,6 +16,8 @@ struct DownloadLibraryView: View {
     @ObservedObject private var center = DownloadCenter.shared
     @AppStorage(DownloadNameOrder.storageKey) private var downloadNameOrder: DownloadNameOrder = .songFirst
     @State private var importingToLocal = false
+    /// 剪铃声：长按某个已下载文件后带进面板
+    @State private var ringtoneSource: RingtoneRequest?
     @ObservedObject private var localStore = LocalSongStore.shared
 
     private var directory: URL {
@@ -82,6 +84,9 @@ struct DownloadLibraryView: View {
         }
         .sheet(isPresented: $showExporter, onDismiss: { exportItems = [] }) {
             ShareSheet(items: exportItems)
+        }
+        .sheet(item: $ringtoneSource) { request in
+            RingtoneMakerSheet(request: request)
         }
         .confirmationDialog("确定删除全部已下载歌曲？删掉后要重新下载。", isPresented: $showDeleteAllConfirm, titleVisibility: .visible) {
             Button("全部删除", role: .destructive) { deleteAll() }
@@ -394,6 +399,11 @@ struct DownloadLibraryView: View {
         .contentShape(Rectangle())
         .contextMenu {
             Button {
+                ringtoneSource = makeRingtoneRequest(for: url)
+            } label: {
+                Label("剪为铃声", systemImage: "waveform.badge.plus")
+            }
+            Button {
                 importToLocal([url])
             } label: {
                 Label("导入到本地歌曲", systemImage: "internaldrive")
@@ -410,6 +420,16 @@ struct DownloadLibraryView: View {
                 Label("删除", systemImage: "trash")
             }
         }
+    }
+
+    /// 剪铃声用的请求：优先用下载索引里存着的真歌名，索引没有才退回文件名
+    private func makeRingtoneRequest(for url: URL) -> RingtoneRequest {
+        let entry = DownloadedLibraryIndex.shared.entry(forFileName: url.lastPathComponent)
+        return RingtoneRequest(
+            url: url,
+            title: entry?.name ?? url.deletingPathExtension().lastPathComponent,
+            artist: entry?.artist ?? ""
+        )
     }
 
     private func fileSubtitle(_ url: URL) -> String {

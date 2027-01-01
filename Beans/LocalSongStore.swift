@@ -227,6 +227,51 @@ final class LocalSongStore: ObservableObject {
         return (added, skipped, failed)
     }
 
+    /// 导入一条「剪出来的铃声」：标题和文件名都带「·铃声」。
+    ///
+    /// 这里故意不做同名去重——同一首歌的铃声跟原曲应该各存一条，
+    /// 用 title 里多出来的「·铃声」把它跟原曲区分开，播放列表里一眼能认出来。
+    @discardableResult
+    func importRingtone(
+        source: URL,
+        title: String,
+        artist: String,
+        duration: Double
+    ) throws -> LocalSongItem {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let display = (trimmed.isEmpty ? "铃声" : trimmed) + " ·铃声"
+        let base = display
+            .components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|"))
+            .joined(separator: " ")
+        let target = uniqueURL(for: "\(base).m4a")
+        if FileManager.default.fileExists(atPath: target.path) {
+            try FileManager.default.removeItem(at: target)
+        }
+        do {
+            try FileManager.default.copyItem(at: source, to: target)
+        } catch {
+            // 跨沙盒复制偶发失败时，退回到直接读写数据
+            let data = try Data(contentsOf: source)
+            try data.write(to: target, options: .atomic)
+        }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: target.path)
+        let size = (attrs?[.size] as? Int64) ?? 0
+        let bitrate = duration > 1 ? Int(Double(size) * 8 / duration / 1000) : 0
+        let item = LocalSongItem(
+            title: display,
+            artist: artist,
+            album: "铃声",
+            fileName: target.lastPathComponent,
+            importedAt: Date(),
+            duration: duration,
+            bitrate: bitrate
+        )
+        items.append(item)
+        save()
+        return item
+    }
+
     /// 返回 true 表示真的导进来了，false 表示同名同歌手已存在、被跳过。
     private func importFile(at source: URL, originalName: String) async throws -> Bool {
         let meta = await Self.readMetadata(at: source)
