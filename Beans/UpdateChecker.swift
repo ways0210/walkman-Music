@@ -1,7 +1,7 @@
 import Foundation
 
 /// 更新检查：只认自己的仓库（公开），从 Releases 里拿最新 ipa 直链。
-/// 版本号约定：对外版本（2.0.3）不变，第 4 位是构建号（CI 每次 +1），显示成 2.0.3.137。
+/// 版本号约定：对外版本（2.0.4）不变，第 4 位是构建号（CI 每次 +1），显示成 2.0.4.261。
 struct UpdateChecker {
     static let repoPath = "ways0210/walkman-Music"
     static let releasePageURL = URL(string: "https://github.com/\(repoPath)/releases")!
@@ -72,7 +72,7 @@ struct UpdateChecker {
         case failed
     }
 
-    /// 系统里认的版本，保持三段（2.0.3），避免四段被系统或签名工具截断
+    /// 系统里认的版本，保持三段（2.0.4），避免四段被系统或签名工具截断
     static var currentVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
     }
@@ -82,7 +82,7 @@ struct UpdateChecker {
         Int(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "") ?? 0
     }
 
-    /// 界面上显示的完整版本：2.0.3.137
+    /// 界面上显示的完整版本：2.0.4.261
     static var displayVersion: String {
         currentBuild > 0 ? "\(currentVersion).\(currentBuild)" : currentVersion
     }
@@ -187,7 +187,7 @@ struct UpdateChecker {
         throw URLError(.cannotConnectToHost)
     }
 
-    /// jsDelivr 的包信息接口会列出仓库所有 tag，取最大的 2.0.3.N 就行。
+    /// jsDelivr 的包信息接口会列出仓库所有 tag，取第 4 位最大的那个（现在是 2.0.4.N）。
     /// 好处是国内一般能直连，不用翻代理。
     private static func fetchViaJSDelivr() async throws -> ReleaseInfo {
         var request = URLRequest(url: jsDelivrAPI)

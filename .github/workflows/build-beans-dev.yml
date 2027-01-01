@@ -30,8 +30,9 @@ jobs:
       - name: Generate project
         run: xcodegen generate
 
-      # 版本号约定：对外版本固定 2.0.3（系统里认的三段），
-      # 第 4 位用构建序号（新仓库从 261 起，接住旧仓库最后的 260），App 里显示成 2.0.3.N，每次构建都不同。
+      # 版本号约定：对外版本固定 2.0.4（系统里认的三段），
+      # 第 4 位用构建序号（新仓库从 261 起，接住旧仓库最后的 260），App 里显示成 2.0.4.N，每次构建都不同。
+      # 发行版 tag / 标题也必须用 2.0.4 起头，跟 App 里显示的一致，别再出现 2.0.3.x。
       - name: Build unsigned
         run: |
           set -o pipefail
@@ -80,7 +81,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           BUILD=$((260 + GITHUB_RUN_NUMBER))
-          VERSION="2.0.3.$BUILD"
+          VERSION="2.0.4.$BUILD"
           TAG="v$VERSION"
           NOTES=$(printf "%s\n\nbuild=%s" "$(git log -1 --pretty=%s)" "$BUILD")
           if gh release view "$TAG" >/dev/null 2>&1; then
