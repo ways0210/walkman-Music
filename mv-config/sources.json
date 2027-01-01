@@ -1,0 +1,13 @@
+{
+  "bili.search": "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword={keyword}&page={page}&order=totalrank&duration=1",
+  "bili.view": "https://api.bilibili.com/x/web-interface/view?bvid={bvid}",
+  "bili.playurl": "https://api.bilibili.com/x/player/playurl?bvid={bvid}&cid={cid}&qn={qn}&fnval=1&fnver=0&fourk=0&platform=html5&high_quality=1",
+  "kugou.search": "https://mobiles.kugou.com/api/v3/search/mv",
+  "kugou.detail": "https://m.kugou.com/app/i/mv.php?cmd=100&hash={hash}&ismp3=0",
+  "kugou.page": "https://www.kugou.com/mv/{id}.html",
+  "qq.api": "https://u.y.qq.com/cgi-bin/musicu.fcg",
+  "qq.page": "https://y.qq.com/n/ryqq_v2/mv/{vid}",
+  "netease.domain": "https://music.163.com",
+  "order.default": "kugou,bilibili,qq,netease,netdisk",
+  "disabled.default": ""
+}

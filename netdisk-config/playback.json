@@ -1,0 +1,49 @@
+{
+  "mode": "auto",
+  "userAgent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+  "referer": "https://pan.xunlei.com/",
+  "extraHeaders": {},
+  "streamHosts": [
+    "xunlei.com",
+    "xunleicdn.com",
+    "weiyun.com"
+  ],
+  "streamPaths": [
+    "/download",
+    "/ftn_handler",
+    ".mp4",
+    ".m4v",
+    ".mov",
+    ".m3u8",
+    ".ts",
+    ".mp3",
+    ".m4a",
+    ".flac",
+    ".aac",
+    ".wav"
+  ],
+  "sync": {
+    "requestInterval": 0.25,
+    "retryCount": 3,
+    "retryDelay": 1.5,
+    "pageSize": 100,
+    "maxDepth": 8,
+    "maxFolders": 400,
+    "maxFiles": 6000
+  },
+  "cache": {
+    "addressHours": 6
+  },
+  "list": {
+    "defaultSort": "name",
+    "dropBadNames": true
+  },
+  "audio": {
+    "showSwitch": true,
+    "beforeThirdParty": false,
+    "matchLimit": 6
+  },
+  "search": {
+    "limit": 20
+  }
+}

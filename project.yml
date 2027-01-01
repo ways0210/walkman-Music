@@ -1,0 +1,159 @@
+name: Beans
+
+options:
+  deploymentTarget:
+    iOS: "26.1"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+
+targets:
+  Beans:
+    type: application
+    platform: iOS
+    deploymentTarget: "26.1"
+    sources:
+      - Beans
+      - BeansLiveActivityShared
+    resources:
+      - Beans/en.lproj
+      - Beans/zh-Hans.lproj
+      - Beans/Resources/XProfile.html
+      - Beans/Resources/CeruBilibili-LICENSE.txt
+      - Beans/Resources/SimpleIcons-LICENSE.txt
+      - Beans/Resources/CeruBilibili-NOTICE.md
+      - Beans/Resources/ikun-music-source.js
+      - Beans/Resources/AppIcons
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushenting.music
+        DEAD_CODE_STRIPPING: YES
+        DEPLOYMENT_POSTPROCESSING: YES
+        STRIP_INSTALLED_PRODUCT: YES
+        SWIFT_COMPILATION_MODE: wholemodule
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+        MARKETING_VERSION: "2.0.3"
+        CURRENT_PROJECT_VERSION: "2"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_OBJC_BRIDGING_HEADER: Beans/Beans-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_ENTITLEMENTS: Beans/Beans.entitlements
+    dependencies:
+      - target: BeansLiveActivity
+    info:
+      path: Beans/Info.plist
+      properties:
+        CFBundleDisplayName: 随身听
+        LSRequiresIPhoneOS: true
+        CFBundleIcons:
+          CFBundleAlternateIcons:
+            AppIconMonoLight:
+              CFBundleIconFiles:
+                - AltMonoLight
+              CFBundleIconName: AppIconMonoLight
+              UIPrerenderedIcon: false
+            AppIconMonoDark:
+              CFBundleIconFiles:
+                - AltMonoDark
+              CFBundleIconName: AppIconMonoDark
+              UIPrerenderedIcon: false
+            AppIconColorLight:
+              CFBundleIconFiles:
+                - AltColorLight
+              CFBundleIconName: AppIconColorLight
+              UIPrerenderedIcon: false
+            AppIconColorDark:
+              CFBundleIconFiles:
+                - AltColorDark
+              CFBundleIconName: AppIconColorDark
+              UIPrerenderedIcon: false
+            AppIconGlass:
+              CFBundleIconFiles:
+                - AltGlass
+              CFBundleIconName: AppIconGlass
+              UIPrerenderedIcon: false
+            AppIconSolid:
+              CFBundleIconFiles:
+                - AltSolid
+              CFBundleIconName: AppIconSolid
+              UIPrerenderedIcon: false
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
+        # 长按图标的快捷操作；类型字符串与 BeansShortcut 里的一一对应，改一处就要改两处
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.sushenting.music.shortcut.resume
+            UIApplicationShortcutItemTitle: 继续播放
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypePlay
+          - UIApplicationShortcutItemType: com.sushenting.music.shortcut.radio
+            UIApplicationShortcutItemTitle: 电台
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeAudio
+          - UIApplicationShortcutItemType: com.sushenting.music.shortcut.search
+            UIApplicationShortcutItemTitle: 搜索
+            UIApplicationShortcutItemIconType: UIApplicationShortcutIconTypeSearch
+        NSPhotoLibraryAddUsageDescription: 用于将哔哩哔哩动态和评论图片保存到系统照片图库。
+        UILaunchScreen:
+          UIImageName: LaunchBackground
+          UIColorName: LaunchBackgroundColor
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        "UISupportedInterfaceOrientations~ipad":
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UIRequiresFullScreen: false
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        CADisableMinimumFrameDurationOnPhone: true
+        UISupportsCarPlay: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+        # 麦克风录音模式要用：把外放的声音收进来
+        NSMicrophoneUsageDescription: 录一段电台时需要用麦克风把外放的声音收下来。
+        # 授权页里点 QQ 群号要能唤起 QQ
+        LSApplicationQueriesSchemes:
+          - mqqapi
+          - mqq
+  BeansLiveActivity:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.1"
+    sources:
+      - BeansLiveActivity
+      - BeansLiveActivityShared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.sushenting.music.liveactivity
+        MARKETING_VERSION: "2.0.3"
+        CURRENT_PROJECT_VERSION: "2"
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: BeansLiveActivity/Info.plist
+      properties:
+        CFBundleDisplayName: 随身听 实时歌词
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  Beans:
+    build:
+      targets:
+        Beans: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+
