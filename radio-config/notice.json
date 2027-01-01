@@ -1,11 +1,18 @@
 {
-  "version": 1,
-  "updatedAt": "2027-01-01",
+  "version": 2,
+  "updatedAt": "2027-01-02",
   "note": "顶栏临时公告。平时 items 留空就完全不显示。要发一条通知，往 items 里放一条 text 就行：App 下次启动弹 showMinutes 分钟，时间到自动淡出收起，并把这句话记住——以后再启动不再弹，所以发过的自动作废，不用回头关开关。想再发，把 text 换个字或者给个新的 key 即可。level 可选 info/warn/tip，speed 是滚动速度（pt/秒），startAt/endAt 可选，到点才出现、过点自动消失。",
   "enabled": true,
   "showMinutes": 10,
   "height": 26,
-  "items": [],
+  "items": [
+    {
+      "key": "test-20270102-a",
+      "text": "测试公告：这条横幅是远端配置驱动的，冷启动后出现在最上面，显示 10 分钟自己收起来，切后台不计时。看到它就说明横幅正常。",
+      "level": "info",
+      "speed": 26
+    }
+  ],
   "example": {
     "text": "今晚 20:00 维护，听歌可能中断",
     "level": "warn",
