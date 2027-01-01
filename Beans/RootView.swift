@@ -403,6 +403,10 @@ struct RootView: View {
 
     private var rootInteractive: some View {
         rootBase
+        // 顶栏临时公告：平时高度为 0，有没弹过的内容才占一条，弹够时间自己收
+        .safeAreaInset(edge: .top, spacing: 0) {
+            NoticeBannerBar()
+        }
         .fullScreenCover(isPresented: $showPlayer) {
             if #available(iOS 18.0, *) {
                 playerPresentation
