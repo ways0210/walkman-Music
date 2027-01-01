@@ -36,7 +36,14 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
 
       - name: Install XcodeGen
-        run: HOMEBREW_NO_REQUIRE_TAP_TRUST=1 brew install xcodegen
+        # 直接用官方预编译包：brew 装一次要 5~6 分钟（占整个构建的三分之一），这招十几秒。
+        # zip 里是 x86_64 + arm64 的通用二进制，Intel 和 Apple 芯片的机器都能跑。
+        run: |
+          curl -sSL https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o xcodegen.zip
+          unzip -q xcodegen.zip
+          sudo xattr -dr com.apple.quarantine xcodegen 2>/dev/null || true
+          sudo ./xcodegen/install.sh /usr/local
+          xcodegen --version
 
       - name: Generate project
         run: xcodegen generate
