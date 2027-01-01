@@ -194,7 +194,7 @@ enum RingtoneMakerService {
             guard let session = AVAssetExportSession(asset: asset, presetName: preset) else { continue }
             session.timeRange = range
             if preset == AVAssetExportPresetAppleM4A,
-               let mix = await fadeMix(asset: asset, length: safeLength, fade: fade) {
+               let mix = await fadeMix(asset: asset, start: safeStart, length: safeLength, fade: fade) {
                 session.audioMix = mix
             }
             do {
@@ -236,8 +236,12 @@ enum RingtoneMakerService {
     }
 
     /// 按用户设置的两头淡入淡出。两头都不需要就不挂混音，直接剪。
+    ///
+    /// 注意音量斜坡的时间是**原曲时间轴**上的绝对位置，不是剪辑段内的相对位置：
+    /// 导出时 session.timeRange 只截一段，混音却仍然按整首来算，所以两头都得加上起点偏移。
     private static func fadeMix(
         asset: AVURLAsset,
+        start: Double,
         length: Double,
         fade: Fade
     ) async -> AVAudioMix? {
@@ -251,18 +255,22 @@ enum RingtoneMakerService {
             params.setVolumeRamp(
                 fromStartVolume: 0,
                 toEndVolume: 1,
-                atTime: .zero,
-                duration: CMTime(seconds: fadeIn, preferredTimescale: 600)
+                timeRange: CMTimeRange(
+                    start: CMTime(seconds: start, preferredTimescale: 600),
+                    duration: CMTime(seconds: fadeIn, preferredTimescale: 600)
+                )
             )
         }
         if let fadeOut {
             // 结尾从 1 压到 0
-            let start = max(0, length - fadeOut)
+            let tail = max(start, start + length - fadeOut)
             params.setVolumeRamp(
                 fromStartVolume: 1,
                 toEndVolume: 0,
-                atTime: CMTime(seconds: start, preferredTimescale: 600),
-                duration: CMTime(seconds: fadeOut, preferredTimescale: 600)
+                timeRange: CMTimeRange(
+                    start: CMTime(seconds: tail, preferredTimescale: 600),
+                    duration: CMTime(seconds: fadeOut, preferredTimescale: 600)
+                )
             )
         }
         let mix = AVMutableAudioMix()
