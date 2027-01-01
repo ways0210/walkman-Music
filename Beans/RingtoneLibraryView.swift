@@ -309,9 +309,15 @@ struct RingtoneLibraryView: View {
                     .font(BeansFont.appFont(11))
                     .foregroundStyle(Color.beansComment)
             } else {
+                // items 版的 preview 必须按条目给闭包，不能直接塞一个 SharePreview，否则泛型推不出来
                 ShareLink(
                     items: selectedItems.map { $0.url },
-                    preview: SharePreview("\(selection.count) 个铃声", image: Image(systemName: "bell"))
+                    preview: { url in
+                        SharePreview(
+                            url.deletingPathExtension().lastPathComponent,
+                            image: Image(systemName: "bell")
+                        )
+                    }
                 ) {
                     Label("导出 \(selection.count) 个", systemImage: "square.and.arrow.up")
                         .font(BeansFont.appFont(13, .semibold))
