@@ -14,11 +14,12 @@ enum EnvGuard {
         return (info.kp_proc.p_flag & P_TRACED) != 0
     }()
 
-    /// 包名被人改过（简单重打包的特征）
+    /// 包名被人改过（简单重打包的特征）。重签名一般不改 bundle id，
+    /// 所以只认 com.sushenting. 这一家人；改成别的就当中招。
     static let bundleLooksPatched: Bool = {
-        let expected = "com.beans.music"
         let actual = Bundle.main.bundleIdentifier ?? ""
-        return !actual.isEmpty && actual != expected
+        guard !actual.isEmpty else { return false }
+        return !actual.hasPrefix("com.sushenting.")
     }()
 
     /// 环境可疑：调试器挂着，或者包名被改过
