@@ -1,7 +1,7 @@
 {
- "version": 10,
+ "version": 11,
  "updatedAt": "2027-01-02",
- "note": "台表扩容：从 4 个订阅（fanmingming / APTV / zbds / 酷直播）里抽出央视+卫视，逐条实测主清单+首个分片（ffprobe 判 h264+分辨率），只留真能出画面的。同一频道多条源写成连续条目，App 端 merged() 会自动归并成一个台、其余进 backup 当兜底，所以界面上还是一个台、「线路」那一栏能看到第几条。剔除情况：fanmingming 全部 65 条在云主机侧一律 403（移动魔百和 itv.cmvideo.cn 整站 404/403，需移动宽带 IP），未经证实不放进来；yuechan 整份是 rtp 组播（家宽播不了）；cnonly/yang1989 返回 403、jacktv 返回 503；酷直播里 2091 条绝大多数是抖音/虎牙主播直播（带 expire 时效签名，几小时就失效，不是电视台）；HEVC 和 50FPS 版本全部跳过（本机 AVPlayer 解不动，之前实测只出声不出画）；只有音频或 timed_id3 的分片也剔掉。 ｜ v7：追加 IPTVFlow 每日清单里实测能出画面的台，并挂上常驻订阅源——作者每天重建清单，App 同步时会自己再验一遍主清单，验不过的不进列表，两边都不用人工盯。 ｜ v8：按实测结果剔除国际/儿童/港澳台/4K8K 四组（放不出来居多），台标从 fanmingming 台标库按台名补全；新增 keepGroups，订阅源同步时只收这几个分组的台。 ｜ v9：同台多条线路按实测分辨率重排，1080P 的排最前当主源，画质差的和没测出来的退到后面当兜底。 ｜ v10：从 zbds/iptv4 清单（每6小时重扫）接入 145 条——先按「h264 + HLS 容器 + 720P以上 + 只留广电官方域名或运营商IP直连」四道筛过；虎牙FLV(58条电影+5儿童)、第三方中转(51kandianshi/0472.org/vzan/yunxya等23条)、576P以下(34条)全部剔除。这批是试用，播不动的直接在 channels 里删掉即可。",
+ "note": "台表扩容：从 4 个订阅（fanmingming / APTV / zbds / 酷直播）里抽出央视+卫视，逐条实测主清单+首个分片（ffprobe 判 h264+分辨率），只留真能出画面的。同一频道多条源写成连续条目，App 端 merged() 会自动归并成一个台、其余进 backup 当兜底，所以界面上还是一个台、「线路」那一栏能看到第几条。剔除情况：fanmingming 全部 65 条在云主机侧一律 403（移动魔百和 itv.cmvideo.cn 整站 404/403，需移动宽带 IP），未经证实不放进来；yuechan 整份是 rtp 组播（家宽播不了）；cnonly/yang1989 返回 403、jacktv 返回 503；酷直播里 2091 条绝大多数是抖音/虎牙主播直播（带 expire 时效签名，几小时就失效，不是电视台）；HEVC 和 50FPS 版本全部跳过（本机 AVPlayer 解不动，之前实测只出声不出画）；只有音频或 timed_id3 的分片也剔掉。 ｜ v7：追加 IPTVFlow 每日清单里实测能出画面的台，并挂上常驻订阅源——作者每天重建清单，App 同步时会自己再验一遍主清单，验不过的不进列表，两边都不用人工盯。 ｜ v8：按实测结果剔除国际/儿童/港澳台/4K8K 四组（放不出来居多），台标从 fanmingming 台标库按台名补全；新增 keepGroups，订阅源同步时只收这几个分组的台。 ｜ v9：同台多条线路按实测分辨率重排，1080P 的排最前当主源，画质差的和没测出来的退到后面当兜底。 ｜ v10：从 zbds/iptv4 清单（每6小时重扫）接入 145 条——先按「h264 + HLS 容器 + 720P以上 + 只留广电官方域名或运营商IP直连」四道筛过；虎牙FLV(58条电影+5儿童)、第三方中转(51kandianshi/0472.org/vzan/yunxya等23条)、576P以下(34条)全部剔除。这批是试用，播不动的直接在 channels 里删掉即可。 ｜ v11：按真人实测删掉 39 条播不了的（其中重复台合并 6 条：文成/缙云各留一条、浙江经济留 https 1080P 那条、萧山三个台按用户确认只留一条）。",
  "epg": "https://api.cntv.cn/epg/getEpgInfoByChannelNew?c={code}&d={date}&serviceId=tvcctv&t=json",
  "timezone": "Asia/Shanghai",
  "epgRefresh": 60,
@@ -1262,15 +1262,6 @@
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
-   "id": "live-x029",
-   "name": "内蒙古NNTV",
-   "group": "卫视",
-   "stream": "http://58.245.95.156:9003/hls/22/index.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
    "id": "live-x031",
    "name": "北京纪实科教",
    "group": "卫视",
@@ -1295,15 +1286,6 @@
    "stream": "http://120.238.84.45:9901/tsfile/live/1071_1.m3u8?key=txiptv&playlive=1&authid=0",
    "userAgent": "AptvPlayer-UA",
    "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E5%B1%B1%E8%A5%BF%E5%8D%AB%E8%A7%86.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x043",
-   "name": "河南新闻",
-   "group": "卫视",
-   "stream": "http://42.237.158.72:9003/hls/22/index.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%B2%B3%E5%8D%97%E6%96%B0%E9%97%BB.png",
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
@@ -1334,64 +1316,10 @@
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
-   "id": "live-x049",
-   "name": "湖南国际",
-   "group": "卫视",
-   "stream": "http://phoneal.qing.mgtv.com/nn_live/nn_x64/Y2hzPSZkZWY9MSZ1aXA9MTA2LjE0LjM4LjU1JnRlcm09NSZtYWNpZD02ODZlOGNmOGM4OGU3N2VjOWEwNzkzMjg5ZjUzNDg0MmFiZWM0ZjNjJnFpZD0mcmF1dGhfZW5hYmxlPW9uJmNkbmV4X2lkPWFsX3Bob25lMyZlcz0xNzk4NjQyODUzJnV1aWQ9MjMyNDc3Y2UwMDY1NGFmNDgyMWU5ODVmMmM2ZDg2MWYmcz1mYjAyODg5YTM3OTc2MjUwMzE0ZGE2NGFhODk3ZTRjNCZ1aWQ9Jm5kdj1pb3MtNi41LjAmdj0yJmFzPTAmX2NhckNvZGU9MA,,/HNGJMPP360.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%B9%96%E5%8D%97%E5%9B%BD%E9%99%85.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x050",
-   "name": "湖南娱乐",
-   "group": "卫视",
-   "stream": "http://phoneal.qing.mgtv.com/nn_live/nn_x64/Y2hzPSZkZWY9MSZ1aXA9MTA2LjE0LjM4LjU1JnRlcm09NSZtYWNpZD02ODZlOGNmOGM4OGU3N2VjOWEwNzkzMjg5ZjUzNDg0MmFiZWM0ZjNjJnFpZD0mcmF1dGhfZW5hYmxlPW9uJmNkbmV4X2lkPWFsX3Bob25lMyZlcz0xNzk4NjQyODIwJnV1aWQ9M2IyN2U1YTk0MDlmNGViNmIyNzk2Y2FjZGFjMWRlNTImcz0xN2Q4Zjc2Y2EyNGFiM2JkMzFkMjc2ZmQxMTZlNGE3NSZ1aWQ9Jm5kdj1pb3MtNi41LjAmdj0yJmFzPTAmX2NhckNvZGU9MA,,/HNYLMPP360.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%B9%96%E5%8D%97%E5%A8%B1%E4%B9%90.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x051",
-   "name": "湖南爱晚",
-   "group": "卫视",
-   "stream": "http://phoneal.qing.mgtv.com/nn_live/nn_x64/Y2hzPSZkZWY9MSZ1aXA9MTA2LjE0LjM4LjU1JnRlcm09NSZtYWNpZD02ODZlOGNmOGM4OGU3N2VjOWEwNzkzMjg5ZjUzNDg0MmFiZWM0ZjNjJnFpZD0mcmF1dGhfZW5hYmxlPW9uJmNkbmV4X2lkPWFsX3Bob25lMyZlcz0xNzk4NjQyODA0JnV1aWQ9ODk0MDJhMWFhYzAxNGY2NGE3Y2UwMjQ4OTM2MGQzYjcmcz1jMDI0ZjQzMTA5NDhkMGE2Y2Q5NTYyOGI0OGZhMWRhMSZ1aWQ9Jm5kdj1pb3MtNi41LjAmdj0yJmFzPTAmX2NhckNvZGU9MA,,/HNGGMPP360.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%B9%96%E5%8D%97%E7%88%B1%E6%99%9A.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x052",
-   "name": "湖南电视剧",
-   "group": "卫视",
-   "stream": "http://phonehw.qing.mgtv.com/nn_live/nn_x64/Y2hzPSZkZWY9MSZ1aXA9MTA2LjE0LjM4LjU1JnRlcm09NSZtYWNpZD02ODZlOGNmOGM4OGU3N2VjOWEwNzkzMjg5ZjUzNDg0MmFiZWM0ZjNjJnFpZD0mcmF1dGhfZW5hYmxlPW9mZiZjZG5leF9pZD1od19waG9uZSZlcz0xNzk4NjQyODYyJnV1aWQ9N2E1NjNmYmY0OTljNjcwYzVjYTgwZTJmZjlkODE3ZTUtNmEwZTI2Mzcmcz1lZWVmNDNmNjg4ODIxMWJhYzY2NWY0YThlM2JmZWNlYyZ1aWQ9Jm5kdj1pb3MtNi41LjAmdj0yJmFzPTAmX2NhckNvZGU9MA,,/HNDSJMPP360.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%B9%96%E5%8D%97%E7%94%B5%E8%A7%86%E5%89%A7.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x053",
-   "name": "湖南都市",
-   "group": "卫视",
-   "stream": "http://phoneal.qing.mgtv.com/nn_live/nn_x64/Y2hzPSZkZWY9MSZ1aXA9MTA2LjE0LjM4LjU1JnRlcm09NSZtYWNpZD02ODZlOGNmOGM4OGU3N2VjOWEwNzkzMjg5ZjUzNDg0MmFiZWM0ZjNjJnFpZD0mcmF1dGhfZW5hYmxlPW9uJmNkbmV4X2lkPWFsX3Bob25lMyZlcz0xNzk4NjQyODEyJnV1aWQ9MWUzYzJkMTZlNzYwZTdkMGE2Zjk2MWE0MTQyY2EwZGEtNmEwZTI2Mzcmcz1kMDBhNmM0ZjBjZTVlMmRkYjc3N2FiOWM3YWE3ZjZiOSZ1aWQ9Jm5kdj1pb3MtNi41LjAmdj0yJmFzPTAmX2NhckNvZGU9MA,,/HNDSMPP360.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E6%B9%96%E5%8D%97%E9%83%BD%E5%B8%82.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
    "id": "live-x055",
    "name": "福建卫视",
    "group": "卫视",
    "stream": "http://171.118.133.225:9003/hls/24/index.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x056",
-   "name": "福建海峡卫视",
-   "group": "卫视",
-   "stream": "http://218.104.239.114:9901/tsfile/live/0150_1.m3u8?key=txiptv&playlive=1&authid=0",
    "userAgent": "AptvPlayer-UA",
    "logo": null,
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
@@ -1403,24 +1331,6 @@
    "stream": "http://tencent-live.setv.sh.cn/live/programme_setvweb.m3u8?txSecret=fd19aacaed289e44e3f6d8baa5485a41&txTime=82DF98A7",
    "userAgent": "AptvPlayer-UA",
    "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E4%B8%8A%E6%B5%B7%E6%95%99%E8%82%B2.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x103",
-   "name": "凤凰卫视中文台",
-   "group": "卫视",
-   "stream": "http://playtv-live.ifeng.com/live/06OLEGEGM4G_audio.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E5%87%A4%E5%87%B0%E5%8D%AB%E8%A7%86%E4%B8%AD%E6%96%87%E5%8F%B0.png",
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x104",
-   "name": "凤凰卫视资讯台",
-   "group": "卫视",
-   "stream": "http://playtv-live.ifeng.com/live/06OLEEWQKN4_audio.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": "https://cdn.jsdelivr.net/gh/fanmingming/live@main/tv/%E5%87%A4%E5%87%B0%E5%8D%AB%E8%A7%86%E8%B5%84%E8%AE%AF%E5%8F%B0.png",
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
@@ -1541,15 +1451,6 @@
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
-   "id": "live-x121",
-   "name": "双辽",
-   "group": "地方台",
-   "stream": "http://stream5.jlntv.cn/sl/sd/live.m3u8?zjild",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
    "id": "live-x122",
    "name": "名山综合",
    "group": "地方台",
@@ -1563,15 +1464,6 @@
    "name": "哈尔滨生活",
    "group": "地方台",
    "stream": "http://113.9.171.26:9003/hls/27/index.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x124",
-   "name": "太谷新闻综合",
-   "group": "地方台",
-   "stream": "https://p2.vzan.com/slowlive/596867413819827251/live.m3u8?zbid=1725814272&amp;amp;tpid=1516989100&amp;amp;type=0",
    "userAgent": "AptvPlayer-UA",
    "logo": null,
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
@@ -1649,33 +1541,6 @@
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
-   "id": "live-x133",
-   "name": "汪清",
-   "group": "地方台",
-   "stream": "http://stream5.jlntv.cn/wq/sd/live.m3u8?zjild",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x134",
-   "name": "汪清综合",
-   "group": "地方台",
-   "stream": "http://stream5.jlntv.cn/wq/sd/live.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x135",
-   "name": "河北",
-   "group": "地方台",
-   "stream": "https://event.pull.hebtv.com:443/live/live101.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
    "id": "live-x136",
    "name": "泸县新闻综合",
    "group": "地方台",
@@ -1716,33 +1581,6 @@
    "name": "湖州新闻综合",
    "group": "地方台",
    "stream": "http://hzcm-live.media.hugd.com/3f5fa7d64c7c46a38c6bd8ad35e836cc/65128273761b4731ae53729ea6dcf932.m3u8?auth_key=2277598215-9d21c15111244bea8d298c361d31a72e-0-d031198f58d44b0e91ba2e3f3b188865",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x141",
-   "name": "滦平新闻",
-   "group": "地方台",
-   "stream": "http://jwplay.hebyun.com.cn/live/LPTV001/1500k/tzwj_video.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x142",
-   "name": "环球电视",
-   "group": "地方台",
-   "stream": "http://utv1.hqtvzb.com:9999/hls/world.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x143",
-   "name": "苏州",
-   "group": "地方台",
-   "stream": "https://live-auth.51kandianshi.com/szgd/csztv4k_hd.m3u8",
    "userAgent": "AptvPlayer-UA",
    "logo": null,
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
@@ -1793,15 +1631,6 @@
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
   },
   {
-   "id": "live-x149",
-   "name": "通化县",
-   "group": "地方台",
-   "stream": "http://stream5.jlntv.cn/thx/sd/live.m3u8?zjild",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
    "id": "live-x150",
    "name": "遂昌综合",
    "group": "地方台",
@@ -1842,33 +1671,6 @@
    "name": "镇江二套社会民生",
    "group": "地方台",
    "stream": "http://zjtv-wshls.homecdn.com/live/2aa16.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x155",
-   "name": "长子综合",
-   "group": "地方台",
-   "stream": "https://www.wxhcgbds.com:8081/channelTv/WXTV_1.m3u8?zshanxd",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x156",
-   "name": "长影",
-   "group": "地方台",
-   "stream": "http://58.245.95.156:9003/hls/31/index.m3u8",
-   "userAgent": "AptvPlayer-UA",
-   "logo": null,
-   "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
-  },
-  {
-   "id": "live-x157",
-   "name": "长白山电视台",
-   "group": "地方台",
-   "stream": "http://stream8.jlntv.cn/cbstv/sd/live.m3u8?zjild",
    "userAgent": "AptvPlayer-UA",
    "logo": null,
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
@@ -1929,13 +1731,6 @@
    "name": "新疆卫视",
    "group": "卫视",
    "stream": "http://218.84.12.186:8001/hls/main/playlist.m3u8?zxinjd;http://218.84.12.186:8001/hls/main/playlist.m3u8zxinjd",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-008",
-   "name": "苏州4K",
-   "group": "卫视",
-   "stream": "https://tylive.kan0512.com/norecord/csztv4k_4k.m3u8",
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
@@ -2072,27 +1867,6 @@
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
-   "id": "live-i4-028",
-   "name": "平湖新闻综合",
-   "group": "地方台",
-   "stream": "http://l.cztvcloud.com/channels/lantian/SXpinghu1/720p.m3u8?zzhed",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-029",
-   "name": "平湖民生休闲",
-   "group": "地方台",
-   "stream": "http://l.cztvcloud.com/channels/lantian/SXpinghu2/720p.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-030",
-   "name": "广西国际",
-   "group": "地方台",
-   "stream": "https://hlscdn.liangtv.cn/live/0234c48e0bc24fe1b41b9999a253e581/1075ee38e04f490690f6a36a16e09c79.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
    "id": "live-i4-031",
    "name": "庆元综合",
    "group": "地方台",
@@ -2107,13 +1881,6 @@
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
-   "id": "live-i4-033",
-   "name": "文成综合",
-   "group": "地方台",
-   "stream": "http://l.cztvcloud.com/channels/lantian/SXwencheng1/720p.m3u8?zzhed",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
    "id": "live-i4-034",
    "name": "新昌新闻综合",
    "group": "地方台",
@@ -2125,27 +1892,6 @@
    "name": "新昌生活",
    "group": "地方台",
    "stream": "http://l.cztvcloud.com/channels/lantian/SXxinchang2/720p.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-036",
-   "name": "新沂新闻",
-   "group": "地方台",
-   "stream": "http://live.xysrmt.cn/xwzh/sd/live.m3u8?zjiangsd\"",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-037",
-   "name": "新沂生活",
-   "group": "地方台",
-   "stream": "http://live.xysrmt.cn/shpd/sd/live.m3u8?zjiangsd",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-038",
-   "name": "新野综合",
-   "group": "地方台",
-   "stream": "http://tvpull.dxhmt.cn:9081/tv/11329-1.m3u8",
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
@@ -2289,24 +2035,10 @@
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
-   "id": "live-i4-059",
-   "name": "浙江经济",
-   "group": "地方台",
-   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel003/1080p.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
    "id": "live-i4-060",
    "name": "浙江经济生活",
    "group": "地方台",
    "stream": "https://ali-m-l.cztv.com/channels/lantian/channel003/1080p.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-061",
-   "name": "浙江经视",
-   "group": "地方台",
-   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel003/720p.m3u8",
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
@@ -2380,20 +2112,6 @@
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
-   "id": "live-i4-072",
-   "name": "甘孜综合",
-   "group": "地方台",
-   "stream": "http://tv.drs.ganzitv.com:8100/channellive/gztv.flv",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-073",
-   "name": "番禺综合",
-   "group": "地方台",
-   "stream": "http://video.epaper.pybtv.cn:8080/live/rtmp_live_demo.flv",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
    "id": "live-i4-074",
    "name": "祁门综合",
    "group": "地方台",
@@ -2422,13 +2140,6 @@
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
-   "id": "live-i4-078",
-   "name": "缙云综合",
-   "group": "地方台",
-   "stream": "http://l.cztvcloud.com/channels/lantian/SXjinyun1/720p.m3u8?zzhed?",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
    "id": "live-i4-079",
    "name": "苍南新闻综合",
    "group": "地方台",
@@ -2450,31 +2161,10 @@
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
-   "id": "live-i4-082",
-   "name": "营山电视台",
-   "group": "地方台",
-   "stream": "http://file.ysxtv.cn/cms/videos/nmip-media/channellive/channel4/playlist.m3u8?zsicd#http://file.ysxtv.cn/cms/videos/nmip-media/channellive/channel4/playlist.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
    "id": "live-i4-083",
    "name": "萧山新闻综合",
    "group": "地方台",
    "stream": "https://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-084",
-   "name": "萧山生活",
-   "group": "地方台",
-   "stream": "http://l.cztvcloud.com/channels/lantian/SXxiaoshan2/720p.m3u8",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-085",
-   "name": "萧山综合",
-   "group": "地方台",
-   "stream": "http://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8",
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
@@ -2615,13 +2305,6 @@
    "name": "奎屯汉语",
    "group": "地方台",
    "stream": "http://218.84.12.186:8001/hls/main/playlist.m3u8?zxinjd",
-   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
-  },
-  {
-   "id": "live-i4-106",
-   "name": "江津新闻",
-   "group": "地方台",
-   "stream": "http://222.179.155.21:1935/ch1.m3u8?zzhongqd",
    "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   },
   {
