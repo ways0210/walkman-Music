@@ -1,0 +1,599 @@
+{
+ "version": 3,
+ "updatedAt": "2026-12-28",
+ "note": "海外电台，按国家分组（首页显示成国家方格，点进去才是台列表）。url 是直播流地址(MP3/AAC/HLS)。全部实测能连，改完重开 App 生效。",
+ "networks": [
+  {
+   "id": "intl-101-smooth-jazz",
+   "name": "101 SMOOTH JAZZ",
+   "group": "美国",
+   "url": "http://jking.cdnstream1.com/b22139_128mp3",
+   "cover": "",
+   "note": "192k"
+  },
+  {
+   "id": "intl-classic-vinyl-hd",
+   "name": "Classic Vinyl HD",
+   "group": "美国",
+   "url": "https://icecast.walmradio.com:8443/classic",
+   "cover": "https://icecast.walmradio.com:8443/classic.jpg",
+   "note": "320k"
+  },
+  {
+   "id": "intl-kexp",
+   "name": "KEXP",
+   "group": "美国",
+   "url": "https://kexp.streamguys1.com/kexp160.aac?listenerid=f4bcb5c771d830fbdd4195088a946ea6&awparams=companionAds%3Atrue",
+   "cover": "",
+   "note": "162k"
+  },
+  {
+   "id": "intl-kusc",
+   "name": "KUSC 洛杉矶古典",
+   "group": "美国",
+   "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/KUSCMP128.mp3",
+   "cover": "",
+   "note": "古典"
+  },
+  {
+   "id": "intl-npr-24-hour-program-stream",
+   "name": "NPR 24 Hour Program Stream",
+   "group": "美国",
+   "url": "http://npr-ice.streamguys1.com/live.mp3",
+   "cover": "",
+   "note": "96k"
+  },
+  {
+   "id": "intl-npr",
+   "name": "NPR News",
+   "group": "美国",
+   "url": "https://npr-ice.streamguys1.com/live.mp3",
+   "cover": "",
+   "note": "新闻"
+  },
+  {
+   "id": "intl-radioparadise",
+   "name": "Radio Paradise",
+   "group": "美国",
+   "url": "https://stream.radioparadise.com/aac-320",
+   "cover": "https://radioparadise.com/apple-touch-icon.png",
+   "note": "精选"
+  },
+  {
+   "id": "intl-radioparadise-mellow",
+   "name": "Radio Paradise Mellow",
+   "group": "美国",
+   "url": "https://stream.radioparadise.com/mellow-320",
+   "cover": "https://radioparadise.com/apple-touch-icon.png",
+   "note": "舒缓"
+  },
+  {
+   "id": "intl-rp-rock",
+   "name": "Radio Paradise Rock",
+   "group": "美国",
+   "url": "https://stream.radioparadise.com/rock-320",
+   "cover": "https://www.radioparadise.com/apple-touch-icon.png",
+   "note": "摇滚精选"
+  },
+  {
+   "id": "intl-wqxr",
+   "name": "WQXR 纽约古典",
+   "group": "美国",
+   "url": "https://stream.wqxr.org/wqxr",
+   "cover": "",
+   "note": "古典"
+  },
+  {
+   "id": "intl-your-classical-relax",
+   "name": "Your Classical - Relax",
+   "group": "美国",
+   "url": "http://relax.stream.publicradio.org/relax.mp3",
+   "cover": "http://www.yourclassical.org/apple-touch-icon.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-bbc-radio-4",
+   "name": "BBC Radio 4",
+   "group": "英国",
+   "url": "http://as-hls-ww-live.akamaized.net/pool_55057080/live/ww/bbc_radio_fourfm/bbc_radio_fourfm.isml/bbc_radio_fourfm-audio=320000.norewind.m3u8",
+   "cover": "",
+   "note": ""
+  },
+  {
+   "id": "intl-bbc-radio-6-music",
+   "name": "BBC Radio 6 Music",
+   "group": "英国",
+   "url": "http://as-hls-ww-live.akamaized.net/pool_81827798/live/ww/bbc_6music/bbc_6music.isml/bbc_6music-audio%3d320000.norewind.m3u8",
+   "cover": "",
+   "note": ""
+  },
+  {
+   "id": "intl-bbc-ws",
+   "name": "BBC World Service",
+   "group": "英国",
+   "url": "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service",
+   "cover": "",
+   "note": "新闻"
+  },
+  {
+   "id": "intl-classic-fm-hd",
+   "name": "Classic FM HD",
+   "group": "英国",
+   "url": "https://ice-sov.musicradio.com/ClassicFMHD?hdauth=:2000000000:a290d4b39a16153061d4c743008b9fe8d424a7e5ec6469d40acf51fdcd336e80",
+   "cover": "https://is1-ssl.mzstatic.com/image/thumb/Purple116/v4/bd/a7/bf/bda7bf4f-16e9-6b60-0d87-a39d432b505e/AppIcon-1x_U007emarketing-0-7-0-85-220.png/492x0w.webp",
+   "note": "192k"
+  },
+  {
+   "id": "intl-heart80s",
+   "name": "Heart 80s",
+   "group": "英国",
+   "url": "https://media-ssl.musicradio.com/Heart80sMP3",
+   "cover": "http://heart.co.uk/assets_v4r/heart/img/favicon-196x196.png",
+   "note": "80年代"
+  },
+  {
+   "id": "intl-lbc-radio",
+   "name": "LBC Radio",
+   "group": "英国",
+   "url": "http://media-sov.musicradio.com/LBC973MP3Low",
+   "cover": "",
+   "note": "48k"
+  },
+  {
+   "id": "intl-smooth-chill",
+   "name": "Smooth Chill",
+   "group": "英国",
+   "url": "https://media-ssl.musicradio.com/ChillMP3",
+   "cover": "https://www.smoothradio.com/assets_v4r/smooth/img/favicon-196x196.png",
+   "note": "放松"
+  },
+  {
+   "id": "intl-box-japan-city-pop",
+   "name": "BOX : Japan City Pop - 日本のシティポップ",
+   "group": "日本",
+   "url": "https://play.streamafrica.net/japancitypop",
+   "cover": "",
+   "note": "192k"
+  },
+  {
+   "id": "intl-jazz-sakura-asia-dream-radio",
+   "name": "Jazz Sakura (asia dream radio)",
+   "group": "日本",
+   "url": "http://kathy.torontocast.com:3330/stream/1/?esPlayer&cb=82181.mp3",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-nhk",
+   "name": "NHK World Radio",
+   "group": "日本",
+   "url": "https://nhkworld-radio.nhkworld.jp/hls/live/nhkworld-radio-media2/index.m3u8",
+   "cover": "",
+   "note": "国际"
+  },
+  {
+   "id": "intl-nhk-fm",
+   "name": "NHK-FM",
+   "group": "日本",
+   "url": "http://mnet.x10.mx/nhkfm.m3u8",
+   "cover": "",
+   "note": "52k"
+  },
+  {
+   "id": "intl-asia-dream-radio-japan-hits",
+   "name": "asia DREAM radio - Japan Hits",
+   "group": "日本",
+   "url": "https://quincy.torontocast.com:2020/stream.mp3",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-arirang-radio",
+   "name": "Arirang Radio",
+   "group": "韩国",
+   "url": "http://amdlive-ch03-ctnd-com.akamaized.net/arirang_3ch/arirang_3ch_audio/chunklist_b128000.m3u8",
+   "cover": "",
+   "note": ""
+  },
+  {
+   "id": "intl-kbs-classic-fm",
+   "name": "KBS Classic FM",
+   "group": "韩国",
+   "url": "https://1fm.gscdn.kbs.co.kr/1fm_192_2.m3u8?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly8xZm0uZ3NjZG4ua2JzLmNvLmtyLyoiLCJDb25kaXRpb24iOnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3OTg1ODI3ODl9fX1dfQ__&Key-Pair-Id=APKAICDSGT3Y7IXGJ3TA&Signature=NhgNdoiOGz-CRCIQTPYR4H7RUsYvG9FJT5c~zaP6DlF-IpYBUTI-Z85w46xpHP5E2qvbKtNb1UIJa7En4nsJE5R-iqN0S265MNEWP~1CsPdOPB8BUW-zqCoH33dD6MK0m7mhyUIW~LFLjP3nb3waAPxN~~5~0iwoeUsAr7tnPPA~m8Q8fNTRTIYnCw0KxVEOSTHtRAghukz91gxU04T5nhI6cyN6IhZI3m1FNXCgEhXSrHLSxlZdVhor2reUja70~c8U0AQOUpT8IyTUxR4rh0j4gtns3ApkOJqaH8g5s5icEGuLkOhSfzyPL9oEIJoLLXGXIRGbN4nLN6p2OgKXjQ__",
+   "cover": "",
+   "note": ""
+  },
+  {
+   "id": "intl-kbs-cool-fm",
+   "name": "KBS Cool FM",
+   "group": "韩国",
+   "url": "https://2fm-ad.gscdn.kbs.co.kr/2fm_ad_192_1.m3u8?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly8yZm0tYWQuZ3NjZG4ua2JzLmNvLmtyLyoiLCJDb25kaXRpb24iOnsiRGF0ZUxlc3NUaGFuIjp7IkFXUzpFcG9jaFRpbWUiOjE3OTg1NjAxMDl9fX1dfQ__&Key-Pair-Id=APKAICDSGT3Y7IXGJ3TA&Signature=oC7-NMqsMkIJNlCSjNlZHnObHndlL-iZGbEB53Ah99EKuTYxuw3~z6Rt1Ye5qduFd3YhuNTVDe9-Z4JNtGDa1r0WNXHnl1epcSTueAk3BMPM5pQ~UQ4nDbMnksFUJMA6zErMF2DHtua3zaL2NWITQbrhNya3t8n4ZHiSyC9nqBeQGqWFRGIGjEBOOmNqghkDjM5Tr2yWH6-VTQ9YUOQvga6HIhVnFggvqXwnOG8jJbf7048TpNYIeBS3X-~svua5L9GydQ1uwX-Y0Up8AKwKVfJSMBNhV~Iq4JfGPnKO8HnJvQbgybniT7iNglg9o5Y2v-t2hZNOca0CZjrnwT2IfQ__",
+   "cover": "https://res.static.kbs.co.kr/favicon.png",
+   "note": ""
+  },
+  {
+   "id": "intl-mbc-munhwa-bangsong-fm-4u",
+   "name": "MBC Munhwa Bangsong FM 4U",
+   "group": "韩国",
+   "url": "http://211.33.246.4:32954/radio_fm/myStream.sdp/playlist.m3u8",
+   "cover": "",
+   "note": "133k"
+  },
+  {
+   "id": "intl-sbs-power-fm",
+   "name": "SBS Power FM",
+   "group": "韩国",
+   "url": "https://radiolive.sbs.co.kr/powerpc/powerfm.stream/playlist.m3u8?token=eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJleHAiOjE3OTg0NTkyMDksInBhdGgiOiIvcG93ZXJmbS5zdHJlYW0iLCJkdXJhdGlvbiI6LTEsInVubyI6IjY0MzZmOTBjLWJiMjktNDY2YS1hMzc2LWQ2ZGIyOGVjY2JiMiIsImlhdCI6MTc5ODQxNjAwOX0.InbAlheA1QLCRNCVkOzOoIPWHyHGWMVVzavu5F8FFSQ",
+   "cover": "",
+   "note": "145k"
+  },
+  {
+   "id": "intl-ytn",
+   "name": "YTN 라디오",
+   "group": "韩国",
+   "url": "https://radiolive.ytn.co.kr/radio/_definst_/20211118_fmlive/playlist.m3u8",
+   "cover": "",
+   "note": "144k"
+  },
+  {
+   "id": "intl-1live",
+   "name": "1LIVE",
+   "group": "德国",
+   "url": "https://wdr-1live-live.icecastssl.wdr.de/wdr/1live/live/mp3/128/stream.mp3",
+   "cover": "https://www1.wdr.de/radio/1live/resources/img/favicon/apple-touch-icon.png",
+   "note": "流行"
+  },
+  {
+   "id": "intl-antenne-bayern",
+   "name": "Antenne Bayern",
+   "group": "德国",
+   "url": "https://stream.antenne.de/antenne/stream/mp3",
+   "cover": "https://i.postimg.cc/TYJQSsJx/1000002936.webp",
+   "note": "128k"
+  },
+  {
+   "id": "intl-bayern3",
+   "name": "Bayern 3",
+   "group": "德国",
+   "url": "https://dispatcher.rndfnk.com/br/br3/live/mp3/mid",
+   "cover": "",
+   "note": "流行"
+  },
+  {
+   "id": "intl-chillhouse-live",
+   "name": "Chillhouse Live",
+   "group": "德国",
+   "url": "https://stream.chillhouse-live.com/live",
+   "cover": "https://chillhouse-live.com/chillhouse-radio-logo.png",
+   "note": "320k"
+  },
+  {
+   "id": "intl-dlf",
+   "name": "Deutschlandfunk",
+   "group": "德国",
+   "url": "https://st01.sslstream.dlf.de/dlf/01/128/mp3/stream.mp3",
+   "cover": "https://www.deutschlandfunk.de/static/img/deutschlandfunk/icons/apple-touch-icon-128x128.png",
+   "note": "综合"
+  },
+  {
+   "id": "intl-radio-eins",
+   "name": "Radio Eins",
+   "group": "德国",
+   "url": "http://radioeins.de/stream",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-wdr4",
+   "name": "WDR4",
+   "group": "德国",
+   "url": "https://wdr-wdr4-live.icecastssl.wdr.de/wdr/wdr4/live/mp3/128/stream.mp3",
+   "cover": "https://www1.wdr.de/resources/img/favicon/apple-touch-icon.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-ch-rie-fm",
+   "name": "Chérie FM",
+   "group": "法国",
+   "url": "https://cdnradio.streamakaci.com/cheriefm1.mp3",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-europe1",
+   "name": "Europe 1",
+   "group": "法国",
+   "url": "https://europe1.lmn.fm/europe1.mp3",
+   "cover": "https://db.radioline.fr/pictures/radio_fa64fea9b6ccd92e058ced3fa41f58f5/logo200.jpg",
+   "note": "综合"
+  },
+  {
+   "id": "intl-fun-radio",
+   "name": "FUN Radio",
+   "group": "法国",
+   "url": "http://icecast.funradio.fr/fun-1-44-128",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-nostalgie-hq",
+   "name": "Nostalgie HQ",
+   "group": "法国",
+   "url": "https://streaming.nrjaudio.fm/oua8a3w2dqao?origine=playernostalgie&aw_0_req.userConsentV2=&aw_0_1st.station=",
+   "cover": "",
+   "note": "320k"
+  },
+  {
+   "id": "intl-rfm",
+   "name": "RFM",
+   "group": "法国",
+   "url": "http://stream.rfm.fr/rfm.mp3",
+   "cover": "https://i.ibb.co/BBkhDz8/57012614-2475052149214296-394198192985473024-n.jpg",
+   "note": "128k"
+  },
+  {
+   "id": "intl-rmc-info-talk-sport",
+   "name": "RMC Info Talk Sport",
+   "group": "法国",
+   "url": "https://audio.bfmtv.com/rmcradio_128.mp3?aw_0_1st.playerId=RMC_audio_web&aggregator=RMC_audio_web",
+   "cover": "https://rmc.bfmtv.com/android-icon-192x192.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-rtl",
+   "name": "RTL",
+   "group": "法国",
+   "url": "https://live.m6radio.quortex.io/webM89Hc99XApzgfhXNX8ASN5/grouprtl/national/short/audio-64000/index.m3u8",
+   "cover": "",
+   "note": "64k"
+  },
+  {
+   "id": "intl-skyrock",
+   "name": "Skyrock",
+   "group": "法国",
+   "url": "http://icecast.skyrock.net/s/natio_mp3_128k",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-radio-deejay",
+   "name": "Radio Deejay",
+   "group": "意大利",
+   "url": "https://4c4b867c89244861ac216426883d1ad0.msvdn.net/radiodeejay/radiodeejay/play1.m3u8",
+   "cover": "",
+   "note": ""
+  },
+  {
+   "id": "intl-radio-italia-solo-musica-ita",
+   "name": "Radio Italia Solo Musica Italiana",
+   "group": "意大利",
+   "url": "https://radioitaliasmi.akamaized.net/hls/live/2093120/RISMI/stream01/streamPlaylist.m3u8",
+   "cover": "https://www.radioitalia.it/images/logo-radioitalia.png",
+   "note": ""
+  },
+  {
+   "id": "intl-radio-kiss-kiss",
+   "name": "Radio Kiss Kiss",
+   "group": "意大利",
+   "url": "http://wma08.fluidstream.net:4610/",
+   "cover": "https://kisskiss.it/wp-content/uploads/2022/07/cropped-favicon-new-kisskiss-180x180.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-rai-radio-1",
+   "name": "Rai Radio 1",
+   "group": "意大利",
+   "url": "http://icestreaming.rai.it/1.mp3",
+   "cover": "https://www.rai.it/cropgd/560x292/dl/img/2019/01/07/1280x720_1546854278675_conferenza%20radio1.jpg",
+   "note": "256k"
+  },
+  {
+   "id": "intl-rai-radio-3",
+   "name": "Rai Radio 3",
+   "group": "意大利",
+   "url": "http://icestreaming.rai.it/3.mp3",
+   "cover": "https://www.raicom.rai.it/wp-content/uploads/2021/12/RADIO3-1024x1024.jpg",
+   "note": "320k"
+  },
+  {
+   "id": "intl-venice-classic",
+   "name": "Venice Classic Radio",
+   "group": "意大利",
+   "url": "https://uk2.streamingpulse.com/ssl/vcr1",
+   "cover": "https://veniceclassicradio.eu/play/wp-content/uploads/sites/2/2026/04/logo_VCR-auditorium-_square-2048-512x512.png",
+   "note": "古典"
+  },
+  {
+   "id": "intl-virgin-radio-italy",
+   "name": "Virgin Radio Italy",
+   "group": "意大利",
+   "url": "https://icy.unitedradio.it/Virgin.mp3",
+   "cover": "https://www.virginradio.it/wp-content/themes/virgin-radio-theme/public/images/VRG-symbol-footer.066739.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-cadena-dial",
+   "name": "Cadena Dial",
+   "group": "西班牙",
+   "url": "http://playerservices.streamtheworld.com/api/livestream-redirect/CADENADIAL.mp3",
+   "cover": "https://www.cadenadial.com/wp-content/uploads/2024/03/cropped-512x512_favicon_dial-180x180.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-cadena-ser-radio-madrid",
+   "name": "Cadena SER Radio MADRID",
+   "group": "西班牙",
+   "url": "http://server7.20comunicacion.com:8040/",
+   "cover": "",
+   "note": "64k"
+  },
+  {
+   "id": "intl-kiss-fm-espa-a",
+   "name": "Kiss FM España",
+   "group": "西班牙",
+   "url": "https://adhandler.kissfmradio.cires21.com/get_link?url=https://bbkissfm.kissfmradio.cires21.com/bbkissfm.mp3",
+   "cover": "",
+   "note": "56k"
+  },
+  {
+   "id": "intl-los40-classic",
+   "name": "LOS40 Classic",
+   "group": "西班牙",
+   "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/LOS40_CLASSIC.mp3",
+   "cover": "https://los40es00.epimg.net/estaticos/recursosgraficos/v1/img/app/los40_192.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-rne-radio-nacional",
+   "name": "RNE Radio Nacional",
+   "group": "西班牙",
+   "url": "https://rtvelivestream.rtve.es/rtvesec/rne/rne_r1_main.m3u8",
+   "cover": "",
+   "note": ""
+  },
+  {
+   "id": "intl-3fm",
+   "name": "NPO 3FM",
+   "group": "荷兰",
+   "url": "https://icecast.omroep.nl/3fm-bb-mp3",
+   "cover": "https://www.npo3fm.nl/apple-touch-icon.png",
+   "note": "流行"
+  },
+  {
+   "id": "intl-npo-radio-2",
+   "name": "NPO Radio 2",
+   "group": "荷兰",
+   "url": "http://icecast.omroep.nl/radio2-sb-aac",
+   "cover": "http://www.nporadio2.nl/apple-touch-icon.png",
+   "note": "32k"
+  },
+  {
+   "id": "intl-qmusic",
+   "name": "Qmusic",
+   "group": "荷兰",
+   "url": "https://icecast-qmusicnl-cdp.triple-it.nl/Qmusic_nl_live.mp3",
+   "cover": "https://i.postimg.cc/GhTtHq8J/Qmusic.png",
+   "note": "流行"
+  },
+  {
+   "id": "intl-radio-10",
+   "name": "Radio 10",
+   "group": "荷兰",
+   "url": "https://playerservices.streamtheworld.com/api/livestream-redirect/RADIO10.mp3?dist=radio10_web&amp;ttag=talpa_consent:0&amp;gdpr=1&amp;gdpr_consent=CPR8CQMPR8CRCADABCNLB7CgAAAAAEJAAAAAAAAMEgKgAVAAuACAAGQARAAmgBPADEAH4AQAAjABXADvAIQARYAjgBOwCsgIpAXmAwQAsJAJAAqACAAGQARAAmABPAHeARwBeY6AWABUAEAAMgAiABMACeAGIAd4BFgCOALzHAAwALgCuAIQUgFgAVABAADIAIgATAAngBiAHeARYAjgC8ygAIAC4BOyQAEAC5KAMAEQAJgAYgB3gEcAXmQgCABMADEAO8AjgYACAK4VADACYARwBeYyAGAEwAjgC8w.YAAAAAAAA4AA",
+   "cover": "https://cdn-profiles.tunein.com/s335644/images/logod.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-radio-538",
+   "name": "Radio 538",
+   "group": "荷兰",
+   "url": "http://playerservices.streamtheworld.com/api/livestream-redirect/RADIO538.mp3",
+   "cover": "",
+   "note": "128k"
+  },
+  {
+   "id": "intl-sky-radio",
+   "name": "Sky Radio",
+   "group": "荷兰",
+   "url": "https://www.mp3streams.nl/zender/skyradio/stream/8-mp3-128",
+   "cover": "https://tmssvr.co.uk/images/bscollogo.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-radio-srf-3",
+   "name": "Radio SRF 3",
+   "group": "瑞士",
+   "url": "https://stream.srg-ssr.ch/m/drs3/aacp_32",
+   "cover": "",
+   "note": "104k"
+  },
+  {
+   "id": "intl-swiss-classic",
+   "name": "Radio Swiss Classic",
+   "group": "瑞士",
+   "url": "https://stream.srg-ssr.ch/m/rsc_de/mp3_128",
+   "cover": "",
+   "note": "古典"
+  },
+  {
+   "id": "intl-swiss-jazz",
+   "name": "Radio Swiss Jazz",
+   "group": "瑞士",
+   "url": "https://stream.srg-ssr.ch/m/rsj/mp3_128",
+   "cover": "",
+   "note": "爵士"
+  },
+  {
+   "id": "intl-radio-swiss-pop",
+   "name": "Radio Swiss Pop",
+   "group": "瑞士",
+   "url": "http://stream.srg-ssr.ch/srgssr/rsp/aac/96",
+   "cover": "",
+   "note": "88k"
+  },
+  {
+   "id": "intl-a1",
+   "name": "A1中文电台",
+   "group": "加拿大",
+   "url": "http://s2.voscast.com:9530/",
+   "cover": "https://www.a1chineseradio.ca/images/a1_logo_114x114.png",
+   "note": "64k"
+  },
+  {
+   "id": "intl-cbc-radio-1-toronto",
+   "name": "CBC Radio 1 Toronto",
+   "group": "加拿大",
+   "url": "https://cbcradiolive.akamaized.net/hls/live/2041036/ES_R1ETR/master.m3u8",
+   "cover": "",
+   "note": "48k"
+  },
+  {
+   "id": "intl-smooth-jazz-deluxe",
+   "name": "SMOOTH JAZZ DELUXE",
+   "group": "加拿大",
+   "url": "https://cast1.torontocast.com:4490/;?type=http&nocache=1745925758",
+   "cover": "",
+   "note": "320k"
+  },
+  {
+   "id": "intl-abc-jazz",
+   "name": "ABC Jazz",
+   "group": "澳大利亚",
+   "url": "https://streaming.abc-cdn.net.au/audio/hls/abcjazz.m3u8?source=web",
+   "cover": "https://live-production.wcms.abc-cdn.net.au/1d3fcd8ee593c191730231c7981e23e2",
+   "note": "252k"
+  },
+  {
+   "id": "intl-abc-newsradio",
+   "name": "ABC NewsRadio",
+   "group": "澳大利亚",
+   "url": "https://streaming.abc-cdn.net.au/audio/hls/newsradio.m3u8?source=web",
+   "cover": "https://live-production.wcms.abc-cdn.net.au/21b0d1767efbf09b96ab726650be17f3",
+   "note": "新闻"
+  },
+  {
+   "id": "intl-abc-radio-national-aac",
+   "name": "ABC Radio National AAC+",
+   "group": "澳大利亚",
+   "url": "http://abc.streamguys1.com/live/rnnsw/icecast.audio",
+   "cover": "",
+   "note": "56k"
+  },
+  {
+   "id": "intl-ac878-fm",
+   "name": "AC878 澳洲华语FM电台",
+   "group": "澳大利亚",
+   "url": "https://stream4.rcast.net/71937/#?.mp3",
+   "cover": "https://ac878.com.au/wp-content/uploads/2025/02/1024x1024.png",
+   "note": "128k"
+  },
+  {
+   "id": "intl-triple-j",
+   "name": "Triple J",
+   "group": "澳大利亚",
+   "url": "http://abc.streamguys1.com/live/triplejnsw/icecast.audio",
+   "cover": "https://live-production.wcms.abc-cdn.net.au/c170c3d8b69f13bf43865be27b027687",
+   "note": "56k"
+  }
+ ]
+}

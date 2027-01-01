@@ -1,0 +1,970 @@
+{
+ "version": 10,
+ "updatedAt": "2026-12-30",
+ "note": "播客/有声书。categories 是首页方格；kind=search 按 queries 现搜，kind=appleTop 是 Apple 中文热榜。sources 是各平台接口地址，只收免费内容。有 feeds 的格子直接用体检过的固定源，不再现搜；feeds 里 source=kugou 的按酷狗专辑 id 取节目单，其余走 RSS。拉不到内容的源会在本地记下来收起，不再挂在前台。 被整体挡住的域名放 podcastBlockedHosts，搜索和榜单都会先跳过它。",
+ "categories": [
+  {
+   "id": "appletop",
+   "title": "Apple 热榜",
+   "queries": [],
+   "icon": "chart.line.uptrend.xyaxis",
+   "kind": "appleTop"
+  },
+  {
+   "id": "cctv",
+   "title": "央视听书",
+   "queries": [],
+   "icon": "tv",
+   "kind": "cctv"
+  },
+  {
+   "id": "crosstalk",
+   "title": "相声评书",
+   "queries": [
+    "相声",
+    "评书"
+   ],
+   "icon": "mic",
+   "feeds": [
+    {
+     "name": "单田芳：白眉大侠（320 回）",
+     "feed": "https://m.kugou.com/ts/album/55922425/",
+     "cover": "",
+     "note": "320 集 · 单田芳",
+     "source": "kugou",
+     "refId": "55922425"
+    },
+    {
+     "name": "三国演义｜单田芳评书",
+     "feed": "https://m.kugou.com/ts/album/4101305/",
+     "cover": "",
+     "note": "125 集 · 单田芳",
+     "source": "kugou",
+     "refId": "4101305"
+    },
+    {
+     "name": "郭德纲&于谦｜逗笑相声合集",
+     "feed": "https://m.kugou.com/ts/album/156736159/",
+     "cover": "",
+     "note": "395 集 · 相声",
+     "source": "kugou",
+     "refId": "156736159"
+    },
+    {
+     "name": "三侠剑｜单田芳经典",
+     "feed": "https://m.kugou.com/ts/album/194912241/",
+     "cover": "",
+     "note": "401 集 · 单田芳",
+     "source": "kugou",
+     "refId": "194912241"
+    }
+   ],
+   "note": "酷狗听书的评书相声专辑，全部实测免费可播"
+  },
+  {
+   "id": "comedy",
+   "title": "脱口秀",
+   "queries": [
+    "脱口秀",
+    "单口喜剧"
+   ],
+   "icon": "theatermasks",
+   "feeds": [
+    {
+     "name": "吐槽脱口秀",
+     "feed": "http://www.ximalaya.com/album/211742.xml",
+     "note": "1241 集 · 更新 12-30"
+    },
+    {
+     "name": "吐槽脱口秀老T",
+     "feed": "http://rss.lizhi.fm/rss/510347.xml",
+     "note": "1204 集 · 更新 12-29"
+    },
+    {
+     "name": "说的全是梗 | 让谈资领先朋友圈",
+     "feed": "https://s1.proxy.wavpub.com/shuodequanshigeng.xml",
+     "note": "366 集 · 更新 12-29"
+    },
+    {
+     "name": "三言两语 | 脱口秀演员闲谈录",
+     "feed": "https://www.ximalaya.com/album/51231816.xml",
+     "note": "250 集 · 更新 12-27"
+    },
+    {
+     "name": "一席英语·脱口秀：老外来了",
+     "feed": "http://www.ximalaya.com/album/11265078.xml",
+     "note": "313 集 · 更新 12-25"
+    },
+    {
+     "name": "搞笑谈",
+     "feed": "https://feeds.owaraitalk.cn/owaraitalk.xml",
+     "note": "117 集 · 更新 12-25"
+    }
+   ]
+  },
+  {
+   "id": "audiobook",
+   "title": "有声书",
+   "queries": [
+    "有声书"
+   ],
+   "icon": "book",
+   "feeds": [
+    {
+     "name": "盗墓笔记｜精品有声剧·全 8 部",
+     "feed": "https://m.kugou.com/ts/album/139604061/",
+     "cover": "",
+     "note": "793 集 · 有声剧",
+     "source": "kugou",
+     "refId": "139604061"
+    },
+    {
+     "name": "史记：有声书",
+     "feed": "https://m.kugou.com/ts/album/175777894/",
+     "cover": "",
+     "note": "522 集 · 国学",
+     "source": "kugou",
+     "refId": "175777894"
+    },
+    {
+     "name": "鲁迅集：有声书",
+     "feed": "https://m.kugou.com/ts/album/175776358/",
+     "cover": "",
+     "note": "294 集 · 文学",
+     "source": "kugou",
+     "refId": "175776358"
+    }
+   ],
+   "note": "酷狗听书的有声书专辑（免费集）"
+  },
+  {
+   "id": "novel",
+   "title": "有声小说",
+   "queries": [
+    "有声小说",
+    "小说"
+   ],
+   "icon": "text.book.closed",
+   "feeds": [
+    {
+     "name": "福尔摩斯探案集｜四签名·已完结",
+     "feed": "https://www.ximalaya.com/album/126517165.xml",
+     "note": "9 集 · 更新 07-17 · 助眠向"
+    },
+    {
+     "name": "福尔摩斯探案集 读原著",
+     "feed": "http://www.ximalaya.com/album/6894070.xml",
+     "note": "109 集 · 完结老档"
+    },
+    {
+     "name": "仙逆｜完结多人剧",
+     "feed": "https://m.kugou.com/ts/album/59122795/",
+     "cover": "",
+     "note": "3559 集 · 玄幻",
+     "source": "kugou",
+     "refId": "59122795"
+    },
+    {
+     "name": "剑来广播剧",
+     "feed": "https://m.kugou.com/ts/album/53309946/",
+     "cover": "",
+     "note": "244 集 · 广播剧",
+     "source": "kugou",
+     "refId": "53309946"
+    }
+   ],
+   "note": "酷狗有声小说/广播剧 + 两档福尔摩斯 RSS"
+  },
+  {
+   "id": "history",
+   "title": "历史",
+   "queries": [
+    "历史",
+    "历史故事"
+   ],
+   "icon": "clock.arrow.circlepath",
+   "feeds": [
+    {
+     "name": "历史讲坛",
+     "feed": "https://proxy.wavpub.com/lsjtyx.xml",
+     "note": "22 集 · 更新 12-29"
+    },
+    {
+     "name": "有啥说啥｜用历史解码当下",
+     "feed": "https://www.ximalaya.com/album/103041959.xml",
+     "note": "72 集 · 更新 12-29"
+    },
+    {
+     "name": "小羽倍儿棒 | 行走世界 带你发现不一样的历史故事",
+     "feed": "https://www.ximalaya.com/album/80878462.xml",
+     "note": "194 集 · 更新 12-28"
+    },
+    {
+     "name": "馒头说·历史的温度",
+     "feed": "http://www.ximalaya.com/album/22462095.xml",
+     "note": "352 集 · 更新 12-25"
+    },
+    {
+     "name": "陈说历史",
+     "feed": "http://www.ximalaya.com/album/31599113.xml",
+     "note": "262 集 · 更新 12-22"
+    },
+    {
+     "name": "促膝长谈｜历史故事.古典文学",
+     "feed": "https://www.ximalaya.com/album/82208766.xml",
+     "note": "53 集 · 更新 12-17"
+    },
+    {
+     "name": "历史剥壳｜张志浩播客",
+     "feed": "http://www.ximalaya.com/album/24355721.xml",
+     "note": "682 集 · 更新 11-23"
+    }
+   ]
+  },
+  {
+   "id": "culture",
+   "title": "文化",
+   "queries": [
+    "文化",
+    "人文"
+   ],
+   "icon": "building.columns",
+   "feeds": [
+    {
+     "name": "阿司每日读书分享",
+     "feed": "https://www.ximalaya.com/album/39244251.xml",
+     "note": "1722 集 · 更新 12-30"
+    },
+    {
+     "name": "读书吧！少女",
+     "feed": "http://www.ximalaya.com/album/45472033.xml",
+     "note": "178 集 · 更新 12-29"
+    },
+    {
+     "name": "不止读书",
+     "feed": "http://www.ximalaya.com/album/47548262.xml",
+     "note": "285 集 · 更新 12-25"
+    },
+    {
+     "name": "饱暖读书会",
+     "feed": "http://www.ximalaya.com/album/52275953.xml",
+     "note": "124 集 · 更新 12-17"
+    },
+    {
+     "name": "后续移步《慕柏读书》|精选美文",
+     "feed": "http://www.ximalaya.com/album/3048185.xml",
+     "note": "2000 集 · 更新 10-28"
+    }
+   ]
+  },
+  {
+   "id": "music",
+   "title": "音乐",
+   "queries": [
+    "音乐",
+    "音乐故事"
+   ],
+   "icon": "music.note",
+   "feeds": [
+    {
+     "name": "咖啡音乐",
+     "feed": "http://www.ximalaya.com/album/40477454.xml",
+     "note": "2000 集 · 更新 12-30"
+    },
+    {
+     "name": "什么电苔｜认真调侃电影",
+     "feed": "https://feeds.smfm2016.com/smfm.xml",
+     "note": "623 集 · 更新 12-27"
+    },
+    {
+     "name": "怀旧金曲",
+     "feed": "http://www.ximalaya.com/album/268926.xml",
+     "note": "1226 集 · 更新 12-25"
+    },
+    {
+     "name": "电影真探",
+     "feed": "http://www.ximalaya.com/album/8012534.xml",
+     "note": "344 集 · 更新 12-22"
+    },
+    {
+     "name": "电影巨辩",
+     "feed": "https://www.ximalaya.com/album/76473718.xml",
+     "note": "45 集 · 更新 12-20"
+    },
+    {
+     "name": "碎叔侃电影",
+     "feed": "https://www.ximalaya.com/album/70138340.xml",
+     "note": "125 集 · 更新 12-13"
+    },
+    {
+     "name": "三个电影--从电影看人生",
+     "feed": "https://www.ximalaya.com/album/118672799.xml",
+     "note": "32 集 · 更新 11-25"
+    },
+    {
+     "name": "香港电影风云",
+     "feed": "http://www.ximalaya.com/album/35759283.xml",
+     "note": "135 集 · 更新 11-06"
+    }
+   ]
+  },
+  {
+   "id": "news",
+   "title": "头条新闻",
+   "queries": [
+    "新闻",
+    "头条"
+   ],
+   "icon": "newspaper",
+   "feeds": [
+    {
+     "name": "美丽说丨新闻脱口秀丨麻辣女主播",
+     "feed": "https://www.ximalaya.com/album/16043140.xml",
+     "note": "2000 集 · 更新 12-30"
+    },
+    {
+     "name": "鹤洞每日新闻",
+     "feed": "https://podcasts.adrianhor.men/feed.xml",
+     "note": "30 集 · 更新 12-29"
+    },
+    {
+     "name": "联合国新闻 - 全球视野, 常人故事",
+     "feed": "https://news.un.org/zh/audio-product/all/audio-rss.xml?26Sep2025",
+     "note": "100 集 · 更新 12-28"
+    },
+    {
+     "name": "新闻酸菜馆",
+     "feed": "https://wzzgg.com/feed/wasai",
+     "note": "50 集 · 更新 12-28"
+    },
+    {
+     "name": "小小世界新闻的专辑",
+     "feed": "https://www.ximalaya.com/album/129542636.xml",
+     "note": "34 集 · 更新 12-28"
+    },
+    {
+     "name": "经济新闻观察月刊",
+     "feed": "https://www.ximalaya.com/album/82288293.xml",
+     "note": "132 集 · 更新 12-20"
+    },
+    {
+     "name": "头条热榜 | 每天精选最有价值的新闻",
+     "feed": "https://www.ximalaya.com/album/100545755.xml",
+     "note": "1976 集 · 更新 11-26"
+    }
+   ]
+  },
+  {
+   "id": "emotion",
+   "title": "情感电台",
+   "queries": [
+    "情感",
+    "晚安"
+   ],
+   "icon": "heart",
+   "feeds": [
+    {
+     "name": "焦虑症自救【失眠紧张不安】不焦虑的活法（放松入睡）",
+     "feed": "http://www.ximalaya.com/album/9842510.xml",
+     "note": "759 集 · 更新 12-29"
+    },
+    {
+     "name": "心理咨询师案例督导 精神分析案例督导",
+     "feed": "http://www.ximalaya.com/album/22832184.xml",
+     "note": "321 集 · 更新 12-29"
+    },
+    {
+     "name": "心灵疗愈：焦虑症抑郁症心理音乐",
+     "feed": "http://www.ximalaya.com/album/11904910.xml",
+     "note": "860 集 · 更新 12-28"
+    },
+    {
+     "name": "安慰记心理小店",
+     "feed": "http://www.ximalaya.com/album/11680014.xml",
+     "note": "261 集 · 更新 12-24"
+    },
+    {
+     "name": "红树林心理茶话会",
+     "feed": "https://www.ximalaya.com/album/86693971.xml",
+     "note": "20 集 · 更新 12-24"
+    },
+    {
+     "name": "抑郁症自救【心理干货】",
+     "feed": "http://www.ximalaya.com/album/6253954.xml",
+     "note": "945 集 · 更新 12-23"
+    }
+   ]
+  },
+  {
+   "id": "opera",
+   "title": "戏曲曲艺",
+   "queries": [
+    "戏曲",
+    "曲艺"
+   ],
+   "icon": "theatermasks",
+   "feeds": [
+    {
+     "name": "中国京剧大全",
+     "feed": "https://m.kugou.com/ts/album/39243435/",
+     "cover": "",
+     "note": "243 段 · 京剧",
+     "source": "kugou",
+     "refId": "39243435"
+    },
+    {
+     "name": "「入门」听得懂的京剧",
+     "feed": "https://m.kugou.com/ts/album/40340989/",
+     "cover": "",
+     "note": "161 段 · 名家选段",
+     "source": "kugou",
+     "refId": "40340989"
+    },
+    {
+     "name": "豫剧唱腔精选",
+     "feed": "https://m.kugou.com/ts/album/40341156/",
+     "cover": "",
+     "note": "761 段 · 豫剧",
+     "source": "kugou",
+     "refId": "40341156"
+    },
+    {
+     "name": "豫剧名家唱段大合集",
+     "feed": "https://m.kugou.com/ts/album/40137616/",
+     "cover": "",
+     "note": "236 段 · 豫剧",
+     "source": "kugou",
+     "refId": "40137616"
+    },
+    {
+     "name": "【越剧】名段集锦（老一代）",
+     "feed": "https://m.kugou.com/ts/album/82879967/",
+     "cover": "",
+     "note": "109 段 · 越剧",
+     "source": "kugou",
+     "refId": "82879967"
+    },
+    {
+     "name": "东北二人转",
+     "feed": "https://m.kugou.com/ts/album/39636539/",
+     "cover": "",
+     "note": "52 集 · 二人转",
+     "source": "kugou",
+     "refId": "39636539"
+    }
+   ],
+   "note": "酷狗的戏曲专辑：京剧/豫剧/越剧/二人转"
+  },
+  {
+   "id": "kids",
+   "title": "儿童故事",
+   "queries": [
+    "儿童故事",
+    "睡前故事"
+   ],
+   "icon": "teddybear",
+   "feeds": [
+    {
+     "name": "我們家的睡前故事",
+     "feed": "https://feed.firstory.me/rss/user/ckf0ooexigq7u0839rk1lfd6k",
+     "note": "421 集 · 更新 12-29"
+    },
+    {
+     "name": "盲盒奇遇记#睡前故事#幼儿园必听#专注力#情商培养",
+     "feed": "https://www.ximalaya.com/album/84899693.xml",
+     "note": "676 集 · 更新 12-28"
+    },
+    {
+     "name": "NER Kids X 兒童雙語 on Air",
+     "feed": "https://feed.firstory.me/rss/user/cknk1t0e9ax110816mx6erqrc",
+     "note": "607 集 · 更新 12-26"
+    },
+    {
+     "name": "儿童故事丨成语故事丨寓言故事丨安徒生童话丨伊索寓言",
+     "feed": "https://www.ximalaya.com/album/127339145.xml",
+     "note": "152 集 · 更新 10-19"
+    }
+   ]
+  },
+  {
+   "id": "sleep",
+   "title": "助眠放松",
+   "queries": [
+    "助眠",
+    "白噪音"
+   ],
+   "icon": "moon",
+   "feeds": [
+    {
+     "name": "深度睡眠|解压|冥想|疗愈养生|艺术疗愈|白噪音|助眠音乐|轻音乐|苏阳阳频道",
+     "feed": "http://www.ximalaya.com/album/4689663.xml",
+     "note": "994 集 · 更新 12-28"
+    },
+    {
+     "name": "枕边女友｜午夜陪伴｜耳语呢喃 温柔ASMR助眠治愈",
+     "feed": "https://www.ximalaya.com/album/51454516.xml",
+     "note": "447 集 · 更新 11-30"
+    },
+    {
+     "name": "睡前必听ASMR助眠|超级酥麻纯享助眠",
+     "feed": "https://www.ximalaya.com/album/117718991.xml",
+     "note": "13 集 · 更新 11-22"
+    },
+    {
+     "name": "ASMR声控助眠 哄睡疗愈",
+     "feed": "https://www.ximalaya.com/album/126218494.xml",
+     "note": "89 集 · 更新 10-12"
+    }
+   ]
+  },
+  {
+   "id": "health",
+   "title": "健康养生",
+   "queries": [
+    "健康",
+    "养生",
+    "中医"
+   ],
+   "icon": "leaf",
+   "feeds": [
+    {
+     "name": "【食疗养生】健康科普，中医保健，疾病预防，营养指南",
+     "feed": "https://www.ximalaya.com/album/85343100.xml",
+     "note": "379 集 · 更新 12-29"
+    },
+    {
+     "name": "肾虚怎么调理丨中医养生保健",
+     "feed": "https://www.ximalaya.com/album/83429742.xml",
+     "note": "521 集 · 更新 12-29"
+    },
+    {
+     "name": "男性健康丨中医补肾养生",
+     "feed": "https://www.ximalaya.com/album/37839124.xml",
+     "note": "501 集 · 更新 12-27"
+    }
+   ]
+  },
+  {
+   "id": "finance",
+   "title": "商业财经",
+   "queries": [
+    "财经",
+    "商业",
+    "投资"
+   ],
+   "icon": "chart.bar.xaxis",
+   "feeds": [
+    {
+     "name": "36氪·商业情报局（第二季）",
+     "feed": "http://www.ximalaya.com/album/36264240.xml",
+     "note": "2000 集 · 更新 12-30"
+    },
+    {
+     "name": "虎嗅·商业有味道",
+     "feed": "https://www.ximalaya.com/album/2823309.xml",
+     "note": "1998 集 · 更新 12-29"
+    },
+    {
+     "name": "中国式人情世故：让你知人性、懂人心、通人情",
+     "feed": "https://www.ximalaya.com/album/73636936.xml",
+     "note": "2662 集 · 更新 12-29"
+    },
+    {
+     "name": "2026申论金句磨耳朵|听得懂的“官媒”逻辑",
+     "feed": "https://www.ximalaya.com/album/115725100.xml",
+     "note": "275 集 · 更新 12-29"
+    },
+    {
+     "name": "给女孩的商业第一课",
+     "feed": "http://www.ximalaya.com/album/51407695.xml",
+     "note": "120 集 · 更新 12-28"
+    },
+    {
+     "name": "商业就是这样",
+     "feed": "http://www.ximalaya.com/album/46587439.xml",
+     "note": "394 集 · 更新 12-27"
+    },
+    {
+     "name": "半拿铁 | 商业沉浮录",
+     "feed": "https://proxy.wavpub.com/caffebreve.xml",
+     "note": "248 集 · 更新 12-23"
+    },
+    {
+     "name": "富爸爸-财商思维学习",
+     "feed": "https://www.ximalaya.com/album/78001479.xml",
+     "note": "1985 集 · 更新 12-23"
+    },
+    {
+     "name": "一人公司丨商业人物故事",
+     "feed": "https://www.ximalaya.com/album/76792218.xml",
+     "note": "153 集 · 更新 12-17"
+    },
+    {
+     "name": "的卢声 | 英语听力磨耳朵",
+     "feed": "https://www.ximalaya.com/album/85800588.xml",
+     "note": "149 集 · 更新 11-30"
+    }
+   ]
+  },
+  {
+   "id": "tech",
+   "title": "科技",
+   "queries": [
+    "科技",
+    "数码",
+    "人工智能"
+   ],
+   "icon": "cpu",
+   "feeds": [
+    {
+     "name": "科技最前沿 | 最新科技前沿解读，做有态度的科技课",
+     "feed": "http://www.ximalaya.com/album/6748227.xml",
+     "note": "2000 集 · 更新 12-29"
+    },
+    {
+     "name": "大小马聊科技",
+     "feed": "http://www.ximalaya.com/album/55951710.xml",
+     "note": "95 集 · 更新 12-29"
+    },
+    {
+     "name": "What's Next｜科技早知道",
+     "feed": "https://feeds.fireside.fm/guiguzaozhidao/rss",
+     "note": "287 集 · 更新 12-21"
+    },
+    {
+     "name": "科技乱炖",
+     "feed": "https://feeds.daopub.com/ld.xml",
+     "note": "224 集 · 更新 12-17"
+    },
+    {
+     "name": "村口FM | 最胡B的科技数码脱口秀",
+     "feed": "http://www.ximalaya.com/album/21897942.xml",
+     "note": "261 集 · 更新 10-27"
+    }
+   ]
+  },
+  {
+   "id": "parenting",
+   "title": "教育亲子",
+   "queries": [
+    "教育",
+    "亲子",
+    "育儿"
+   ],
+   "icon": "figure.and.child.holdinghands",
+   "feeds": [
+    {
+     "name": "棉花糖媽咪說故事｜原創故事繪本",
+     "feed": "https://feed.firstory.me/rss/user/cl32ob2bb01l201wz0lj52zjh",
+     "note": "1175 集 · 更新 10-28"
+    },
+    {
+     "name": "听懂1万个成语/故事",
+     "feed": "https://www.ximalaya.com/album/132326832.xml",
+     "note": "790 集 · 更新 12-29"
+    },
+    {
+     "name": "澤爸的【親子對話】",
+     "feed": "https://feed.firstory.me/rss/user/cko9g3nz82acr0829su6si64i",
+     "note": "297 集 · 更新 12-29"
+    },
+    {
+     "name": "活著就好-不焦慮媽媽的育兒日記",
+     "feed": "https://feed.firstory.me/rss/user/ckjs5n209kt9f0b38rm4m057k",
+     "note": "306 集 · 更新 12-27"
+    },
+    {
+     "name": "头回当妈｜北京香港罗马育儿经",
+     "feed": "https://www.ximalaya.com/album/77266989.xml",
+     "note": "114 集 · 更新 12-27"
+    },
+    {
+     "name": "八月绘本故事会",
+     "feed": "http://www.ximalaya.com/album/52079057.xml",
+     "note": "103 集 · 更新 12-20"
+    }
+   ],
+   "note": "公开 RSS 里的育儿/绘本/成语故事，全部实测可播"
+  }
+ ],
+ "sources": {
+  "netease": {
+   "enabled": true,
+   "search": "https://music.163.com/api/search/get/web?type=1009&limit=30&s=",
+   "programs": "https://music.163.com/api/dj/program/byradio?limit=100&offset={offset}&radioId={id}",
+   "audio": "https://music.163.com/song/media/outer/url?id={song}.mp3"
+  },
+  "qingting": {
+   "enabled": true,
+   "search": "https://webapi.qtfm.cn/api/mobile/search/keyword/",
+   "channel": "https://webapi.qtfm.cn/api/mobile/channels/{id}",
+   "programs": "https://webapi.qtfm.cn/api/mobile/channels/{id}/programs?version={version}",
+   "audio": "https://webapi.qtfm.cn/media/audio/{id}/{program}/{sign}",
+   "signKey": "z4ja1a8&@9^2"
+  },
+  "apple": {
+   "enabled": true,
+   "search": "https://itunes.apple.com/search"
+  },
+  "kugou": {
+   "enabled": true,
+   "search": "https://mobiles.kugou.com/api/v3/search/album",
+   "programs": "https://mobiles.kugou.com/api/v3/album/song",
+   "audio": "https://m.kugou.com/app/i/getSongInfo.php"
+  },
+  "appleTop": "https://rss.marketingtools.apple.com/api/v2/{cc}/podcasts/top/{limit}/podcasts.json",
+  "cctv": {
+   "enabled": true,
+   "programs": "https://api.cntv.cn/NewVideo/getVideoListByAlbumIdNew?id={id}&serviceId=tvcctv&n={limit}&p={page}&sort=asc&mode=0",
+   "audio": "https://vdn.apps.cntv.cn/api/getHttpVideoInfo.do?pid={id}"
+  }
+ },
+ "queries": [
+  "相声",
+  "传统相声",
+  "有声书",
+  "有声小说",
+  "历史故事"
+ ],
+ "limits": {
+  "kugouMaxPages": 10,
+  "kugouEmptyStreakStop": 2,
+  "kugouPageSize": 100,
+  "searchLimit": 30
+ },
+ "cctvShows": [
+  {
+   "id": "cctv-VIDAzDUfhBkGzkikiGMldeXo210106",
+   "name": "名家评书",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/2020/11/24/b861058c733c4d4492be6233e7196497-31129552-1.jpg",
+   "note": "评书 · 100 集",
+   "source": "cctv",
+   "refId": "VIDAzDUfhBkGzkikiGMldeXo210106",
+   "episodeCount": 100
+  },
+  {
+   "id": "cctv-VIDAJ144GEQpQX6nof1XsyiW201117",
+   "name": "梁彦评书《西汉演义》",
+   "feed": "",
+   "cover": "https://p2.img.cctvpic.com/fmspic/2018/05/21/79069c27c16c4882a93403c2bb482624-789.jpg",
+   "note": "评书 · 100 集",
+   "source": "cctv",
+   "refId": "VIDAJ144GEQpQX6nof1XsyiW201117",
+   "episodeCount": 100
+  },
+  {
+   "id": "cctv-VIDA8Z0JUfCU6hDbToCjSYXg230517",
+   "name": "武宗亮评书《七侠五义》",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/2023/04/15/235d350213a54f029470b961b7ce37cf-1.jpg",
+   "note": "评书 · 90 集",
+   "source": "cctv",
+   "refId": "VIDA8Z0JUfCU6hDbToCjSYXg230517",
+   "episodeCount": 90
+  },
+  {
+   "id": "cctv-VIDArCNkNN40jvyiZdmgtEZH200828",
+   "name": "王静评书《包公传奇》",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/2019/05/02/6236608db87f4091bf5cf9aa51998e45-790.jpg",
+   "note": "评书 · 90 集",
+   "source": "cctv",
+   "refId": "VIDArCNkNN40jvyiZdmgtEZH200828",
+   "episodeCount": 90
+  },
+  {
+   "id": "cctv-VIDA2qhSmEsNZOrMc1eKn5AM220802",
+   "name": "孙一评书《童林传》",
+   "feed": "",
+   "cover": "https://p2.img.cctvpic.com/fmspic/2022/07/12/d8d55934cc564ed7a301518e3eed1d5d-1.jpg",
+   "note": "评书 · 80 集",
+   "source": "cctv",
+   "refId": "VIDA2qhSmEsNZOrMc1eKn5AM220802",
+   "episodeCount": 80
+  },
+  {
+   "id": "cctv-VIDAx1E9P6GmMQTkVctXQKmO201204",
+   "name": "张振佐评书《光武争霸》",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/2020/09/07/f2f8bf9f756e4d70afe7e0b70341c6d9-30384099-2.jpg",
+   "note": "评书 · 70 集",
+   "source": "cctv",
+   "refId": "VIDAx1E9P6GmMQTkVctXQKmO201204",
+   "episodeCount": 70
+  },
+  {
+   "id": "cctv-VIDAVOGnHoDjeUWDZa7ojuR6200828",
+   "name": "刘兰芳评书《大唐侠女》",
+   "feed": "",
+   "cover": "https://p4.img.cctvpic.com/fmspic/2019/02/25/04c0ff68fde54c699eaa184147db7771-790.jpg",
+   "note": "评书 · 66 集",
+   "source": "cctv",
+   "refId": "VIDAVOGnHoDjeUWDZa7ojuR6200828",
+   "episodeCount": 66
+  },
+  {
+   "id": "cctv-VIDAM660190aVgJTkFcCdoZq210708",
+   "name": "孙一评书《虎胆英雄杨子荣》",
+   "feed": "",
+   "cover": "https://p5.img.cctvpic.com/fmspic/2021/06/23/747414aac80e4ad6a9188f056f51e500-33412223-1.jpg",
+   "note": "评书 · 49 集",
+   "source": "cctv",
+   "refId": "VIDAM660190aVgJTkFcCdoZq210708",
+   "episodeCount": 49
+  },
+  {
+   "id": "cctv-VIDA3RyPWvNebzR2XhfEcrte210903",
+   "name": "许同贵评书《敌后武工队》",
+   "feed": "",
+   "cover": "https://p4.img.cctvpic.com/fmspic/2021/08/11/939aadd896c54982b672e22294af44ae-34033197-1.jpg",
+   "note": "评书 · 36 集",
+   "source": "cctv",
+   "refId": "VIDA3RyPWvNebzR2XhfEcrte210903",
+   "episodeCount": 36
+  },
+  {
+   "id": "cctv-VIDABf0sy9wrxyMyC43yAhFo220610",
+   "name": "田连元评书《杨家将》",
+   "feed": "",
+   "cover": "https://p5.img.cctvpic.com/fmspic/2022/03/16/f3584b2e429c4da6bf581606994f9774-1.jpg",
+   "note": "评书 · 34 集",
+   "source": "cctv",
+   "refId": "VIDABf0sy9wrxyMyC43yAhFo220610",
+   "episodeCount": 34
+  },
+  {
+   "id": "cctv-VIDAEa0Y1bXCLlc6wbaFZPeA210513",
+   "name": "袁阔成评书《常山赵子龙》",
+   "feed": "",
+   "cover": "https://p3.img.cctvpic.com/fmspic/2020/07/09/22a5b5f16f19466fadae27f82744b3c8-790.jpg",
+   "note": "评书 · 31 集",
+   "source": "cctv",
+   "refId": "VIDAEa0Y1bXCLlc6wbaFZPeA210513",
+   "episodeCount": 31
+  },
+  {
+   "id": "cctv-VIDAEV9EaTJbwgJmqYdPRek3240409",
+   "name": "许同贵评书《包公挂帅》",
+   "feed": "",
+   "cover": "https://p3.img.cctvpic.com/fmspic/2024/03/19/1d24e14eee684858aeae2134b5e336e8-1.jpg",
+   "note": "评书 · 21 集",
+   "source": "cctv",
+   "refId": "VIDAEV9EaTJbwgJmqYdPRek3240409",
+   "episodeCount": 21
+  },
+  {
+   "id": "cctv-VIDAcCDgueQjUZ3cyHOe0WOG211207",
+   "name": "姜昆相声精选",
+   "feed": "",
+   "cover": "https://p4.img.cctvpic.com/fmspic/HistoryData/2006/8a1195ae5c6e3051a9228c9d43273318-1.jpg",
+   "note": "相声 · 16 集",
+   "source": "cctv",
+   "refId": "VIDAcCDgueQjUZ3cyHOe0WOG211207",
+   "episodeCount": 16
+  },
+  {
+   "id": "cctv-VIDApiFrKNZesmDzx2FPKFzG211207",
+   "name": "侯宝林相声精选",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/HistoryData/2007/64fbb5518ff52f43bef9b7171bd955b3-1.jpg",
+   "note": "相声 · 6 集",
+   "source": "cctv",
+   "refId": "VIDApiFrKNZesmDzx2FPKFzG211207",
+   "episodeCount": 6
+  },
+  {
+   "id": "cctv-VIDAGFXQM9NSdbbSNFBbF6z3210113",
+   "name": "看崇祯如何智斗魏忠贤",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/2014/02/17/ee71356ecf9741c0995f9574e9069ed8-180.jpg",
+   "note": "历史 · 25 集",
+   "source": "cctv",
+   "refId": "VIDAGFXQM9NSdbbSNFBbF6z3210113",
+   "episodeCount": 25
+  },
+  {
+   "id": "cctv-VIDAaEUsfg8SkcmsJTzVIJx4240918",
+   "name": "孔子讲“山东话”吗",
+   "feed": "",
+   "cover": "https://p2.img.cctvpic.com/fmspic/2024/09/14/f6bdb5c9b8254edd9fb1b9271606f818-1.jpg",
+   "note": "历史 · 12 集",
+   "source": "cctv",
+   "refId": "VIDAaEUsfg8SkcmsJTzVIJx4240918",
+   "episodeCount": 12
+  },
+  {
+   "id": "cctv-VIDAGPhICoMffezfqzGDlQ9V220708",
+   "name": "大宋谜案",
+   "feed": "",
+   "cover": "https://p1.img.cctvpic.com/fmspic/2014/01/09/b22e7640071149b0bf916ec7289c18e4-180.jpg",
+   "note": "历史 · 10 集",
+   "source": "cctv",
+   "refId": "VIDAGPhICoMffezfqzGDlQ9V220708",
+   "episodeCount": 10
+  },
+  {
+   "id": "cctv-VIDAnJhOvwVsbgwJjWp3QtBF260608",
+   "name": "布衣天子",
+   "feed": "",
+   "cover": "https://p3.img.cctvpic.com/fmspic/2026/05/28/ef4c935df5194ada95d7a78efd8251de-1.jpg",
+   "note": "历史 · 16 集",
+   "source": "cctv",
+   "refId": "VIDAnJhOvwVsbgwJjWp3QtBF260608",
+   "episodeCount": 16
+  },
+  {
+   "id": "cctv-VIDAlX0dXks8ppRhSFaJpBUx210106",
+   "name": "电视剧《亮剑》",
+   "feed": "",
+   "cover": "https://p4.img.cctvpic.com/fmspic/2015/08/27/8c5c8a1079bd45aea6e7d38f984e5ccb-1321.jpg",
+   "note": "听剧 · 25 集",
+   "source": "cctv",
+   "refId": "VIDAlX0dXks8ppRhSFaJpBUx210106",
+   "episodeCount": 25
+  },
+  {
+   "id": "cctv-VIDAsv2PYQgzi8KP9HPIrW9c230517",
+   "name": "电视剧《炊事班的故事》",
+   "feed": "",
+   "cover": "https://p2.img.cctvpic.com/image/2009/cctvsandianshiju/2009/12/17/cctvsandianshiju_h264418000nero_aac32_20091217_1261047226430_2.jpg",
+   "note": "听剧 · 22 集",
+   "source": "cctv",
+   "refId": "VIDAsv2PYQgzi8KP9HPIrW9c230517",
+   "episodeCount": 22
+  },
+  {
+   "id": "cctv-VIDALhmVJqssvRrqMGqGEeYr210812",
+   "name": "不能忽视的药品说明书",
+   "feed": "",
+   "cover": "https://p5.img.cctvpic.com/fmspic/2021/08/04/4d2c4a3697e843c082214d7c26cfce1d-33944743-1.jpg",
+   "note": "健康 · 87 集",
+   "source": "cctv",
+   "refId": "VIDALhmVJqssvRrqMGqGEeYr210812",
+   "episodeCount": 87
+  },
+  {
+   "id": "cctv-VIDA5zetGR6KqryFH08j1HNl201021",
+   "name": "杜甫",
+   "feed": "",
+   "cover": "https://p4.img.cctvpic.com/fmspic/2012/08/09/cead07993f244c9af5356ea98f1806cf_180.jpg",
+   "note": "人物 · 7 集",
+   "source": "cctv",
+   "refId": "VIDA5zetGR6KqryFH08j1HNl201021",
+   "episodeCount": 7
+  },
+  {
+   "id": "cctv-VIDAAgM4Rqclu9eids7BimvH260127",
+   "name": "王维",
+   "feed": "",
+   "cover": "https://p2.img.cctvpic.com/fmspic/2026/01/11/685cb3fb09e94e2789a5d73d88ce3140-1.jpg",
+   "note": "人物 · 10 集",
+   "source": "cctv",
+   "refId": "VIDAAgM4Rqclu9eids7BimvH260127",
+   "episodeCount": 10
+  }
+ ],
+ "podcastBlockedHosts": [
+  "feed.xyzfm.space"
+ ]
+}

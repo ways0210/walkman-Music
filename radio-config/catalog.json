@@ -1,0 +1,12 @@
+{
+  "version": 8,
+  "updatedAt": "2026-12-30",
+  "note": "这是订阅入口，App 只认这一行地址。下面几个文件才是内容，日常只改那几个，这里不用动。",
+  "parts": {
+    "cn": "https://raw.githubusercontent.com/ways0210/walkman-Music/beandev/opt/radio-config/radio-cn.json",
+    "overseas": "https://raw.githubusercontent.com/ways0210/walkman-Music/beandev/opt/radio-config/radio-overseas.json",
+    "podcast": "https://raw.githubusercontent.com/ways0210/walkman-Music/beandev/opt/radio-config/podcast.json",
+    "music": "https://raw.githubusercontent.com/ways0210/walkman-Music/beandev/opt/radio-config/music.json",
+    "live": "https://raw.githubusercontent.com/ways0210/walkman-Music/beandev/opt/radio-config/live-tv.json"
+  }
+}

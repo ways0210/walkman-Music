@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "updatedAt": "2026-12-29",
+  "note": "音乐侧参数。timeouts 是各音源请求超时（秒），pageSizes 是列表每页条数，searchLimit 是搜索每源返回条数。defaults 是各开关的默认值——只在用户从没动过这个开关时生效，用户自己调过的一律以本地为准，不会被远程覆盖。改这里不用重新发版，App 冷启动拉一次就生效。",
+  "timeouts": {
+    "kugou": 18,
+    "qq": 10,
+    "netease": 20,
+    "kuwo": 5
+  },
+  "pageSizes": {
+    "kugou": 200,
+    "qq": 300
+  },
+  "searchLimit": 30,
+  "defaults": {
+    "beans.circularCover": true,
+    "beans.circularCoverSpin": true,
+    "beans.coverPlayerStyle": "appleMusic",
+    "beans.disableLiquidGlass": false,
+    "beans.globalFloatingEffect": "off",
+    "beans.playerDustMode": "off",
+    "beans.playerDustDensity": 1.0,
+    "beans.playerDustSize": 1.0,
+    "beans.playerBreath": 0.6,
+    "beans.playerControlsUseCoverColor": true,
+    "beans.lyricKaraokeEnabled": true,
+    "beans.lyricGradientOn": true,
+    "beans.lyricTranslation": true,
+    "beans.lyricGlow": 1,
+    "beans.lyricScale": 1.0,
+    "beans.lyricBackground.blur": 12.0,
+    "beans.appleMusic.showLyricPreview": true,
+    "beans.appleMusic.wallpaperBlur": 14.0,
+    "beans.homeWallpaperBlur": 0.0,
+    "beans.playback.netdiskFallback": true,
+    "beans.resolve.memoryCacheMinutes": 120,
+    "beans.resolve.persistCacheMinutes": 360
+  },
+  "downloads": {
+    "cloudDisk": true,
+    "musicPlayer": true,
+    "playlist": true,
+    "radio": true,
+    "podcast": true
+  }
+}
