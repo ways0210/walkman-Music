@@ -10,6 +10,7 @@ on:
       - 'radio-config/**'
       - 'docs/**'
       - '**/*.md'
+      - 'scripts/**'
   # 想重跑上一次构建、或者只改配置但要出个新包时，在 Actions 页面手动点这个
   workflow_dispatch:
 
