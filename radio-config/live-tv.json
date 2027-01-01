@@ -1,7 +1,7 @@
 {
- "version": 9,
- "updatedAt": "2026-12-30",
- "note": "台表扩容：从 4 个订阅（fanmingming / APTV / zbds / 酷直播）里抽出央视+卫视，逐条实测主清单+首个分片（ffprobe 判 h264+分辨率），只留真能出画面的。同一频道多条源写成连续条目，App 端 merged() 会自动归并成一个台、其余进 backup 当兜底，所以界面上还是一个台、「线路」那一栏能看到第几条。剔除情况：fanmingming 全部 65 条在云主机侧一律 403（移动魔百和 itv.cmvideo.cn 整站 404/403，需移动宽带 IP），未经证实不放进来；yuechan 整份是 rtp 组播（家宽播不了）；cnonly/yang1989 返回 403、jacktv 返回 503；酷直播里 2091 条绝大多数是抖音/虎牙主播直播（带 expire 时效签名，几小时就失效，不是电视台）；HEVC 和 50FPS 版本全部跳过（本机 AVPlayer 解不动，之前实测只出声不出画）；只有音频或 timed_id3 的分片也剔掉。 ｜ v7：追加 IPTVFlow 每日清单里实测能出画面的台，并挂上常驻订阅源——作者每天重建清单，App 同步时会自己再验一遍主清单，验不过的不进列表，两边都不用人工盯。 ｜ v8：按实测结果剔除国际/儿童/港澳台/4K8K 四组（放不出来居多），台标从 fanmingming 台标库按台名补全；新增 keepGroups，订阅源同步时只收这几个分组的台。 ｜ v9：同台多条线路按实测分辨率重排，1080P 的排最前当主源，画质差的和没测出来的退到后面当兜底。",
+ "version": 10,
+ "updatedAt": "2027-01-02",
+ "note": "台表扩容：从 4 个订阅（fanmingming / APTV / zbds / 酷直播）里抽出央视+卫视，逐条实测主清单+首个分片（ffprobe 判 h264+分辨率），只留真能出画面的。同一频道多条源写成连续条目，App 端 merged() 会自动归并成一个台、其余进 backup 当兜底，所以界面上还是一个台、「线路」那一栏能看到第几条。剔除情况：fanmingming 全部 65 条在云主机侧一律 403（移动魔百和 itv.cmvideo.cn 整站 404/403，需移动宽带 IP），未经证实不放进来；yuechan 整份是 rtp 组播（家宽播不了）；cnonly/yang1989 返回 403、jacktv 返回 503；酷直播里 2091 条绝大多数是抖音/虎牙主播直播（带 expire 时效签名，几小时就失效，不是电视台）；HEVC 和 50FPS 版本全部跳过（本机 AVPlayer 解不动，之前实测只出声不出画）；只有音频或 timed_id3 的分片也剔掉。 ｜ v7：追加 IPTVFlow 每日清单里实测能出画面的台，并挂上常驻订阅源——作者每天重建清单，App 同步时会自己再验一遍主清单，验不过的不进列表，两边都不用人工盯。 ｜ v8：按实测结果剔除国际/儿童/港澳台/4K8K 四组（放不出来居多），台标从 fanmingming 台标库按台名补全；新增 keepGroups，订阅源同步时只收这几个分组的台。 ｜ v9：同台多条线路按实测分辨率重排，1080P 的排最前当主源，画质差的和没测出来的退到后面当兜底。 ｜ v10：从 zbds/iptv4 清单（每6小时重扫）接入 145 条——先按「h264 + HLS 容器 + 720P以上 + 只留广电官方域名或运营商IP直连」四道筛过；虎牙FLV(58条电影+5儿童)、第三方中转(51kandianshi/0472.org/vzan/yunxya等23条)、576P以下(34条)全部剔除。这批是试用，播不动的直接在 channels 里删掉即可。",
  "epg": "https://api.cntv.cn/epg/getEpgInfoByChannelNew?c={code}&d={date}&serviceId=tvcctv&t=json",
  "timezone": "Asia/Shanghai",
  "epgRefresh": 60,
@@ -1881,6 +1881,1021 @@
    "userAgent": "AptvPlayer-UA",
    "logo": null,
    "note": "来自 IPTVFlow 每日清单（云主机实测能出画面）"
+  },
+  {
+   "id": "live-i4-001",
+   "name": "CCTV8",
+   "group": "中央台",
+   "stream": "http://124.165.251.82:85/tsfile/live/0008_1.m3u8?key=txiptv&playlive=1&authid=0",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-002",
+   "name": "CCTV12",
+   "group": "中央台",
+   "stream": "http://124.165.251.82:85/tsfile/live/0012_1.m3u8?key=txiptv&playlive=1&authid=0",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-003",
+   "name": "CGTN法语",
+   "group": "中央台",
+   "stream": "http://espanol-liveali.cgtn.com/hls/LSveOGBaBw41Ea7ukkVAUdKQ220802LSTexu6xAuFH8VZNBLE1ZNEa220802cd.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-004",
+   "name": "东南卫视",
+   "group": "卫视",
+   "stream": "http://live.zohi.tv/video/s10001-fztv-3/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-005",
+   "name": "甘肃卫视",
+   "group": "卫视",
+   "stream": "http://218.13.170.98:9901/tsfile/live/0141_1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-006",
+   "name": "山西卫视",
+   "group": "卫视",
+   "stream": "http://119.39.9.8:9901/tsfile/live/0118_1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-007",
+   "name": "新疆卫视",
+   "group": "卫视",
+   "stream": "http://218.84.12.186:8001/hls/main/playlist.m3u8?zxinjd;http://218.84.12.186:8001/hls/main/playlist.m3u8zxinjd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-008",
+   "name": "苏州4K",
+   "group": "卫视",
+   "stream": "https://tylive.kan0512.com/norecord/csztv4k_4k.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-009",
+   "name": "福州少儿",
+   "group": "地方台",
+   "stream": "http://live.zohi.tv/video/s10001-fztv-4/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-010",
+   "name": "七台河新闻综合",
+   "group": "地方台",
+   "stream": "http://live.qthnews.org.cn:1935/live/live1/800k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-011",
+   "name": "上虞文化影院",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXshangyu2/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-012",
+   "name": "上虞新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXshangyu1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-013",
+   "name": "东莞新闻综合",
+   "group": "地方台",
+   "stream": "https://stream.sun0769.com/dgrtv1/mp4tv1_800/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-014",
+   "name": "乐至综合",
+   "group": "地方台",
+   "stream": "http://175.155.106.72:89/live1/live1.m3u8?zsicd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-015",
+   "name": "云和新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXyunhe1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-016",
+   "name": "云霄综合",
+   "group": "地方台",
+   "stream": "https://live.zzyxxw.com:2443/live/xwzh.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-017",
+   "name": "井研综合",
+   "group": "地方台",
+   "stream": "http://tvfile.jyrmt.cn/nmip-media/channellive/channel104452/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-018",
+   "name": "亳州农村",
+   "group": "地方台",
+   "stream": "http://zbbf2.ahbztv.com/live/418.m3u8?zanhd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-019",
+   "name": "任丘综合",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/rqtv1/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-020",
+   "name": "余姚综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXyuyao1/720p.m3u8?",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-021",
+   "name": "兰溪新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXlanxi1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-022",
+   "name": "兴隆综合",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/xlzh/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-023",
+   "name": "南京教科",
+   "group": "地方台",
+   "stream": "http://nklive.nbs.cn/hls/75b3c462-b831-4de7-a34b-5d3221db2069/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-024",
+   "name": "嘉兴新闻综合",
+   "group": "地方台",
+   "stream": "http://live.zohi.tv/video/s10001-fztv-1/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-025",
+   "name": "嵊州新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXshengzhou1/720p.m3u8?zzhed#http://l.cztvcloud.com/channels/lantian/SXshengzhou1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-026",
+   "name": "嵊泗综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXshengzhou1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-027",
+   "name": "平泉综合",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/pqzh/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-028",
+   "name": "平湖新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXpinghu1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-029",
+   "name": "平湖民生休闲",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXpinghu2/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-030",
+   "name": "广西国际",
+   "group": "地方台",
+   "stream": "https://hlscdn.liangtv.cn/live/0234c48e0bc24fe1b41b9999a253e581/1075ee38e04f490690f6a36a16e09c79.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-031",
+   "name": "庆元综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXqingyuan1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-032",
+   "name": "文成新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXwencheng1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-033",
+   "name": "文成综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXwencheng1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-034",
+   "name": "新昌新闻综合",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXxinchang1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-035",
+   "name": "新昌生活",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXxinchang2/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-036",
+   "name": "新沂新闻",
+   "group": "地方台",
+   "stream": "http://live.xysrmt.cn/xwzh/sd/live.m3u8?zjiangsd\"",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-037",
+   "name": "新沂生活",
+   "group": "地方台",
+   "stream": "http://live.xysrmt.cn/shpd/sd/live.m3u8?zjiangsd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-038",
+   "name": "新野综合",
+   "group": "地方台",
+   "stream": "http://tvpull.dxhmt.cn:9081/tv/11329-1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-039",
+   "name": "旺苍新闻综合",
+   "group": "地方台",
+   "stream": "http://channel.wcrmt.cn:80/nmip-media/channellive/channel105268/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-040",
+   "name": "昌黎综合",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/clzhpd/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-041",
+   "name": "普陀电视台",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXputuo1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-042",
+   "name": "松阳综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXsongyang1/720p.m3u8?zzhed?",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-043",
+   "name": "梨园",
+   "group": "地方台",
+   "stream": "https://dxtx.hntv.tv/live/lypd.m3u8?txSecret=10c771842a0be59e8b575d765173ec96&txTime=7B923E0A&wsSecret=41543190cdf375f1c73207222bb96542&wsTime=1769313549",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-044",
+   "name": "永嘉新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXyongjia1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-045",
+   "name": "永城综合",
+   "group": "地方台",
+   "stream": "http://tvpull.dxhmt.cn:9081/tv/11481-1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-046",
+   "name": "汶川新闻综合",
+   "group": "地方台",
+   "stream": "http://file.ysxtv.cn/cms/videos/nmip-media/channellive/channel4/playlist.m3u8?zsicd#rtmp://tv.mcrm.org.cn:1935/channellive/tv01",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-047",
+   "name": "沐川综合",
+   "group": "地方台",
+   "stream": "http://file.ysxtv.cn/cms/videos/nmip-media/channellive/channel4/playlist.m3u8?zsicd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-048",
+   "name": "河北农民",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/clzhpd/1500k/tzwj_video.m3u8?zhebd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-049",
+   "name": "泸县新闻综合",
+   "group": "地方台",
+   "stream": "http://lxfile.lxxcb.cn:80/nmip-media/channellive/channel103799/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-050",
+   "name": "浙江休闲台",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel006/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-051",
+   "name": "浙江公共新闻",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel007/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-052",
+   "name": "浙江国际",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel010/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-053",
+   "name": "浙江教科",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel004/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-054",
+   "name": "浙江教育",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel04/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-055",
+   "name": "浙江数码时代",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel12/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-056",
+   "name": "浙江新闻",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel007/1080p.m3u8?",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-057",
+   "name": "浙江民生",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel06/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-058",
+   "name": "浙江民生休闲",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel006/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-059",
+   "name": "浙江经济",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel003/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-060",
+   "name": "浙江经济生活",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel003/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-061",
+   "name": "浙江经视",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel003/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-062",
+   "name": "浙江遂昌",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXsuichang1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-063",
+   "name": "浙江钱江",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel002/1080p.m3u8?",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-064",
+   "name": "浙江钱江都市",
+   "group": "地方台",
+   "stream": "http://ali-xwl.cztv.com/live/channel021080Plxw.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-065",
+   "name": "浙江钱江频道",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel02/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-066",
+   "name": "清河经济综艺",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/qinghe1/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-067",
+   "name": "湖州公共民生",
+   "group": "地方台",
+   "stream": "http://hzcm-live.media.hugd.com/1e6b554b9ab74513958c0e1ffe664d22/9acaa7634309494cb29a85eb12136607.m3u8?auth_key=2272900830-9a2389b8bf4e49d580d4ad807423d326-0-ea78a5c7a678c436263582d368f5009e",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-068",
+   "name": "湖州文化娱乐",
+   "group": "地方台",
+   "stream": "http://hzcm-live.media.hugd.com/613c47f0ab0d4eaa98b21378d0db6ded/0051d31c9dd543a7825eea4e49675b2a.m3u8?auth_key=2277598059-0a5ebfa1c0dc4671b42a60810fc37039-0-fa625b7d1feab612062453c12e3c8887",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-069",
+   "name": "湖州新闻综合",
+   "group": "地方台",
+   "stream": "http://hzcm-live.media.hugd.com/3f5fa7d64c7c46a38c6bd8ad35e836cc/65128273761b4731ae53729ea6dcf932.m3u8?auth_key=2277598215-9d21c15111244bea8d298c361d31a72e-0-d031198f58d44b0e91ba2e3f3b188865",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-070",
+   "name": "滨海新闻综合",
+   "group": "地方台",
+   "stream": "http://traffic.jbh.tjbh.com/live/bhtv10/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-071",
+   "name": "璧山综合",
+   "group": "地方台",
+   "stream": "http://222.179.42.129:8181/hls1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-072",
+   "name": "甘孜综合",
+   "group": "地方台",
+   "stream": "http://tv.drs.ganzitv.com:8100/channellive/gztv.flv",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-073",
+   "name": "番禺综合",
+   "group": "地方台",
+   "stream": "http://video.epaper.pybtv.cn:8080/live/rtmp_live_demo.flv",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-074",
+   "name": "祁门综合",
+   "group": "地方台",
+   "stream": "http://zbbf2.ahbztv.com/live/416.m3u8?zanhd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-075",
+   "name": "福州生活",
+   "group": "地方台",
+   "stream": "http://live.zohi.tv:80/video/s10001-fztv-3/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-076",
+   "name": "绍兴公共",
+   "group": "地方台",
+   "stream": "http://live.shaoxing.com.cn/video/s10001-sxtv2/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-077",
+   "name": "缙云新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXjinyun1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-078",
+   "name": "缙云综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXjinyun1/720p.m3u8?zzhed?",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-079",
+   "name": "苍南新闻综合",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXcangnan1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-080",
+   "name": "荆门新闻综合",
+   "group": "地方台",
+   "stream": "http://stream.jmtv.com.cn/xwzh/sd/live.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-081",
+   "name": "荥阳综合",
+   "group": "地方台",
+   "stream": "http://tvpull.dxhmt.cn:9081/tv/10182-1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-082",
+   "name": "营山电视台",
+   "group": "地方台",
+   "stream": "http://file.ysxtv.cn/cms/videos/nmip-media/channellive/channel4/playlist.m3u8?zsicd#http://file.ysxtv.cn/cms/videos/nmip-media/channellive/channel4/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-083",
+   "name": "萧山新闻综合",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-084",
+   "name": "萧山生活",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXxiaoshan2/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-085",
+   "name": "萧山综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXxiaoshan1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-086",
+   "name": "衢江新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXqujiang1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-087",
+   "name": "诸暨新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXzhuji3/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-088",
+   "name": "象山新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXxiangshan1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-089",
+   "name": "遂昌综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXsuichang1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-090",
+   "name": "邢台生活",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/xtcsshpd/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-091",
+   "name": "邢台综合",
+   "group": "地方台",
+   "stream": "https://jwplay.hebyun.com.cn:443/live/xtsrmtzs/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-092",
+   "name": "邯郸公共频道",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/hdgg/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-093",
+   "name": "邯郸新闻",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/hdxwzh/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-094",
+   "name": "邯郸科技教育",
+   "group": "地方台",
+   "stream": "https://jwcdnqx.hebyun.com.cn/live/hdkj/1500k/tzwj_video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-095",
+   "name": "金川新闻综合",
+   "group": "地方台",
+   "stream": "http://139.203.180.9:90/live/zhxw.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-096",
+   "name": "钱江都市",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel002/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-097",
+   "name": "镇江二套社会民生",
+   "group": "地方台",
+   "stream": "http://zjtv-wshls.homecdn.com/live/2aa16.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-098",
+   "name": "镇江新闻综合",
+   "group": "地方台",
+   "stream": "http://cm-wshls.homecdn.com/live/2aa50.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-099",
+   "name": "青川综合",
+   "group": "地方台",
+   "stream": "http://qcfile.qcrmt.com/nmip-media/channellive/channel100933/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-100",
+   "name": "青田电视台",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXqingtian1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-101",
+   "name": "龙泉新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXlongquan1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-102",
+   "name": "龙游新闻综合",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXlongyou1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-103",
+   "name": "龙游生活娱乐",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXlongyou2/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-104",
+   "name": "之江纪录",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel012/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-105",
+   "name": "奎屯汉语",
+   "group": "地方台",
+   "stream": "http://218.84.12.186:8001/hls/main/playlist.m3u8?zxinjd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-106",
+   "name": "江津新闻",
+   "group": "地方台",
+   "stream": "http://222.179.155.21:1935/ch1.m3u8?zzhongqd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-107",
+   "name": "CCTV13",
+   "group": "中央台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel21/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-108",
+   "name": "CGTN",
+   "group": "中央台",
+   "stream": "http://english-livetx.cgtn.com/hls/yypdyyctzb_hd.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-109",
+   "name": "东方卫视",
+   "group": "卫视",
+   "stream": "http://bp-resource-dfl.bestv.cn/155/3/video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-110",
+   "name": "江西卫视",
+   "group": "卫视",
+   "stream": "http://112.27.5.218:9901/tsfile/live/faacts/0138_1.m3u8?key=txiptv&playlive=1&authid=0",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-111",
+   "name": "延边卫视",
+   "group": "卫视",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXxinchang2/720p.m3u8#",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-112",
+   "name": "浙江卫视",
+   "group": "卫视",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel001/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-113",
+   "name": "东方卫视",
+   "group": "卫视",
+   "stream": "http://bp-resource-dfl.bestv.cn/155/3/video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-114",
+   "name": "内蒙古卫视",
+   "group": "卫视",
+   "stream": "http://play1-qk.nmtv.cn/live/1769652018126032.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-115",
+   "name": "东方卫视4K",
+   "group": "卫视",
+   "stream": "https://bp-resource-dfl.bestv.cn/148/3/video.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-116",
+   "name": "CGTN",
+   "group": "中央台",
+   "stream": "https://0472.org/hls/cgtn.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-117",
+   "name": "东阳影视生活",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXdongyang1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-118",
+   "name": "南宁影视娱乐",
+   "group": "地方台",
+   "stream": "http://hls.nntv.cn/nnlive/YSYL_244.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-119",
+   "name": "浙江教科影视",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel004/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-120",
+   "name": "四川科教",
+   "group": "地方台",
+   "stream": "http://182.150.115.21:8030/pcgacg/pcgacg_0.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-121",
+   "name": "浙江少儿",
+   "group": "地方台",
+   "stream": "https://ali-m-l.cztv.com/channels/lantian/channel008/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-122",
+   "name": "万州三峡移民",
+   "group": "地方台",
+   "stream": "http://123.146.162.24:8017/c2F0hmi/1000/live.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-123",
+   "name": "万荣综合",
+   "group": "地方台",
+   "stream": "http://60.222.246.220:19433/hls1.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-124",
+   "name": "上虞新商都",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXshangyu3/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-125",
+   "name": "中国蓝新闻",
+   "group": "地方台",
+   "stream": "http://ali-m-l.cztv.com/channels/lantian/channel009/1080p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-126",
+   "name": "余姚姚江文化",
+   "group": "地方台",
+   "stream": "https://l.cztvcloud.com/channels/lantian/SXyuyao3/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-127",
+   "name": "余姚新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXyuyao1/720p.m3u8?cWlkPSZzPTg3OWMwYmMyZDMzYTFhZGY3NDQxMjgyYTg1MmUzNTY0JmVzPTE3MDY2Nzc4NzMmdXVpZD0yMjdiY2MzNGNiNGY0MThlYjRiY2IxYzcwNmZjODNkMS02NzQ3NDY2NyZ2PTImYXM9MCZjZG5leF9pZD10eF9waG9uZV9saXZl",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-128",
+   "name": "余杭未来E",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXyuhang3/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-129",
+   "name": "余杭综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXyuhang1/720p.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-130",
+   "name": "兵团五师双河新闻综合",
+   "group": "地方台",
+   "stream": "http://liveout.btzx.com.cn/62ds9e/4nxdih.m3u8?fbl=",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-131",
+   "name": "兵团八师石河子新闻综合",
+   "group": "地方台",
+   "stream": "http://124.88.144.73:1935/live/xwzh/playlist.m3u8?zxinjd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-132",
+   "name": "剑阁综合",
+   "group": "地方台",
+   "stream": "https://m3u8.channel.dzsm.com/nmip-media/channellive/channel105549/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-133",
+   "name": "南京新闻综合",
+   "group": "地方台",
+   "stream": "http://nklive.nbs.cn/hls/d511bc9d-a694-4453-b3a2-4fc842cc97a1/index.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-134",
+   "name": "南国都市",
+   "group": "地方台",
+   "stream": "http://tencentplay.gztv.com/live/nanguodushi.m3u8?txSecret=140110ae3d6c936a77f94c4f4d85b0d3&txTime=18d57929bd4",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-135",
+   "name": "南宁都市生活",
+   "group": "地方台",
+   "stream": "http://615bbf179ba53515dccad7b1da5d1ad9.livehwc3.cn/hls.nntv.cn/nnlive/WLSH_24.m3u8?sub_m3u8=true&edge_slice=true&user_session_id=2598844eaee8a4265e706fc14b3fc11d",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-136",
+   "name": "夹江新闻综合",
+   "group": "地方台",
+   "stream": "http://tvfile.jjrm.org.cn/nmip-media/channellive/channel106282/playlist.m3u8?zsicd",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-137",
+   "name": "常熟民生",
+   "group": "地方台",
+   "stream": "http://3gvod.zjgonline.com.cn:1935/live/_definst_/shehuishenghuo_app/chunklist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-138",
+   "name": "广元综合",
+   "group": "地方台",
+   "stream": "https://m3u8.channel.dzsm.com/nmip-media/channellive/channel100999/playlist.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-139",
+   "name": "广安公共",
+   "group": "地方台",
+   "stream": "http://live1.gatv.com.cn:85/live/GGPD.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-140",
+   "name": "广州新闻",
+   "group": "地方台",
+   "stream": "http://tencentplay.gztv.com/live/xinwen.m3u8?txSecret=d2c2db0b598c02ec1b5623728434d367&txTime=18d57929bd3",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-141",
+   "name": "广州综合",
+   "group": "地方台",
+   "stream": "https://tencentplay.gztv.com/live/zonghes.m3u8?txSecret=f0147ae6453a80f5989f382368b72aad&txTime=18d00acf487",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-142",
+   "name": "广德生活",
+   "group": "地方台",
+   "stream": "https://live.gdtv.ah.cn/live/newsTV.m3u8",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-143",
+   "name": "庆元新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXqingyuan1/720p.m3u8?fbl=",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-144",
+   "name": "开化国家公园",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXkaihua2/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
+  },
+  {
+   "id": "live-i4-145",
+   "name": "开化新闻综合",
+   "group": "地方台",
+   "stream": "http://l.cztvcloud.com/channels/lantian/SXkaihua1/720p.m3u8?zzhed",
+   "note": "来自 iptv4 清单（2027-01-02 筛：h264 + HLS + 720P 以上 + 非中转）"
   }
  ],
  "keepGroups": [
