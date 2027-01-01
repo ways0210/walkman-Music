@@ -509,12 +509,13 @@ enum LiveTVUserStore {
         }
     }
 
-    /// 进直播页时调一下：每个订阅源超过 6 小时没同步就自动同步一遍
-    static func syncStaleSubscriptions() async {
+    /// 进直播页时调一下：每个订阅源超过 6 小时没同步就自动同步一遍。
+    /// force 给下拉刷新用，不管多久都重拉一遍。
+    static func syncStaleSubscriptions(force: Bool = false) async {
         let now = Date().timeIntervalSince1970
         for sub in LiveTVSubscriptionStore.all {
             let age = now - (sub.lastAt ?? 0)
-            if age < staleAfter { continue }
+            if !force && age < staleAfter { continue }
             _ = await syncSubscription(id: sub.id)
         }
     }

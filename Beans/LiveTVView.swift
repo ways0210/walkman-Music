@@ -1,5 +1,6 @@
 import SwiftUI
 import AVKit
+import UIKit
 
 // MARK: - 视频层
 
@@ -86,6 +87,11 @@ struct LiveTVView: View {
                         .padding(.bottom, 24)
                     }
                 }
+                .refreshable {
+                    // 下拉就把远程配置、内置订阅、订阅源台表、节目单一起走一遍，
+                    // 不用退出去重进
+                    await manualRefresh()
+                }
             }
             .background(Color(.systemGroupedBackground))
             .navigationTitle("直播")
@@ -148,6 +154,17 @@ struct LiveTVView: View {
         if let groupFilter, !groups.contains(groupFilter) {
             self.groupFilter = nil
         }
+    }
+
+    /// 下拉刷新：远程配置 → 内置订阅 → 所有订阅源强制重拉 → 节目单。
+    /// 平时进页面只刷超过 6 小时的源，这里是不管多久都刷一遍。
+    private func manualRefresh() async {
+        await RadioCatalogStore.refreshNow()
+        LiveTVUserStore.installBuiltinSubscriptions()
+        await MainActor.run { reloadChannels() }
+        await LiveTVUserStore.syncStaleSubscriptions(force: true)
+        await MainActor.run { reloadChannels() }
+        await loadNowPlaying()
     }
 
     private var groups: [String] {
@@ -228,16 +245,38 @@ struct LiveTVView: View {
     private var groupRail: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                groupChip(nil, title: "全部")
+                groupChip(nil, title: "全部", count: allChannels.count)
                 favoriteChip
                 ForEach(groups, id: \.self) { group in
-                    groupChip(group, title: group)
+                    groupChip(group, title: group, count: channelCount(in: group))
                 }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
         }
         .background(Color(.systemGroupedBackground))
+    }
+
+    /// 每个分类底下有多少个台，直接标在分类名后面
+    private func channelCount(in group: String) -> Int {
+        allChannels.reduce(0) { $0 + (($1.group ?? "其他") == group ? 1 : 0) }
+    }
+
+    private var favoriteCount: Int {
+        let names = allChannels.map { $0.name }
+        return names.reduce(0) { $0 + (LiveFavoriteStore.isFavorite($1) ? 1 : 0) }
+    }
+
+    private func chipLabel(_ title: String, count: Int, highlighted: Bool) -> some View {
+        HStack(spacing: 3) {
+            Text(title)
+                .font(.system(size: 13, weight: highlighted ? .semibold : .regular))
+            Text("\(count)")
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                .opacity(highlighted ? 0.9 : 0.5)
+        }
+        .foregroundStyle(highlighted ? Color.white : Color.primary)
+        .lineLimit(1)
     }
 
     private var favoriteChip: some View {
@@ -249,9 +288,7 @@ struct LiveTVView: View {
             HStack(spacing: 4) {
                 Image(systemName: favoritesOnly ? "heart.fill" : "heart")
                     .font(.system(size: 11))
-                Text("收藏")
-                    .font(.system(size: 13, weight: favoritesOnly ? .semibold : .regular))
-                    .lineLimit(1)
+                chipLabel("收藏", count: favoriteCount, highlighted: favoritesOnly)
             }
             .foregroundStyle(favoritesOnly ? Color.white : Color.primary)
             .padding(.horizontal, 12)
@@ -264,16 +301,13 @@ struct LiveTVView: View {
         .buttonStyle(.plain)
     }
 
-    private func groupChip(_ group: String?, title: String) -> some View {
+    private func groupChip(_ group: String?, title: String, count: Int) -> some View {
         Button {
             BeansHaptics.tap()
             favoritesOnly = false
             groupFilter = group
         } label: {
-            Text(title)
-                .font(.system(size: 13, weight: groupFilter == group ? .semibold : .regular))
-                .foregroundStyle(groupFilter == group ? Color.white : Color.primary)
-                .lineLimit(1)
+            chipLabel(title, count: count, highlighted: groupFilter == group)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
                 .background(groupFilter == group
@@ -362,12 +396,9 @@ private struct LiveChannelCard: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(Color.black.opacity(0.9))
                 if let logo = channel.logo, let url = URL(string: logo) {
-                    AsyncImage(url: url) { image in
-                        image.resizable().scaledToFit()
-                    } placeholder: {
-                        tvPlaceholder
-                    }
-                    .padding(22)
+                    // 换成带磁盘缓存的台标：第二次启动不再从头下一遍
+                    LiveLogoView(url: url, shortName: shortName)
+                        .padding(22)
                 } else {
                     tvPlaceholder
                 }
@@ -408,6 +439,44 @@ private struct LiveChannelCard: View {
     }
 }
 
+/// 带磁盘缓存的台标。缓存命中就直接出图，没命中才下，下完落盘下次不用再拉。
+private struct LiveLogoView: View {
+    let url: URL
+    let shortName: String
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                placeholder
+            }
+        }
+        .task(id: url) {
+            if let hit = LiveLogoCache.shared.cached(url) {
+                image = hit
+                return
+            }
+            image = await LiveLogoCache.shared.load(url)
+        }
+    }
+
+    private var placeholder: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "tv")
+                .font(.system(size: 26))
+                .foregroundStyle(.white.opacity(0.75))
+            Text(shortName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+        }
+    }
+}
+
 // MARK: - 直播设置
 
 struct LiveTVSettingsSheet: View {
@@ -437,6 +506,15 @@ struct LiveTVSettingsSheet: View {
                                 HStack(spacing: 10) {
                                     Text(sub.name)
                                         .font(.system(size: 15, weight: .medium))
+                                    if isBuiltin(sub) {
+                                        Text("内置")
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(Color.beansAmber)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.beansAmber.opacity(0.15))
+                                            .clipShape(Capsule())
+                                    }
                                     Spacer()
                                     Button {
                                         refresh(sub)
@@ -455,20 +533,21 @@ struct LiveTVSettingsSheet: View {
                                     .font(.system(size: 11))
                                     .foregroundStyle(.secondary)
                             }
-                        }
-                        .onDelete { index in
-                            for i in index {
-                                LiveTVUserStore.removeSubscription(id: subscriptions[i].id)
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                if !isBuiltin(sub) {
+                                    Button(role: .destructive) {
+                                        deleteSubscription(sub)
+                                    } label: {
+                                        Label("删除", systemImage: "trash")
+                                    }
+                                }
                             }
-                            reload()
-                            message = "删掉了，它名下的台也一起清掉了"
-                            onChange()
                         }
                     }
                 } header: {
                     Text("订阅源（.m3u 列表）")
                 } footer: {
-                    Text("台是每次现拉的：进直播页时超过 6 小时没刷的会自动刷一遍，也能点右边的圈手动刷。作者那边加了台、换了地址，刷新就能跟上，不用重新贴。往左滑是连台带源一起删。")
+                    Text("台是每次现拉的：进直播页时超过 6 小时没刷的会自动刷一遍，也能点右边的圈手动刷。作者那边加了台、换了地址，刷新就能跟上，不用重新贴。带「内置」标签的那个是远程配置下发的，只给刷新不给删；自己贴的往左滑能连台带源一起删。")
                 }
 
                 Section {
@@ -573,6 +652,19 @@ struct LiveTVSettingsSheet: View {
     private func reload() {
         subscriptions = LiveTVSubscriptionStore.all
         singleChannels = LiveTVUserStore.channels.filter { $0.subId == nil }
+    }
+
+    /// 远程配置下发的常驻源（id 带 bi- 前缀）算内置：只给刷新、不给删。
+    /// 怕哪天看着眼生顺手划掉了，配置那边又恢复不回来。
+    private func isBuiltin(_ sub: LiveTVSubscription) -> Bool {
+        sub.id.hasPrefix("bi-")
+    }
+
+    private func deleteSubscription(_ sub: LiveTVSubscription) {
+        LiveTVUserStore.removeSubscription(id: sub.id)
+        reload()
+        message = "删掉了，它名下的台也一起清掉了"
+        onChange()
     }
 
     private func refresh(_ sub: LiveTVSubscription) {
