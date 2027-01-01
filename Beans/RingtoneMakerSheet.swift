@@ -15,7 +15,6 @@ struct RingtoneRequest: Identifiable {
 /// 淡入淡出是否启用、多长、默认铃声秒数都记在设置里，一次设定一直有效。
 struct RingtoneMakerSheet: View {
     let request: RingtoneRequest
-    var onSaved: ((LocalSongItem) -> Void)? = nil
 
     /// 试听来源：不播 / 播选中的这一段 / 播真剪出来的成品
     private enum PreviewMode {
@@ -37,6 +36,10 @@ struct RingtoneMakerSheet: View {
     @State private var previewFile: URL?
     @State private var previewKey = ""
     @State private var buildingPreview = false
+    /// 「我的铃声」列表
+    @State private var showLibrary = false
+    /// 拖中段整体平移时的锚点，起手时记一次，拖动过程都按它算
+    @State private var panAnchor: (start: Double, end: Double)?
 
     // 淡入淡出与默认时长：一次设定就一直有效，所以落在 UserDefaults 里
     @AppStorage(RingtoneMakerService.FadeKeys.fadeInEnabled) private var fadeInEnabled = true
@@ -96,6 +99,9 @@ struct RingtoneMakerSheet: View {
         .background(Color.beansBackground.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
+        .sheet(isPresented: $showLibrary) {
+            RingtoneLibraryView()
+        }
         .task { await prepare() }
         .onDisappear {
             stopPlayback()
@@ -123,22 +129,44 @@ struct RingtoneMakerSheet: View {
     // MARK: - 头部
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("剪为铃声")
-                .font(BeansFont.appFont(19, .bold))
-                .foregroundStyle(Color.beansLabel)
-            Text(request.title)
-                .font(BeansFont.appFont(13, .semibold))
-                .foregroundStyle(Color.beansComment)
-                .lineLimit(1)
-            if analyzing {
-                HStack(spacing: 6) {
-                    ProgressView().scaleEffect(0.7)
-                    Text("正在找副歌…")
-                        .font(BeansFont.appFont(11))
-                        .foregroundStyle(Color.beansComment)
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("剪为铃声")
+                    .font(BeansFont.appFont(19, .bold))
+                    .foregroundStyle(Color.beansLabel)
+                Text(request.title)
+                    .font(BeansFont.appFont(13, .semibold))
+                    .foregroundStyle(Color.beansComment)
+                    .lineLimit(1)
+                if analyzing {
+                    HStack(spacing: 6) {
+                        ProgressView().scaleEffect(0.7)
+                        Text("正在找副歌…")
+                            .font(BeansFont.appFont(11))
+                            .foregroundStyle(Color.beansComment)
+                    }
                 }
             }
+
+            Spacer(minLength: 0)
+
+            // 右上角：「我的铃声」历史列表
+            Button {
+                BeansHaptics.select()
+                showLibrary = true
+            } label: {
+                VStack(spacing: 3) {
+                    Image(systemName: "bell.badge")
+                        .font(.system(size: 15, weight: .semibold))
+                    Text("我的铃声")
+                        .font(BeansFont.appFont(10, .medium))
+                }
+                .foregroundStyle(Color.beansAmber)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(Color.beansAmber.opacity(0.14)))
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -170,6 +198,14 @@ struct RingtoneMakerSheet: View {
                         .offset(x: position(start, width))
                         .frame(maxHeight: .infinity, alignment: .center)
 
+                    // 中段整体平移：按住选中那一段直接拖，整段窗口在整首歌上滑，长度不变
+                    Rectangle()
+                        .fill(Color.clear)
+                        .frame(width: max(1, position(end, width) - position(start, width)), height: 26)
+                        .offset(x: position(start, width))
+                        .contentShape(Rectangle())
+                        .gesture(panGesture(width: width))
+
                     // 播放头
                     Capsule()
                         .fill(Color.beansLabel.opacity(0.55))
@@ -191,7 +227,7 @@ struct RingtoneMakerSheet: View {
             .disabled(analyzing || duration <= 0)
 
             HStack(spacing: 6) {
-                Text("拖两个圆点选区间，也能在下面边听边点「设为起点 / 设为终点」")
+                Text("按住中间那段能整段拖到歌里任意位置；拖两边圆点改长度；也能边听边点「设为起点 / 设为终点」")
                     .font(BeansFont.appFont(10))
                     .foregroundStyle(Color.beansComment)
                 Spacer(minLength: 0)
@@ -456,7 +492,7 @@ struct RingtoneMakerSheet: View {
 
     private var hint: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("存好后在「本地歌曲」能直接听；同时在「文件」App → 随身听 → 铃声 里放了一份 .m4r，那是苹果认的铃声格式，不用转码。电脑拖进 Finder 就是系统铃声；手机上用库乐队打开这份 m4r 也能直接导出成铃声。")
+            Text("剪好存在「我的铃声」里（右上角进），能单个或批量导出、删除。文件是苹果认的 .m4r：电脑拖进 Finder 就是系统铃声，手机上用库乐队打开也能直接导出成铃声。注意系统铃声最长 40 秒，超过的部分系统设铃声时会自己截掉。")
                 .font(BeansFont.appFont(11))
                 .foregroundStyle(Color.beansComment)
         }
@@ -471,9 +507,9 @@ struct RingtoneMakerSheet: View {
                 if saving {
                     ProgressView().tint(.white)
                 } else {
-                    Image(systemName: "waveform.badge.plus")
+                    Image(systemName: "bell.badge.fill")
                 }
-                Text(saving ? "正在剪…" : "存进本地歌曲")
+                Text(saving ? "正在剪…" : "保存到我的铃声")
             }
             .font(BeansFont.appFont(15, .semibold))
             .foregroundStyle(.white)
@@ -490,18 +526,57 @@ struct RingtoneMakerSheet: View {
 
     // MARK: - 区间逻辑
 
+    /// 设起点。以前是硬夹在 [end-maxLen, end-minLen] 里，起点往左一拖就顶住不动、
+    /// 「设为起点」按了也没反应——因为对面那个头没让路。现在起点说了算，
+    /// 区间超长了就把终点往后推，不够短就把终点往前收。
     private func setStart(_ value: Double) {
-        let lower = max(0, end - maxLen)
-        let upperBound = max(lower, end - minLen)
-        start = min(max(lower, value), upperBound)
+        guard duration > 0 else { return }
+        let newStart = round1(min(max(0, value), max(0, duration - minLen)))
+        start = newStart
+        if end > newStart + maxLen {
+            end = round1(min(duration, newStart + maxLen))
+        }
+        if end < newStart + minLen {
+            end = round1(min(duration, newStart + minLen))
+        }
         stopPreviewOnly()
     }
 
+    /// 设终点。终点说了算，起点往前后让路，道理同上。
     private func setEnd(_ value: Double) {
-        let lower = start + minLen
-        let upperBound = max(lower, min(duration, start + maxLen))
-        end = min(max(lower, value), upperBound)
+        guard duration > 0 else { return }
+        let newEnd = round1(min(max(start + minLen, value), duration))
+        end = newEnd
+        if newEnd - start > maxLen {
+            start = round1(max(0, newEnd - maxLen))
+        }
+        if newEnd - start < minLen {
+            start = round1(max(0, newEnd - minLen))
+        }
         stopPreviewOnly()
+    }
+
+    /// 拖中间那一段：整个区间一起平移，长度不变，
+    /// 想剪整首的哪个位置直接把窗口滑过去，不用先拖一个头再拖另一个头。
+    private func panGesture(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named("ringtoneRange"))
+            .onChanged { value in
+                guard duration > 0 else { return }
+                if panAnchor == nil {
+                    panAnchor = (start, end)
+                }
+                guard let anchor = panAnchor else { return }
+                let span = max(minLen, anchor.end - anchor.start)
+                let delta = Double(value.translation.width / width) * duration
+                var newStart = anchor.start + delta
+                newStart = min(max(0, newStart), max(0, duration - span))
+                start = round1(newStart)
+                end = round1(min(duration, newStart + span))
+                stopPreviewOnly()
+            }
+            .onEnded { _ in
+                panAnchor = nil
+            }
     }
 
     private func nudgeStart(_ delta: Double) {
@@ -667,26 +742,20 @@ struct RingtoneMakerSheet: View {
                     fade: fade
                 )
             }
-            let item = try LocalSongStore.shared.importRingtone(
-                source: file,
-                title: request.title,
-                artist: request.artist,
-                duration: length
-            )
-            // 再留一份 m4r 给系统铃声用（m4a 换个扩展名，不转码）
-            let m4r = RingtoneMakerService.writeRingtoneFile(from: file, title: request.title)
+            let saved = RingtoneLibrary.save(audio: file, title: request.title)
             if !reused {
                 try? FileManager.default.removeItem(at: file)
             }
             // 这次的铃声长度也记下来，下次直接按这个开
             defaultRingtoneLength = length
             BeansHaptics.medium()
-            onSaved?(item)
-            message = m4r == nil
-                ? "已存进本地歌曲"
-                : "已存进本地歌曲，「文件」App 里也放了一份 .m4r"
+            if let saved {
+                message = "已存进「我的铃声」：\(saved.lastPathComponent)"
+            } else {
+                message = "存进「我的铃声」失败了，换个位置再试一次"
+            }
             saving = false
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
             dismiss()
             return
         } catch {

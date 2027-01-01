@@ -23,10 +23,12 @@ enum RingtoneMakerService {
         }
     }
 
-    /// 时长限制：10–40 秒，默认 30 秒。
-    /// 40 秒是 iOS 自定义铃声的硬上限，超过系统不吃，所以滑块不能往上放。
+    /// 时长限制：10–50 秒，默认 30 秒。
+    /// 注意：iOS 装成系统铃声的硬上限是 40 秒，超过那部分系统会自己截掉；
+    /// 但「我的铃声」里存的文件是完整的，库乐队导出、当提示音、剪长一点的闹铃都能用，
+    /// 所以编辑上限按用户要求放到 50 秒，40 秒以内那段随时能直接用。
     static let minLength: Double = 10
-    static let maxLength: Double = 40
+    static let maxLength: Double = 50
     static let defaultLength: Double = 30
     /// 淡入淡出的默认时长。硬切会有「咔」的爆音，两头糊一下才像铃声。
     /// 但要不要淡、淡多久由用户在面板里自己定，这里只是出厂值。
