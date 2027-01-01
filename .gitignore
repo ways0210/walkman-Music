@@ -12,3 +12,7 @@ _*.py
 _*.ps1
 _*.js
 _*.txt
+
+# Python 缓存（preflight.py 跑完会生成）
+__pycache__/
+*.pyc
