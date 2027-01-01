@@ -106,33 +106,33 @@ private struct NoticeBannerRow: View {
     let speed: CGFloat
     let barHeight: CGFloat
 
-    private var dotColor: Color {
+    private var inkColor: Color {
         switch level.lowercased() {
         case "warn", "warning", "alert", "important":
-            return Color(red: 0.93, green: 0.36, blue: 0.30)
+            return Color(red: 0.99, green: 0.48, blue: 0.42)
         case "tip", "success", "ok":
-            return Color.beansSage
+            return Color(red: 0.74, green: 0.93, blue: 0.80)
         default:
-            return Color.beansAmber
+            return .white
         }
     }
 
     var body: some View {
         HStack(spacing: 7) {
             Circle()
-                .fill(dotColor)
+                .fill(inkColor)
                 .frame(width: 6, height: 6)
 
             // 装得下就静静摆着，装不下才滚
             ViewThatFits(in: .horizontal) {
                 Text(text)
-                    .font(BeansFont.appFont(12, .medium))
-                    .foregroundStyle(Color.beansLabel)
+                    .font(BeansFont.appFont(13, .medium))
+                    .foregroundStyle(inkColor)
                     .lineLimit(1)
                     .fixedSize()
 
-                MarqueeLine(text: text, speed: speed)
-                    .frame(height: 18)
+                MarqueeLine(text: text, speed: speed, color: inkColor)
+                    .frame(height: 19)
             }
 
             Spacer(minLength: 0)
@@ -140,10 +140,11 @@ private struct NoticeBannerRow: View {
         .padding(.horizontal, 14)
         .frame(height: barHeight)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.beansCard)
+        // 固定深底：浅底配浅字在有些页面上会糊在一起，黑底白字/红字最稳
+        .background(Color(red: 0.09, green: 0.09, blue: 0.10))
         .overlay(alignment: .bottom) {
             Rectangle()
-                .fill(Color.primary.opacity(0.06))
+                .fill(Color.white.opacity(0.10))
                 .frame(height: 0.5)
         }
         .accessibilityElement(children: .combine)
@@ -156,6 +157,7 @@ private struct NoticeBannerRow: View {
 private struct MarqueeLine: View {
     let text: String
     let speed: CGFloat
+    var color: Color = .white
 
     @State private var textWidth: CGFloat = 0
     @State private var startDate = Date()
@@ -169,8 +171,8 @@ private struct MarqueeLine: View {
                 let elapsed = context.date.timeIntervalSince(startDate)
                 let travelled = (elapsed * Double(speed)).truncatingRemainder(dividingBy: span)
                 Text(text)
-                    .font(BeansFont.appFont(12, .medium))
-                    .foregroundStyle(Color.beansLabel)
+                    .font(BeansFont.appFont(13, .medium))
+                    .foregroundStyle(color)
                     .lineLimit(1)
                     .fixedSize()
                     .background(
