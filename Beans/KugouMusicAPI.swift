@@ -2620,12 +2620,14 @@ final class KugouMusicAPI {
             .isEmpty ? string(creator["name"] ?? creator["nickname"] ?? creator["username"]) : string(raw["creator_name"] ?? raw["username"] ?? raw["nickname"] ?? raw["author_name"] ?? raw["author"])
         let creatorAvatar = string(raw["creator_avatar"] ?? raw["avatar"] ?? raw["avatarurl"] ?? raw["avatar_url"] ?? raw["author_pic"] ?? raw["headurl"])
             .isEmpty ? string(creator["avatar"] ?? creator["avatarurl"] ?? creator["headurl"]) : string(raw["creator_avatar"] ?? raw["avatar"] ?? raw["avatarurl"] ?? raw["avatar_url"] ?? raw["author_pic"] ?? raw["headurl"])
+        // 有些歌单的「作者」字段回的是纯数字用户 ID，摆到界面上像乱码，这种就不显示
+        let looksLikeID = !creatorName.isEmpty && creatorName.allSatisfy { $0.isNumber }
         return Playlist(
             id: id,
             name: name.isEmpty ? "酷狗歌单" : name,
             coverURL: URL(string: cover),
             trackCount: count,
-            creatorName: creatorName,
+            creatorName: looksLikeID ? "" : creatorName,
             creatorAvatarURL: creatorAvatar.isEmpty ? nil : URL(string: creatorAvatar),
             source: .kugou,
             kugouGlobalCollectionID: globalID.isEmpty ? nil : globalID

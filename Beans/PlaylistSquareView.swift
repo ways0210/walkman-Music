@@ -29,6 +29,11 @@ struct PlaylistSquareView: View {
     /// 上一次真正加载过的「平台-分类」。从单张歌单返回时视图会重新出现、.task 会再跑一遍，
     /// 靠它判断要不要跳过，不然每次返回都重拉一次列表。
     @State private var loadedKey: String?
+    /// 已经点进歌单详情几层。大于 0 时左滑交给详情页自己 pop，
+    /// 广场根不要再抢着关整页，不然会一下子退出到主页。
+    @State private var detailDepth = 0
+    /// 冷启动后第一次进歌单广场强制刷新一次，之后按缓存/去重逻辑走。
+    private static var didColdStartRefresh = false
 
     private let neteasePageSize = 30
 
@@ -141,11 +146,20 @@ struct PlaylistSquareView: View {
                         .padding(.top, 2)
                     }
                     .beansScrollIndicatorsHidden()
+                    .refreshable {
+                        await load(force: true)
+                    }
                     .background(Color.clear)
                 }
                 }
                 .task(id: "\(source.rawValue)-\(selectedCategory)") {
-                    await load(force: false)
+                    if !Self.didColdStartRefresh {
+                        Self.didColdStartRefresh = true
+                        loadedKey = nil
+                        await load(force: true)
+                    } else {
+                        await load(force: false)
+                    }
                 }
                 .task(id: source.rawValue) {
                     await loadCategories()
@@ -173,6 +187,8 @@ struct PlaylistSquareView: View {
             }
             .beansHomeNavigationBarTransparent()
             .background(Color.clear)
+            // 栈底左滑才关掉整个歌单广场；已经点进歌单详情就交给详情页自己 pop
+            .beansSwipeBack(detailDepth == 0)
         }
         .confirmationDialog("精选平台", isPresented: $showPlaylistPlatformMenu, titleVisibility: .visible) {
             ForEach(providers) { provider in
@@ -187,6 +203,13 @@ struct PlaylistSquareView: View {
             }
         }
         .background(Color.clear)
+    }
+
+    /// 包一层统计「进到详情第几层」，只用来决定左滑手势归谁处理。
+    private func trackedDetail<Content: View>(_ content: Content) -> some View {
+        content
+            .onAppear { detailDepth += 1 }
+            .onDisappear { detailDepth = max(0, detailDepth - 1) }
     }
 
     private var playlistColumns: [GridItem] {
@@ -263,7 +286,7 @@ struct PlaylistSquareView: View {
         VStack(spacing: 18) {
             // 头一张做成横向大卡，整页有个视觉落点，不至于从头到尾一排排小图
             if !usesIPadCatalogueLayout, let hero = visiblePlaylists.first {
-                NavigationLink(destination: PlaylistView(playlist: hero)) {
+                NavigationLink(destination: trackedDetail(PlaylistView(playlist: hero))) {
                     heroPlaylistCard(hero)
                 }
                 .buttonStyle(GlassPressButtonStyle(scale: 0.98))
@@ -274,7 +297,7 @@ struct PlaylistSquareView: View {
                 spacing: usesIPadCatalogueLayout ? 18 : 20
             ) {
                 ForEach(usesIPadCatalogueLayout ? visiblePlaylists : Array(visiblePlaylists.dropFirst())) { playlist in
-                    NavigationLink(destination: PlaylistView(playlist: playlist)) {
+                    NavigationLink(destination: trackedDetail(PlaylistView(playlist: playlist))) {
                         if usesIPadCatalogueLayout {
                             playlistCard(playlist, showsContainer: false)
                         } else {
@@ -476,7 +499,7 @@ struct PlaylistSquareView: View {
                     spacing: usesIPadCatalogueLayout ? 18 : 20
                 ) {
                     ForEach(searchResults) { playlist in
-                        NavigationLink(destination: PlaylistView(playlist: playlist)) {
+                        NavigationLink(destination: trackedDetail(PlaylistView(playlist: playlist))) {
                             if usesIPadCatalogueLayout {
                                 playlistCard(playlist)
                             } else {

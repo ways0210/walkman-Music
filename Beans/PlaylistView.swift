@@ -155,6 +155,8 @@ struct PlaylistView: View {
             BatchDownloadSheet(songs: displayedTracks, title: "下载歌单")
                 .environmentObject(theme)
         }
+        // 从歌单广场点进来的这层，左滑要退回歌单广场，而不是把整个广场关掉
+        .beansSwipeBack()
     }
 
     private var header: some View {

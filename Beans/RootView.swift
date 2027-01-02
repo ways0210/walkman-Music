@@ -343,7 +343,6 @@ struct RootView: View {
                 .environmentObject(theme)
                 .environmentObject(auth)
                 .environmentObject(player)
-                .beansSwipeBack()
     }
 
     var body: some View {
