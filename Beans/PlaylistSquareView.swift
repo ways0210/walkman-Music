@@ -26,6 +26,9 @@ struct PlaylistSquareView: View {
     @State private var neteaseOffset = 0
     @State private var isLoadingMore = false
     @State private var showPlaylistPlatformMenu = false
+    /// 上一次真正加载过的「平台-分类」。从单张歌单返回时视图会重新出现、.task 会再跑一遍，
+    /// 靠它判断要不要跳过，不然每次返回都重拉一次列表。
+    @State private var loadedKey: String?
 
     private let neteasePageSize = 30
 
@@ -549,6 +552,15 @@ struct PlaylistSquareView: View {
         let category = selectedCategoryInfo
         let loggedIn = source == .netease && auth.isLoggedIn
         let cache = PlaylistSquareCache.shared
+        let loadKey = "\(requestedSource.rawValue)-\(category.id)"
+
+        // 从单张歌单返回、或者从首页再点一次「精选」时，视图会重新出现，
+        // .task 又跑一遍。只要还是同一个平台同一个分类、列表也有内容，就直接跳过，
+        // 不然列表会被重新拉一遍、顺序变、滚动位置也回到顶上。
+        if !force, loadedKey == loadKey, !playlists.isEmpty {
+            return
+        }
+        loadedKey = loadKey
 
         // 网易云精选内容必须以当前分类的实时响应为准，不能把旧分类缓存回填到新分类。
         if requestedSource != .netease,
@@ -563,8 +575,7 @@ struct PlaylistSquareView: View {
             expanded = false
             errorMessage = nil
             isLoading = false
-            if cache.isFresh(entry),
-               requestedSource == .qishui || requestedSource == .bilibili || !BeansNetworkStatus.shared.isReachable { return }
+            if cache.isFresh(entry) || !BeansNetworkStatus.shared.isReachable { return }
         }
 
         isLoading = true

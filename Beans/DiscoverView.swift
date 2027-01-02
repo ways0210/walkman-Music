@@ -35,7 +35,7 @@ struct DiscoverView: View {
     @State private var showHomePlatformMenu = false
     @State private var showProfile = false
     @State private var showNetdisk = false
-    @State private var showQishuiChart = false
+    @State private var showHotChart = false
     @State private var showSectionSort = false
     /// 主页板块顺序（每日推荐 / 排行榜，可自定义）
     @State private var homeOrder = SectionOrderStore.load(SectionOrderStore.homeKey, defaults: SectionOrderStore.homeDefaults)
@@ -287,8 +287,8 @@ struct DiscoverView: View {
             .sheet(isPresented: $showNetdisk) {
                 NetdiskHubView()
             }
-            .sheet(isPresented: $showQishuiChart) {
-                QishuiChartView()
+            .sheet(isPresented: $showHotChart) {
+                HotChartView()
                     .environmentObject(theme)
                     .environmentObject(auth)
             }
@@ -1127,11 +1127,11 @@ struct DiscoverView: View {
                 }
             }
 
-            // 汽水热歌榜：单独一条通栏，不占网格格位，保持推荐区 2×2 不变。
-            // 点开是一整页汽水热歌榜，行里不标平台，点歌时后台自己挑。
+            // 热歌榜：单独一条通栏，不占网格格位，保持推荐区 2×2 不变。
+            // 原来这条是汽水热歌榜，数据源站点下线后就改成拉 QQ 音乐的热歌榜了。
             Button {
                 BeansHaptics.tap()
-                showQishuiChart = true
+                showHotChart = true
             } label: {
                 HStack(spacing: 12) {
                     Image(systemName: "flame.fill")
@@ -1146,10 +1146,10 @@ struct DiscoverView: View {
                             in: RoundedRectangle(cornerRadius: 10, style: .continuous)
                         )
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("汽水热歌榜")
+                        Text("热歌榜")
                             .font(BeansFont.appFont(15, .semibold))
                             .foregroundStyle(Color.primary)
-                        Text("汽水音乐上正火的 50 首")
+                        Text("抖音上正火的 50 首 · 每天更新")
                             .font(BeansFont.appFont(12))
                             .foregroundStyle(Color.secondary)
                     }
