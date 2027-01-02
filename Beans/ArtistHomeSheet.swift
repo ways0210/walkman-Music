@@ -178,7 +178,7 @@ struct ArtistHomeSheet: View {
     @ViewBuilder
     private var artistHeader: some View {
         if immersiveDetail {
-            BeansImmersiveDetailHeader(coverURL: artist?.coverURL, title: artist?.name ?? artistName,
+            BeansImmersiveDetailHeader(coverURL: artist?.coverURL, title: artistDisplayName,
                                       metadata: artistStatLine, portrait: true)
         } else {
         HStack(spacing: 14) {
@@ -186,7 +186,7 @@ struct ArtistHomeSheet: View {
             .background(Color.beansGlassFill, in: Circle())
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(artist?.name ?? artistName)
+                Text(artistDisplayName)
                     .font(BeansFont.appFont(20, .bold))
                     .foregroundStyle(Color.beansLabel)
                     .lineLimit(1)
@@ -205,6 +205,17 @@ struct ArtistHomeSheet: View {
     // MARK: - 简介 / tab / 专辑列表 / 分页
 
     /// 歌手简介优先取酷狗 singer/info 的 profile（那段干净介绍），没有就不显示。
+    /// 页面标题用的歌手名：拿不到接口数据时，也不要整串「周杰伦、Hosea、Alan柯有伦」糊上去
+    private var artistDisplayName: String {
+        if let name = artist?.name, !name.isEmpty { return name }
+        let raw = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = raw.components(separatedBy: CharacterSet(charactersIn: "、/／&＆,，"))
+        if let first = parts.first?.trimmingCharacters(in: .whitespacesAndNewlines), !first.isEmpty {
+            return first
+        }
+        return raw
+    }
+
     /// 头部那行小字：单曲数 / 专辑数（酷狗接口给的真实总数，不是已加载条数）
     private var artistStatLine: String {
         var parts: [String] = []
@@ -752,10 +763,13 @@ struct ArtistHomeSheet: View {
         errorMessage = nil
         if artistSource == .kugou {
             await loadKugouArtist()
-        } else if let kugouID = await resolveKugouSingerIDByName() {
+        } else if let matched = await resolveKugouArtistByName() {
             // QQ / 网易云等等进来的歌手，也统一用酷狗这套库：
             // 按名字在酷狗找到人之后，资料、单曲、专辑全走酷狗。
-            await loadKugouArtist(singerIDOverride: kugouID)
+            // 多歌手拼接的名字（“周杰伦、Hosea、Alan柯有伦”）也只显示主歌手。
+            artist = matched
+            kugouResolvedID = matched.id
+            await loadKugouArtist(singerIDOverride: matched.id)
         } else if artistSource == .qq {
             await loadQQArtist()
         } else if artistSource == .kuwo || artistSource == .migu {
@@ -873,7 +887,7 @@ struct ArtistHomeSheet: View {
             kugouResolvedID = override
             resolvedArtist = Artist(
                 id: override,
-                name: artistName,
+                name: artist?.name ?? artistName,
                 coverURL: artist?.coverURL,
                 source: .kugou
             )
@@ -949,13 +963,54 @@ struct ArtistHomeSheet: View {
 
     /// 其它平台进来的歌手：按名字去酷狗找人，名字能对上才用。
     /// 对不上就返回 nil，让调用方退回原来那个平台的逻辑，避免张冠李戴。
-    private func resolveKugouSingerIDByName() async -> String? {
-        let target = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !target.isEmpty else { return nil }
-        if let cached = kugouResolvedID, !cached.isEmpty { return cached }
-        guard let candidates = try? await KugouMusicAPI.shared.searchArtists(keyword: target, limit: 8) else {
-            return nil
+    /// 其它平台进来的歌手：按名字去酷狗找人，名字能对上才用。
+    /// 对不上就返回 nil，让调用方退回原来那个平台的逻辑，避免张冠李戴。
+    private func resolveKugouArtistByName() async -> Artist? {
+        let raw = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        if let cached = kugouResolvedID, !cached.isEmpty {
+            return Artist(id: cached, name: artist?.name ?? raw, coverURL: artist?.coverURL, source: .kugou)
         }
+        for keyword in artistNameCandidates() {
+            guard let candidates = try? await KugouMusicAPI.shared.searchArtists(keyword: keyword, limit: 10) else {
+                continue
+            }
+            let target = keyword.lowercased()
+            let exact = candidates.first {
+                $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == target
+            }
+            let fuzzy = candidates.first {
+                $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().contains(target)
+            }
+            guard let match = exact ?? fuzzy else { continue }
+            let cleaned = match.id.replacingOccurrences(of: "kugou-", with: "")
+            guard !cleaned.isEmpty else { continue }
+            return Artist(
+                id: cleaned,
+                name: match.name,
+                coverURL: match.coverURL ?? artist?.coverURL,
+                source: .kugou
+            )
+        }
+        return nil
+    }
+
+    /// 歌曲里的歌手字段经常是「周杰伦、Hosea、Alan柯有伦」这种拼接串，
+    /// 直接用整串去搜什么也搜不到，所以要拆开一个个试（整串优先）。
+    private func artistNameCandidates() -> [String] {
+        let raw = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        var results = [raw]
+        var parts = [raw]
+        for separator in ["、", "/", "／", "&", "＆", ",", "，", " feat. ", " feat ", "feat.", " ft. ", " x ", " X "] {
+            parts = parts.flatMap { $0.components(separatedBy: separator) }
+        }
+        for part in parts {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, trimmed.count <= 20, !results.contains(trimmed) else { continue }
+            results.append(trimmed)
+        }
+        return results
+    }
         let normalizedTarget = target.lowercased()
         let exact = candidates.first { item in
             let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

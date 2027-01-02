@@ -37,6 +37,14 @@ final class DiscoverCache {
     private var store: [String: Snapshot] = [:]
 
     private init() {
+        // 新碟上架换了数据源（原来那份几十年不更新的榜单），
+        // 老缓存留着会继续显示旧的几张碟，所以版本一变就整份清掉。
+        let albumVersionKey = "beans.discover.cache.album.version"
+        let albumVersion = 2
+        if UserDefaults.standard.integer(forKey: albumVersionKey) != albumVersion {
+            UserDefaults.standard.removeObject(forKey: storageKey)
+            UserDefaults.standard.set(albumVersion, forKey: albumVersionKey)
+        }
         guard let data = UserDefaults.standard.data(forKey: storageKey),
               let snapshots = try? JSONDecoder().decode([String: Snapshot].self, from: data) else {
             UserDefaults.standard.set(qishuiSnapshotVersion, forKey: qishuiSnapshotVersionKey)

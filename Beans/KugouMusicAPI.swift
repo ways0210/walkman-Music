@@ -431,6 +431,9 @@ final class KugouMusicAPI {
     /// 加载独立的专辑列表；推荐歌曲仅作为接口不可用时的兜底。
     func newAlbums(limit: Int = 18) async throws -> [Album] {
         let target = min(max(limit, 1), 50)
+        if let fresh = try? await newAlbumsFromRanking(limit: target), !fresh.isEmpty {
+            return fresh
+        }
         if let direct = try? await independentAlbumList(limit: target), !direct.isEmpty {
             return direct
         }
@@ -442,6 +445,52 @@ final class KugouMusicAPI {
             guard seen.insert(key).inserted else { return nil }
             return Album(id: "kugou-\(key)", name: song.album, artistName: song.artists, coverURL: song.coverURL, source: .kugou, trackCount: nil)
         }.prefix(target).map { $0 }
+    }
+
+    /// 新碟上架：酷狗专辑榜「年度最新」接口，返回的是真在发的碟。
+    /// 不走 upstreamBaseParams，这个接口的 appid / clientver / 签名 salt 都是另一套。
+    private func newAlbumsFromRanking(limit: Int) async throws -> [Album] {
+        let auth = KugouMusicAuth.shared
+        var params: [String: String] = [
+            "srcappid": "2919",
+            "clientver": "20949",
+            "clienttime": "\(Int(Date().timeIntervalSince1970 * 1000))",
+            "mid": auth.mid,
+            "uuid": auth.mid,
+            "dfid": auth.dfid,
+            "appid": "1000",
+            "year": "",
+        ]
+        params["signature"] = upstreamAndroidSignature(params: params, data: "", salt: albumRankSignSalt)
+        var components = URLComponents(string: "\(gateway)/zhuanjidata/v3/album_ranking_list/year")!
+        components.queryItems = params
+            .sorted { $0.key < $1.key }
+            .map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = components.url else { throw NetEaseError.network }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        let data = json["data"] as? [String: Any] ?? [:]
+        let rows = data["list"] as? [[String: Any]] ?? []
+        let albums: [Album] = rows.compactMap { item in
+            let albumID = Self.string(item["albumid"])
+            let name = Self.clean(Self.string(item["albumname"]))
+            guard !albumID.isEmpty, !name.isEmpty else { return nil }
+            let coverString = Self.normalizeURL(Self.string(item["img"]).replacingOccurrences(of: "{size}", with: "400"))
+            let published = Self.clean(Self.string(item["publish_time"] ?? item["publishtime"]))
+            let date = published.count >= 10 ? String(published.prefix(10)) : published
+            return Album(
+                id: albumID,
+                name: name,
+                artistName: Self.clean(Self.string(item["singername"])),
+                coverURL: URL(string: coverString),
+                source: .kugou,
+                trackCount: nil,
+                releaseDate: date.isEmpty ? nil : date
+            )
+        }
+        // 接口顺序是榜位，按发行时间从新到旧排一遍，正在发的碟排最前面
+        let sorted = albums.sorted { ($0.releaseDate ?? "") > ($1.releaseDate ?? "") }
+        BeansLogger.shared.log("酷狗新碟上架：返回 \(sorted.count) 张", level: .debug)
+        return Array(sorted.prefix(max(limit, 1)))
     }
 
     /// 加载独立歌手列表；不从推荐歌曲字段拼接歌手。
@@ -821,6 +870,54 @@ final class KugouMusicAPI {
 
     /// 歌手专辑分页（mobilecdn singer/album）。
     func singerAlbumPage(singerID: String, page: Int = 1, limit: Int = 20) async throws -> KugouSingerAlbumPage {
+        if let viaGateway = try? await singerAlbumPageViaGateway(singerID: singerID, page: page, limit: limit),
+           !viaGateway.albums.isEmpty {
+            return viaGateway
+        }
+        return try await singerAlbumPageViaMobileCDN(singerID: singerID, page: page, limit: limit)
+    }
+
+    /// 歌手专辑列表（酷狗 App 同款网关接口，游客态可用，返回顺序本身就是最新在前）
+    private func singerAlbumPageViaGateway(singerID: String, page: Int, limit: Int) async throws -> KugouSingerAlbumPage {
+        let target = min(max(limit, 1), 40)
+        let response = try await upstreamRequest(
+            "/ocean/v6/singer/album",
+            params: [
+                "singerid": singerID,
+                "page": "\(max(page, 1))",
+                "pagesize": "\(target)",
+                "sort": "1",
+            ],
+            includeAuth: false
+        )
+        let data = response.json["data"] as? [String: Any] ?? [:]
+        let total = Self.int(data["total"])
+        let rows = data["info"] as? [[String: Any]] ?? []
+        let albums: [Album] = rows.compactMap { item in
+            let albumID = Self.string(item["albumid"] ?? item["album_id"])
+            let name = Self.clean(Self.string(item["albumname"] ?? item["album_name"]))
+            guard !albumID.isEmpty, !name.isEmpty else { return nil }
+            let coverString = Self.normalizeURL(
+                Self.string(item["imgurl"] ?? item["img_url"]).replacingOccurrences(of: "{size}", with: "480")
+            )
+            let published = Self.clean(Self.string(item["publishtime"] ?? item["publish_time"]))
+            let date = published.count >= 10 ? String(published.prefix(10)) : published
+            let trackCount = Self.int(item["songcount"] ?? item["song_count"])
+            return Album(
+                id: albumID,
+                name: name,
+                artistName: Self.clean(Self.string(item["singername"] ?? item["singer_name"])),
+                coverURL: URL(string: coverString),
+                source: .kugou,
+                trackCount: trackCount > 0 ? trackCount : nil,
+                releaseDate: date.isEmpty ? nil : date
+            )
+        }
+        BeansLogger.shared.log("酷狗歌手专辑（网关）：singer=\(singerID) page=\(page) 返回 \(albums.count) 张 / 共 \(total)", level: .debug)
+        return KugouSingerAlbumPage(albums: albums, total: max(total, albums.count))
+    }
+
+    private func singerAlbumPageViaMobileCDN(singerID: String, page: Int, limit: Int) async throws -> KugouSingerAlbumPage {
         let target = min(max(limit, 1), 100)
         var components = URLComponents(string: "http://mobilecdn.kugou.com/api/v3/singer/album")!
         components.queryItems = [
@@ -2268,13 +2365,14 @@ final class KugouMusicAPI {
         params: [String: String] = [:],
         data: [String: Any]? = nil,
         headers: [String: String] = [:],
-        includeAuth: Bool = true
+        includeAuth: Bool = true,
+        signSalt: String? = nil
     ) async throws -> RawResponse {
         let body = try data.map { try JSONSerialization.data(withJSONObject: $0) }
         var final = upstreamBaseParams(includeAuth: includeAuth)
         params.forEach { final[$0.key] = $0.value }
         let bodyString = body.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        final["signature"] = upstreamAndroidSignature(params: final, data: bodyString)
+        final["signature"] = upstreamAndroidSignature(params: final, data: bodyString, salt: signSalt)
         var requestHeaders = upstreamHeaders(extra: headers)
         if body != nil, requestHeaders["Content-Type"] == nil {
             requestHeaders["Content-Type"] = "application/json"
@@ -2367,10 +2465,14 @@ final class KugouMusicAPI {
         return "\(androidSignKey)\(body)\(data)\(androidSignKey)".kgMD5Hex
     }
 
-    private func upstreamAndroidSignature(params: [String: String], data: String) -> String {
+    private func upstreamAndroidSignature(params: [String: String], data: String, salt: String? = nil) -> String {
         let body = params.keys.sorted().map { "\($0)=\(params[$0] ?? "")" }.joined()
-        return "\(upstreamSignSalt)\(body)\(data)\(upstreamSignSalt)".kgMD5Hex
+        let key = salt ?? upstreamSignSalt
+        return "\(key)\(body)\(data)\(key)".kgMD5Hex
     }
+
+    /// 专辑榜那套接口用的是酷狗另一个签名 salt，跟主网关不一样
+    private let albumRankSignSalt = "NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt"
 
     private func webSignature(params: [String: String]) -> String {
         let body = params.keys.sorted().map { "\($0)=\(params[$0] ?? "")" }.joined()

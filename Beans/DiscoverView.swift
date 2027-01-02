@@ -188,7 +188,7 @@ struct DiscoverView: View {
                                             .sectionEntrance(delay: 0)
                                     }
                                 case "新碟上架":
-                                    if source != .qq, !newAlbums.isEmpty {
+                                    if !newAlbums.isEmpty {
                                         newAlbumsSection
                                             .sectionEntrance(delay: 0.04)
                                     }
@@ -2099,6 +2099,8 @@ struct DiscoverView: View {
     private func fetchSnapshot(for source: SearchProvider, neteaseCat: String) async throws -> DiscoverCache.Snapshot {
         var snapshot = DiscoverCache.Snapshot()
         snapshot.savedAt = Date()
+        // 新碟上架统一用酷狗那份（真实在发的新碟），不再跟着当前音源走
+        async let kugouFreshAlbums: [Album]? = try? await KugouMusicAPI.shared.newAlbums(limit: 18)
         switch source {
         case .qq:
             async let a: [Song] = (try? await QQMusicAPI.shared.recommendSongs(limit: 30)) ?? []
@@ -2143,6 +2145,9 @@ struct DiscoverView: View {
             // of the generic music精选 page.
             snapshot.dailySongs = []
             snapshot.personalized = []
+        }
+        if let fresh = await kugouFreshAlbums, !fresh.isEmpty {
+            snapshot.newAlbums = fresh
         }
         return snapshot
     }
