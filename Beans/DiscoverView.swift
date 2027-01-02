@@ -147,6 +147,8 @@ struct DiscoverView: View {
                 // 主页背景：壁纸/背景色永远在发现页生效（homeMode），同步开启时其他页面也生效
                 GlassBackdrop(customColor: theme.customBackground, homeMode: true, wallpaperBlur: CGFloat(homeWallpaperBlur))
             }
+            // 顶上一道光，让整页不至于是一张白纸
+            BeansAmbientGlow()
             // 实例级 UITabBar 清透风格（固定全透明，无需调节）
             TabBarAppearanceConfigurator()
             if #unavailable(iOS 16.0) {

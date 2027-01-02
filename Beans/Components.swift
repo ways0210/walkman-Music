@@ -1579,10 +1579,16 @@ struct EmptyStateView: View {
     let text: String
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 44, weight: .light))
-                .foregroundStyle(Color.beansComment)
+        VStack(spacing: 14) {
+            // 空态别只剩一行灰字：图标垫一层很淡的主题色，跟着配色走
+            ZStack {
+                Circle()
+                    .fill(Color.beansAmber.opacity(0.10))
+                    .frame(width: 76, height: 76)
+                Image(systemName: icon)
+                    .font(.system(size: 30, weight: .regular))
+                    .foregroundStyle(Color.beansAmber.opacity(0.78))
+            }
             Text(LocalizedStringKey(text))
                 .font(BeansFont.appFont(14))
                 .foregroundStyle(Color.beansComment)
@@ -1961,3 +1967,45 @@ struct ToastView: View {
     }
 }
 
+
+// MARK: - 顶部氛围光
+
+/// 页面顶上铺一层极淡的主题色，往下慢慢淡掉。
+/// 目的是让"白纸一样的首页"有点空气感，不是加装饰画：
+/// 只用到当前强调色的 10% 出头，换了配色主题它会跟着变。
+/// 用户自己设了静态壁纸时不出现——壁纸上再盖一层颜色只会糊。
+struct BeansAmbientGlow: View {
+    @EnvironmentObject private var theme: ThemeStore
+    @Environment(\.colorScheme) private var colorScheme
+    var strength: Double = 1
+
+    private var hasWallpaper: Bool {
+        colorScheme == .dark
+            ? !theme.backgroundImagePathDark.isEmpty
+            : !theme.backgroundImagePathLight.isEmpty
+    }
+
+    var body: some View {
+        Group {
+            if hasWallpaper {
+                Color.clear
+            } else {
+                VStack(spacing: 0) {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Color.beansAmber.opacity((colorScheme == .dark ? 0.20 : 0.13) * strength), location: 0),
+                            .init(color: Color.beansAmber.opacity((colorScheme == .dark ? 0.07 : 0.05) * strength), location: 0.45),
+                            .init(color: .clear, location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: 330)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
+    }
+}

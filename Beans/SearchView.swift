@@ -517,6 +517,7 @@ struct SearchView: View {
             if !usesSharedRootBackdrop {
                 GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil)
             }
+            BeansAmbientGlow(strength: 0.8)
             TabBarAppearanceConfigurator()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -541,6 +542,7 @@ struct SearchView: View {
             if !usesSharedRootBackdrop {
                 GlassBackdrop(customColor: theme.backgroundSyncAll ? theme.customBackground : nil)
             }
+            BeansAmbientGlow(strength: 0.8)
             TabBarAppearanceConfigurator()
             VStack(spacing: 0) {
                 legacyHeaderTitle
