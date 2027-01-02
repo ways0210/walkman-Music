@@ -477,7 +477,7 @@ struct ProfileView: View {
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(group.tint)
                     .frame(width: 34, height: 34)
-                    .background(group.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(group.tint.opacity(0.18), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(group.title)
                         .font(BeansFont.appFont(14, .semibold))

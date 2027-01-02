@@ -403,8 +403,13 @@ struct BeansGlass<S: Shape>: View {
                             // 纯清玻璃有个毛病：背后采样不到东西时（纯色背景、
                             // 滚动中被裁掉的那几帧）会直接露出黑块或白块。
                             // 先垫一层极淡的底色，再上玻璃，就再也不花了。
+                            // 浅色模式原来只垫了 22% 的玻璃底色，在浅色壁纸/浅粉背景上
+                            // 卡片和背景几乎同色，一屏看下来就只剩文字。这里给足白底，
+                            // 卡片才立得起来（深色模式保持不变）。
                             shape
-                                .fill(Color.beansGlassFill.opacity(colorScheme == .dark ? 0.30 : 0.22))
+                                .fill(colorScheme == .dark
+                                      ? Color.beansGlassFill.opacity(0.30)
+                                      : Color.white.opacity(0.62))
                             shape
                                 .fill(.clear)
                                 .glassEffect(.clear, in: shape)
@@ -451,6 +456,12 @@ struct BeansGlass<S: Shape>: View {
                 }
             }
         }
+        .shadow(
+            color: cheap ? .clear : Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06),
+            radius: cheap ? 0 : 10,
+            x: 0,
+            y: cheap ? 0 : 3
+        )
         // iOS 26 的玻璃容器只负责绘制背景，不能拦截设置控件的触摸。
         .allowsHitTesting(false)
     }
