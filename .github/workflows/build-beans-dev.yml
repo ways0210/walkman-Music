@@ -23,7 +23,10 @@ permissions:
 
 jobs:
   build-ipa:
-    runs-on: macos-15-intel
+    # macos-15 是 Apple 芯片（arm64）的机器，同样装着 Xcode 26.3。
+    # Intel 机器上编 Swift 慢一倍多，同样的代码在这儿能省下一半编译时间。
+    # 万一换机器后出现莫名其妙的编译错误，把这一行改回 macos-15-intel 单独排查。
+    runs-on: macos-15
     # 正常 37–40 分钟；卡死的时候别一直占着，超时直接判失败
     timeout-minutes: 90
     steps:
@@ -67,6 +70,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
+            DEBUG_INFORMATION_FORMAT=dwarf \
             build 2>&1 | tee xcodebuild.log
 
       # 编译挂了就把错误行直接打在构建页面上，不用再去下整份日志翻

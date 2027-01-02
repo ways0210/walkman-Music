@@ -411,6 +411,14 @@ struct BeansGlass<S: Shape>: View {
                             shape
                                 .fill(theme.liquidGlassTint.opacity(liquidTintOpacity))
                                 .allowsHitTesting(false)
+                            // 玻璃边缘高光：浅色背景上玻璃和背景几乎同色，卡片会“糊”在底上，
+                            // 补一道极细的白边，边界立刻清楚，观感也精致一些。不消耗性能。
+                            shape
+                                .stroke(
+                                    Color.white.opacity(colorScheme == .dark ? 0.16 : 0.42),
+                                    lineWidth: 0.6
+                                )
+                                .allowsHitTesting(false)
                         }
                     }
                 } else {
@@ -421,6 +429,12 @@ struct BeansGlass<S: Shape>: View {
                                 .fill(liquidGlassColor.opacity(liquidTintOpacity))
                                 .allowsHitTesting(false)
                         }
+                        shape
+                            .stroke(
+                                Color.white.opacity(colorScheme == .dark ? 0.14 : 0.38),
+                                lineWidth: 0.6
+                            )
+                            .allowsHitTesting(false)
                     }
                 }
             } else {

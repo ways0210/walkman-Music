@@ -295,7 +295,13 @@ struct LiveTVView: View {
             .padding(.vertical, 6)
             .background(favoritesOnly
                         ? Color.beansAmber
-                        : Color(.secondarySystemGroupedBackground))
+                        : Color.beansAmber.opacity(0.10))
+            .overlay(
+                Capsule().stroke(
+                    Color.beansAmber.opacity(favoritesOnly ? 0 : 0.18),
+                    lineWidth: 0.6
+                )
+            )
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -312,7 +318,13 @@ struct LiveTVView: View {
                 .padding(.vertical, 6)
                 .background(groupFilter == group
                             ? Color.beansAmber
-                            : Color(.secondarySystemGroupedBackground))
+                            : Color.beansAmber.opacity(0.10))
+                .overlay(
+                    Capsule().stroke(
+                        Color.beansAmber.opacity(groupFilter == group ? 0 : 0.18),
+                        lineWidth: 0.6
+                    )
+                )
                 .clipShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -813,8 +825,10 @@ struct LiveTVPlayerView: View {
             model.player.volume = 1
             if isFullScreen {
                 isFullScreen = false
-                MVScreenOrientation.set(.portrait)
             }
+            // 直播页本身永远是竖屏页面，退出时不管走哪条路都补一次转屏，
+            // 免得「全屏中点叉」以外的退出方式也把 App 留在横屏。
+            MVScreenOrientation.set(.portrait)
             PlayerScreenAwakeCenter.shared.setForced(false)
         }
         .onChange(of: model.isPaused) { paused in
@@ -917,9 +931,27 @@ struct LiveTVPlayerView: View {
             if !isFullScreen || fullChrome {
                 HStack(spacing: 12) {
                     Button {
-                        model.stop()
-                        if isFullScreen { MVScreenOrientation.set(.portrait) }
-                        dismiss()
+                        // 全屏时直接 dismiss 会把「转回竖屏」的请求一起打断：请求发出后
+                        // 页面正在关闭动画里，系统直接忽略，结果整个 App 卡在横屏，
+                        // 得切后台或者再进一次直播才行。所以先把界面退回竖屏布局、
+                        // 等转屏落定，再关页面。
+                        if isFullScreen {
+                            model.stop()
+                            chromeTimer?.cancel()
+                            showChannelPicker = false
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                isFullScreen = false
+                                fullChrome = true
+                            }
+                            MVScreenOrientation.set(.portrait)
+                            Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 420_000_000)
+                                dismiss()
+                            }
+                        } else {
+                            model.stop()
+                            dismiss()
+                        }
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 15, weight: .semibold))

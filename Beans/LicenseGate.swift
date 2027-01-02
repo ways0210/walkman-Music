@@ -448,7 +448,7 @@ struct LicenseGateView: View {
         case .offline: return "需要联网验证一次"
         case .trialUsed: return "试用已经用过了"
         case .codeInvalid: return "卡密不对"
-        case .codeUsed: return "这张卡密已经用过了"
+        case .codeUsed: return "这张卡密绑在别的手机上了"
         case .tooMany: return "试错太多了"
         case nil: return "正在验证"
         }
@@ -472,7 +472,7 @@ struct LicenseGateView: View {
         case .codeInvalid:
             return "这串卡密校验不过，检查一下有没有多输或少输字符，注意区分 O 和 0、I 和 1。"
         case .codeUsed:
-            return "这张卡密已经在别的设备上激活过了。一张卡对应一台设备，换一张试试。"
+            return "这张卡密已经绑在另一台手机上了，一张卡只对应一台设备。换手机的话，把上面的设备码和这张卡密发给作者解绑——解绑之后在新手机上重新输入同一张卡密就能继续用，剩余天数接着算，不会重新起算。"
         case .tooMany:
             return "短时间内输错的次数有点多，等十来分钟再试一次就行。"
         case nil:
