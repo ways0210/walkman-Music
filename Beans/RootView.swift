@@ -1835,10 +1835,11 @@ private struct GlassTabBar: View {
     }
 
     private var selectionPill: some View {
+        // 选中块也染一点主题色：光换图标颜色不够明显，换个主题像没换
         Capsule(style: .continuous)
             .fill(colorScheme == .dark
-                  ? Color.white.opacity(0.10)
-                  : Color.black.opacity(0.075))
+                  ? Color.beansAmber.opacity(0.18)
+                  : Color.beansAmber.opacity(0.13))
     }
 
     private func index(for x: CGFloat, cellW: CGFloat, count: Int) -> Int {
@@ -2064,6 +2065,28 @@ struct TabBarAppearanceConfigurator: UIViewControllerRepresentable {
         tabBar.scrollEdgeAppearance = appearance
         tabBar.tintColor = UIColor.beansAmber
         tabBar.isTranslucent = true
+    }
+
+    /// 换主题 / 跟随封面之后，系统 tabBar 的选中色得手动重设一次，
+    /// 否则底栏和搜索图标会一直停在 App 启动时那套颜色。
+    static func refreshTintGlobally() {
+        let apply = {
+            let accent = UIColor.beansAmber
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    window.rootViewController?.tabBarController?.tabBar.tintColor = accent
+                    if let tabBar = window.rootViewController?.tabBarController?.tabBar {
+                        tabBar.setNeedsLayout()
+                    }
+                }
+            }
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
+        }
     }
 
     private static func installHomeLongPress(on tabBar: UITabBar, coordinator: Coordinator) {

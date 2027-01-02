@@ -245,7 +245,7 @@ private struct PlayerTransportButton: View {
         } label: {
             Image(systemName: icon)
                 .font(.system(size: 15, weight: weight))
-                .foregroundStyle(.primary)
+                .foregroundStyle(Color.beansAmber)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

@@ -581,6 +581,7 @@ final class ThemeStore: ObservableObject {
         guard accent != newAccent else { return }
         accent = newAccent
         UserDefaults.standard.set(newAccent.rawValue, forKey: AccentTheme.key)
+        NotificationCenter.default.post(name: .beansAccentChanged, object: nil)
     }
 
     /// 自定义强调色（色盘选色）
@@ -588,6 +589,7 @@ final class ThemeStore: ObservableObject {
         let normalized = hex?.isEmpty == true ? nil : hex
         customAccentHex = normalized
         UserDefaults.standard.set(normalized ?? "", forKey: customAccentKey)
+        NotificationCenter.default.post(name: .beansAccentChanged, object: nil)
     }
 
     func clearCustomAccent() {

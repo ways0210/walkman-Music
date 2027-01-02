@@ -106,6 +106,10 @@ struct BeansApp: App {
             }
             .background(BeansScrollFadeProbe())
             .environment(\.locale, Locale(identifier: languageRaw))
+            .onReceive(NotificationCenter.default.publisher(for: .beansAccentChanged)) { _ in
+                // 系统底栏的选中色是启动时设的，换主题后要补一刀
+                TabBarAppearanceConfigurator.refreshTintGlobally()
+            }
             .onReceive(NotificationCenter.default.publisher(for: .beansEasterEggRequested)) { _ in
                 guard !showEasterEgg else { return }
                 withAnimation(.easeInOut(duration: 0.2)) {

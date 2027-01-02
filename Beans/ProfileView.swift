@@ -539,9 +539,9 @@ struct ProfileView: View {
             HStack(spacing: 12) {
                 Image(systemName: "internaldrive.fill")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color.beansSage)
+                    .foregroundStyle(Color.beansAmber)
                     .frame(width: 34, height: 34)
-                    .background(Color.beansSage.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .background(Color.beansAmber.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text("本地歌曲")
                         .font(BeansFont.appFont(14, .semibold))
@@ -1641,12 +1641,14 @@ enum SettingsGroupFocus: String, Identifiable, Hashable {
         }
     }
 
+    /// 一律跟着配色主题走：只用强调色的不同深浅做区分，
+    /// 写死红色的话换了主题这几格还是红的，看着就割裂。
     var tint: Color {
         switch self {
         case .account: return Color.beansAmber
-        case .theme: return Color(red: 0.87, green: 0.42, blue: 0.40)
-        case .playback: return Color(red: 0.82, green: 0.30, blue: 0.30)
-        case .backup: return Color(red: 0.85, green: 0.35, blue: 0.35)
+        case .theme: return Color.beansAmber.opacity(0.92)
+        case .playback: return Color.beansAmber.opacity(0.84)
+        case .backup: return Color.beansAmber.opacity(0.76)
         }
     }
 }
