@@ -874,7 +874,10 @@ final class KugouMusicAPI {
                 "is_thumb": "1",
                 "showtype": "2",
                 "with_discuss": "0",
-            ]
+            ],
+            // 这个接口带 token 会校验登录态（token 过期就回「请先登录」），
+            // 游客态本来就能拿全量，所以这里刻意不带 token。
+            includeAuth: false
         )
         let data = response.json["data"] as? [String: Any] ?? [:]
         let enu = data["enu_list"] as? [String: Any] ?? [:]
@@ -2264,10 +2267,11 @@ final class KugouMusicAPI {
         method: String = "GET",
         params: [String: String] = [:],
         data: [String: Any]? = nil,
-        headers: [String: String] = [:]
+        headers: [String: String] = [:],
+        includeAuth: Bool = true
     ) async throws -> RawResponse {
         let body = try data.map { try JSONSerialization.data(withJSONObject: $0) }
-        var final = upstreamBaseParams()
+        var final = upstreamBaseParams(includeAuth: includeAuth)
         params.forEach { final[$0.key] = $0.value }
         let bodyString = body.flatMap { String(data: $0, encoding: .utf8) } ?? ""
         final["signature"] = upstreamAndroidSignature(params: final, data: bodyString)
@@ -2286,7 +2290,7 @@ final class KugouMusicAPI {
         )
     }
 
-    private func upstreamBaseParams() -> [String: String] {
+    private func upstreamBaseParams(includeAuth: Bool = true) -> [String: String] {
         let auth = KugouMusicAuth.shared
         var params: [String: String] = [
             "dfid": auth.dfid,
@@ -2296,7 +2300,9 @@ final class KugouMusicAPI {
             "clientver": upstreamClientVersion,
             "clienttime": "\(Int(Date().timeIntervalSince1970))",
         ]
-        if auth.isLoggedIn {
+        // 有些网关接口一旦带 token 就会校验登录态（token 过期时直接回「请先登录」），
+        // 这类游客也能用的接口要显式传 includeAuth: false。
+        if includeAuth, auth.isLoggedIn {
             params["token"] = auth.token
             params["userid"] = auth.userId
         }

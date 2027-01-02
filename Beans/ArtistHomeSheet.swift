@@ -77,6 +77,9 @@ struct ArtistHomeSheet: View {
     @State private var loadedSongPage = 1
     @State private var loadedAlbumPage = 0
     @State private var introExpanded = false
+    /// 其它平台（QQ / 网易云…）进来的歌手，按名字在酷狗找到的 singerid。
+    /// 找到之后整页都用酷狗这套资料 / 单曲 / 专辑。
+    @State private var kugouResolvedID: String?
     @State private var didStartLoad = false
     /// 下载入口是否显示：统一由远程配置 downloads.playlist 控制
     private var downloadFeatureUnlocked: Bool { DownloadEntranceGate.playlist }
@@ -176,7 +179,7 @@ struct ArtistHomeSheet: View {
     private var artistHeader: some View {
         if immersiveDetail {
             BeansImmersiveDetailHeader(coverURL: artist?.coverURL, title: artist?.name ?? artistName,
-                                      metadata: "热门歌曲 \(hotSongs.count) 首 · 专辑 \(albums.count) 张", portrait: true)
+                                      metadata: artistStatLine, portrait: true)
         } else {
         HStack(spacing: 14) {
             BeansAvatarView(remoteURL: artist?.coverURL, size: 72)
@@ -189,7 +192,7 @@ struct ArtistHomeSheet: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                Text(beansLocalized("热门歌曲 \(hotSongs.count) 首 · 专辑 \(albums.count) 张", "Popular songs: \(hotSongs.count) · Albums: \(albums.count)"))
+                Text(artistStatLine)
                     .font(BeansFont.appFont(12))
                     .foregroundStyle(Color.beansComment)
             }
@@ -202,6 +205,17 @@ struct ArtistHomeSheet: View {
     // MARK: - 简介 / tab / 专辑列表 / 分页
 
     /// 歌手简介优先取酷狗 singer/info 的 profile（那段干净介绍），没有就不显示。
+    /// 头部那行小字：单曲数 / 专辑数（酷狗接口给的真实总数，不是已加载条数）
+    private var artistStatLine: String {
+        var parts: [String] = []
+        let songs = songTotal > 0 ? songTotal : hotSongs.count
+        let albumCount = albumTotal > 0 ? albumTotal : albums.count
+        if songs > 0 { parts.append("单曲 \(songs)") }
+        if albumCount > 0 { parts.append("专辑 \(albumCount)") }
+        if let info = singerInfo, info.mvCount > 0 { parts.append("MV \(info.mvCount)") }
+        return parts.joined(separator: " · ")
+    }
+
     private var singerIntroText: String? {
         if let info = singerInfo, !info.intro.isEmpty { return info.intro }
         return nil
@@ -442,6 +456,7 @@ struct ArtistHomeSheet: View {
 
     /// 当前页面对应的酷狗歌手 ID（可能来自 Artist.id，也可能带 kugou- 前缀）
     private var kugouSingerID: String? {
+        if let resolved = kugouResolvedID, !resolved.isEmpty { return resolved }
         guard let raw = artist?.id ?? artistID, !raw.isEmpty else { return nil }
         if raw.hasPrefix("qq-") || raw.hasPrefix("netease-") { return nil }
         let trimmed = raw.replacingOccurrences(of: "kugou-", with: "")
@@ -735,10 +750,14 @@ struct ArtistHomeSheet: View {
             loading = true
         }
         errorMessage = nil
-        if artistSource == .qq {
-            await loadQQArtist()
-        } else if artistSource == .kugou {
+        if artistSource == .kugou {
             await loadKugouArtist()
+        } else if let kugouID = await resolveKugouSingerIDByName() {
+            // QQ / 网易云等等进来的歌手，也统一用酷狗这套库：
+            // 按名字在酷狗找到人之后，资料、单曲、专辑全走酷狗。
+            await loadKugouArtist(singerIDOverride: kugouID)
+        } else if artistSource == .qq {
+            await loadQQArtist()
         } else if artistSource == .kuwo || artistSource == .migu {
             await loadAdditionalCatalogArtist()
         } else {
@@ -848,9 +867,17 @@ struct ArtistHomeSheet: View {
 
     /// 酷狗歌手主页优先走作者歌曲接口，再补 `singer/song` 和综合搜索结果，
     /// 避免部分歌手页只停在首批 19 首。
-    private func loadKugouArtist() async {
+    private func loadKugouArtist(singerIDOverride: String? = nil) async {
         let resolvedArtist: Artist?
-        if let artistID,
+        if let override = singerIDOverride, !override.isEmpty {
+            kugouResolvedID = override
+            resolvedArtist = Artist(
+                id: override,
+                name: artistName,
+                coverURL: artist?.coverURL,
+                source: .kugou
+            )
+        } else if let artistID,
            !artistID.isEmpty,
            !artistID.hasPrefix("qq-") {
             let rawID = artistID.replacingOccurrences(of: "kugou-", with: "")
@@ -861,8 +888,8 @@ struct ArtistHomeSheet: View {
         if let resolvedArtist {
             artist = resolvedArtist
         }
-        let identity = (resolvedArtist?.id ?? artist?.id ?? artistID ?? "")
-            .replacingOccurrences(of: "kugou-", with: "")
+        let identity = singerIDOverride
+            ?? (resolvedArtist?.id ?? artist?.id ?? artistID ?? "").replacingOccurrences(of: "kugou-", with: "")
         guard !identity.isEmpty, !identity.hasPrefix("qq-"), !identity.hasPrefix("netease-") else {
             loading = false
             return
@@ -918,6 +945,31 @@ struct ArtistHomeSheet: View {
             level: .debug
         )
         loading = false
+    }
+
+    /// 其它平台进来的歌手：按名字去酷狗找人，名字能对上才用。
+    /// 对不上就返回 nil，让调用方退回原来那个平台的逻辑，避免张冠李戴。
+    private func resolveKugouSingerIDByName() async -> String? {
+        let target = artistName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else { return nil }
+        if let cached = kugouResolvedID, !cached.isEmpty { return cached }
+        guard let candidates = try? await KugouMusicAPI.shared.searchArtists(keyword: target, limit: 8) else {
+            return nil
+        }
+        let normalizedTarget = target.lowercased()
+        let exact = candidates.first { item in
+            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return name == normalizedTarget
+        }
+        let fuzzy = candidates.first { item in
+            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return name.contains(normalizedTarget) || normalizedTarget.contains(name)
+        }
+        guard let match = exact ?? fuzzy,
+              let id = Optional(match.id), !id.isEmpty else { return nil }
+        let cleaned = id.replacingOccurrences(of: "kugou-", with: "")
+        guard !cleaned.isEmpty else { return nil }
+        return cleaned
     }
 
     /// 补充目录没有独立的歌手详情接口时，使用同源歌曲搜索构建歌手页，
