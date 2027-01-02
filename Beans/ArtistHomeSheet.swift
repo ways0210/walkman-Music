@@ -1011,21 +1011,6 @@ struct ArtistHomeSheet: View {
         }
         return results
     }
-        let normalizedTarget = target.lowercased()
-        let exact = candidates.first { item in
-            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return name == normalizedTarget
-        }
-        let fuzzy = candidates.first { item in
-            let name = item.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return name.contains(normalizedTarget) || normalizedTarget.contains(name)
-        }
-        guard let match = exact ?? fuzzy,
-              let id = Optional(match.id), !id.isEmpty else { return nil }
-        let cleaned = id.replacingOccurrences(of: "kugou-", with: "")
-        guard !cleaned.isEmpty else { return nil }
-        return cleaned
-    }
 
     /// 补充目录没有独立的歌手详情接口时，使用同源歌曲搜索构建歌手页，
     /// 不回退到其它平台，避免来源和封面错位。
