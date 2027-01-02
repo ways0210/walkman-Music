@@ -98,7 +98,7 @@ extension ThemeStore {
         Task { [weak self] in
             guard let response = try? await URLSession.shared.data(from: url),
                   let image = UIImage(data: response.0),
-                  let rgb = CoverPalette.dominantColor(in: image) else { return }
+                  let rgb = PaletteExtractor.dominantColor(in: image) else { return }
             await MainActor.run {
                 ThemeCoverColorCache.colors[key] = rgb
                 self?.applyCoverColor(rgb)
