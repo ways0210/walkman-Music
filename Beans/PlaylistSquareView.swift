@@ -257,23 +257,78 @@ struct PlaylistSquareView: View {
     }
 
     private var playlistGrid: some View {
-        LazyVGrid(
-            columns: playlistColumns,
-            alignment: .center,
-            spacing: usesIPadCatalogueLayout ? 18 : 20
-        ) {
-            ForEach(visiblePlaylists) { playlist in
-                NavigationLink(destination: PlaylistView(playlist: playlist)) {
-                    if usesIPadCatalogueLayout {
-                        playlistCard(playlist, showsContainer: false)
-                    } else {
-                        largePlaylistCard(playlist)
-                    }
+        VStack(spacing: 18) {
+            // 头一张做成横向大卡，整页有个视觉落点，不至于从头到尾一排排小图
+            if !usesIPadCatalogueLayout, let hero = visiblePlaylists.first {
+                NavigationLink(destination: PlaylistView(playlist: hero)) {
+                    heroPlaylistCard(hero)
                 }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .buttonStyle(GlassPressButtonStyle(scale: 0.97))
+                .buttonStyle(GlassPressButtonStyle(scale: 0.98))
+            }
+            LazyVGrid(
+                columns: playlistColumns,
+                alignment: .center,
+                spacing: usesIPadCatalogueLayout ? 18 : 20
+            ) {
+                ForEach(usesIPadCatalogueLayout ? visiblePlaylists : Array(visiblePlaylists.dropFirst())) { playlist in
+                    NavigationLink(destination: PlaylistView(playlist: playlist)) {
+                        if usesIPadCatalogueLayout {
+                            playlistCard(playlist, showsContainer: false)
+                        } else {
+                            largePlaylistCard(playlist)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .buttonStyle(GlassPressButtonStyle(scale: 0.97))
+                }
             }
         }
+    }
+
+    /// 头条大卡：左封面右信息，比小格子多给一行播放量/曲目数
+    private func heroPlaylistCard(_ playlist: Playlist) -> some View {
+        HStack(spacing: 14) {
+            CoverImage(url: playlist.coverURL, size: 108, cornerRadius: 14)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("精选")
+                    .font(BeansFont.appFont(10, .semibold))
+                    .foregroundStyle(Color.beansAmber)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background {
+                        Capsule().fill(Color.beansAmber.opacity(0.14))
+                    }
+                Text(playlist.name)
+                    .font(BeansFont.appFont(16, .semibold))
+                    .foregroundStyle(Color.beansLabel)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if !playlist.creatorName.isEmpty {
+                    Text(playlist.creatorName)
+                        .font(BeansFont.appFont(12))
+                        .foregroundStyle(Color.beansComment)
+                        .lineLimit(1)
+                }
+                HStack(spacing: 12) {
+                    if playlist.trackCount > 0 {
+                        Label("\(playlist.trackCount) 首", systemImage: "music.note")
+                    }
+                    if playlist.playCount > 0 {
+                        Label(formatPlaylistPlayCount(playlist.playCount), systemImage: "headphones")
+                    }
+                }
+                .font(BeansFont.appFont(11))
+                .foregroundStyle(Color.beansComment)
+                .labelStyle(.titleAndIcon)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .beansCardShadow(radius: 8, y: 3)
+        .contentShape(Rectangle())
     }
 
     @ViewBuilder
@@ -348,19 +403,36 @@ struct PlaylistSquareView: View {
     private func largePlaylistCard(_ playlist: Playlist) -> some View {
         GeometryReader { proxy in
             VStack(spacing: 8) {
-                CoverImage(url: playlist.coverURL, size: proxy.size.width, cornerRadius: 11)
+                CoverImage(url: playlist.coverURL, size: proxy.size.width, cornerRadius: 12)
+                    .overlay(alignment: .bottomTrailing) {
+                        if playlist.playCount > 0 {
+                            HStack(spacing: 3) {
+                                Image(systemName: "headphones")
+                                    .font(.system(size: 9, weight: .semibold))
+                                Text(formatPlaylistPlayCount(playlist.playCount))
+                                    .font(BeansFont.appFont(10, .semibold))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background {
+                                Capsule(style: .continuous).fill(.black.opacity(0.42))
+                            }
+                            .padding(6)
+                        }
+                    }
                 Text(playlist.name)
                     .font(BeansFont.appFont(14, .semibold))
                     .foregroundStyle(Color.beansLabel)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Text([sourceDisplayName(playlist.source), playlist.creatorName]
                     .filter { !$0.isEmpty }
                     .joined(separator: " · "))
                     .font(BeansFont.appFont(12))
                     .foregroundStyle(Color.beansComment)
                     .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(width: proxy.size.width, alignment: .top)
         }
