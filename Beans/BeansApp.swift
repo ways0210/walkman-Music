@@ -120,6 +120,11 @@ struct BeansApp: App {
             .onAppear {
                 BeansCarPlayCoordinator.shared.configure(player: player)
                 radio.bind(player: player)
+                // 开了「跟随歌曲封面」的话，启动先把当前这首的颜色铺上
+                ThemeStore.shared.refreshCoverTheme(coverURL: player.currentSong?.coverURL)
+            }
+            .onChange(of: player.currentSong?.coverURL) { _, url in
+                ThemeStore.shared.refreshCoverTheme(coverURL: url)
             }
             .task {
                 // 直接进入主页，首帧完成后恢复已安装用户的数据与媒体偏好。

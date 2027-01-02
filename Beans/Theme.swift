@@ -24,6 +24,12 @@ extension UIColor {
         dark: UIColor(red: 1.0, green: 1.0, blue: 1.0, alpha: 1)
     )
     static var beansLabel: UIColor {
+        // 预设配色自带的文字色：浅色用它的同色系深色，深色模式强制白，
+        // 免得深底配深字看不清。
+        if let presetHex = ThemeStore.shared.presetLabelHex,
+           let presetColor = UIColor(hex: presetHex) {
+            return beansDynamic(light: presetColor, dark: UIColor.white)
+        }
         if let raw = UserDefaults.standard.string(forKey: "beans.labelColorHex"),
            let custom = UIColor(hex: raw) {
             return custom
@@ -408,6 +414,13 @@ final class ThemeStore: ObservableObject {
     @Published var backgroundSyncAll = true
     /// 壁纸是否也铺在播放界面上（关掉时只有播放页保持纯色/封面毛玻璃）
     @Published var wallpaperScope: BeansWallpaperScope = .exceptPlayer
+
+    /// 当前预设配色 ID（nil = 没在用预设，走原来的强调色/背景色）
+    @Published var presetID: String?
+    /// 预设自带的文字色（只在浅色模式生效，深色模式固定白，避免深底黑字看不清）
+    @Published var presetLabelHex: String?
+    /// 跟随当前歌曲封面自动配色
+    @Published var followCoverTheme: Bool
     /// 当前使用的背景图片文件路径（兼容旧调用；按当前系统外观返回有效路径）
     var backgroundImagePath: String {
         backgroundImagePath(for: Self.currentColorScheme)
@@ -456,6 +469,11 @@ final class ThemeStore: ObservableObject {
             UserDefaults.standard.set(legacyBackground, forKey: backgroundDarkKey)
         }
         backgroundSyncAll = UserDefaults.standard.object(forKey: syncAllKey) as? Bool ?? true
+        let savedPreset = UserDefaults.standard.string(forKey: ThemeStore.presetIDKey) ?? ""
+        presetID = savedPreset.isEmpty ? nil : savedPreset
+        let savedPresetLabel = UserDefaults.standard.string(forKey: ThemeStore.presetLabelKey) ?? ""
+        presetLabelHex = savedPresetLabel.isEmpty ? nil : savedPresetLabel
+        followCoverTheme = UserDefaults.standard.bool(forKey: ThemeStore.followCoverKey)
         wallpaperScope = BeansWallpaperScope(rawValue: UserDefaults.standard.string(forKey: wallpaperScopeKey) ?? "") ?? .exceptPlayer
         let legacyImage = UserDefaults.standard.string(forKey: backgroundImageKey) ?? ""
         let hasSplitImage = UserDefaults.standard.object(forKey: backgroundImageLightKey) != nil

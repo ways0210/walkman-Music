@@ -4,6 +4,7 @@ import SwiftUI
 struct ThemeSettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var theme: ThemeStore
+    @EnvironmentObject private var player: PlayerManager
     @Environment(\.colorScheme) private var colorScheme
 
     @AppStorage("beans.themeMode") private var themeModeRaw = BeansThemeMode.system.rawValue
@@ -44,6 +45,7 @@ struct ThemeSettingsSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    paletteCard
                     appearanceCard
                     wallpaperCard
                 }
@@ -62,7 +64,102 @@ struct ThemeSettingsSheet: View {
         }
     }
 
-    // MARK: - 主题
+    // MARK: - 配色主题
+
+    private var paletteCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 8) {
+                Text("配色主题")
+                    .font(BeansFont.appFont(13, .semibold))
+                    .foregroundStyle(Color.beansSecondary)
+                Spacer()
+                if theme.presetID != nil {
+                    Button {
+                        BeansHaptics.tap()
+                        theme.clearPreset()
+                    } label: {
+                        Text("恢复默认")
+                            .font(BeansFont.appFont(12, .medium))
+                            .foregroundStyle(Color.beansAmber)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach(BeansColorPreset.all) { preset in
+                        presetChip(preset)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .beansScrollIndicatorsHidden()
+
+            Toggle("跟随当前歌曲封面", isOn: Binding(
+                get: { theme.followCoverTheme },
+                set: { on in
+                    BeansHaptics.select()
+                    theme.setFollowCoverTheme(on)
+                    if on {
+                        theme.refreshCoverTheme(coverURL: player.currentSong?.coverURL)
+                    }
+                }
+            ))
+            .tint(Color.beansAmber)
+
+            Text(theme.followCoverTheme
+                 ? "开着呢：换歌的时候，强调色和背景会跟着封面自动换一套。"
+                 : "挑一套换掉整个 App 的调子，图标、边框、文字都会跟着变。")
+                .font(BeansFont.appFont(12))
+                .foregroundStyle(Color.beansComment)
+                .fixedSize(horizontal: false, vertical: true)
+                .animation(.easeInOut(duration: 0.2), value: theme.followCoverTheme)
+        }
+        .padding(16)
+        .background {
+            BeansGlass(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .beansCardShadow(radius: 8, y: 3)
+    }
+
+    private func presetChip(_ preset: BeansColorPreset) -> some View {
+        let selected = theme.presetID == preset.id && !theme.followCoverTheme
+        return Button {
+            BeansHaptics.select()
+            theme.applyPreset(preset)
+        } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(preset.previewBackground)
+                        .frame(width: 44, height: 44)
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .stroke(Color.black.opacity(0.07), lineWidth: 0.8)
+                        }
+                    Circle()
+                        .fill(preset.previewDot)
+                        .frame(width: 16, height: 16)
+                }
+                Text(preset.name)
+                    .font(BeansFont.appFont(11, .medium))
+                    .foregroundStyle(selected ? Color.beansAmber : Color.beansSecondary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 6)
+            .background {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(selected ? Color.beansAmber.opacity(0.12) : Color.clear)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .stroke(selected ? Color.beansAmber.opacity(0.5) : Color.clear, lineWidth: 1.2)
+            }
+        }
+        .buttonStyle(.plain)
+    }
 
     private var appearanceCard: some View {
         VStack(alignment: .leading, spacing: 14) {
