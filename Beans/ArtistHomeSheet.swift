@@ -98,7 +98,6 @@ struct ArtistHomeSheet: View {
                 artistPage
             } else {
                 BeansNavigationStack { artistPage }
-                    .modifier(BeansSheetModifier(detents: [.large], dragIndicator: true))
             }
         }
         .onAppear {
@@ -169,6 +168,21 @@ struct ArtistHomeSheet: View {
         .navigationTitle("歌手主页")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
+            if !embeddedInNavigation {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        BeansHaptics.tap()
+                        dismiss()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Color.beansLabel)
+                            .frame(width: 32, height: 32)
+                            .background(Color.beansGlassFill, in: Circle())
+                    }
+                    .accessibilityLabel("返回")
+                }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
                 BeansDetailProfileShortcut()
             }
@@ -548,7 +562,7 @@ struct ArtistHomeSheet: View {
                 HStack(spacing: 12) {
                     GlassButton(title: "播放全部", systemName: "play.fill", prominent: true, expandsHorizontally: true) {
                         BeansHaptics.tap()
-                        PlayerManager.shared?.play(songs: renderedSongs, startAt: 0)
+                        PlayerManager.shared?.play(songs: renderedSongs, startAt: 0, presentPlayer: false)
                     }
                     followButton
                     if downloadFeatureUnlocked, renderedSongs.count > 1 {
@@ -573,7 +587,7 @@ struct ArtistHomeSheet: View {
                     ForEach(Array(renderedSongs.enumerated()), id: \.element.identityKey) { index, song in
                         Button {
                             BeansHaptics.tap()
-                            PlayerManager.shared?.play(songs: renderedSongs, startAt: index)
+                            PlayerManager.shared?.play(songs: renderedSongs, startAt: index, presentPlayer: false)
                         } label: {
                             HStack(spacing: 12) {
                                 Text("\(index + 1)")
@@ -619,7 +633,7 @@ struct ArtistHomeSheet: View {
                                 Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
                             }
                             Button {
-                                PlayerManager.shared?.play(songs: renderedSongs, startAt: index)
+                                PlayerManager.shared?.play(songs: renderedSongs, startAt: index, presentPlayer: false)
                             } label: {
                                 Label("立即播放", systemImage: "play.fill")
                             }

@@ -454,7 +454,7 @@ struct SearchView: View {
             AddToLocalPlaylistSheet(song: song)
                 .environmentObject(theme)
         }
-        .sheet(item: $selectedArtist) { artist in
+        .fullScreenCover(item: $selectedArtist) { artist in
             ArtistHomeSheet(artist: artist).environmentObject(player)
         }
         .sheet(item: $selectedAlbum) { album in
@@ -2485,7 +2485,7 @@ struct AlbumDetailView: View {
                 .environmentObject(player)
                 .environmentObject(theme)
         }
-        .sheet(isPresented: $showArtistHome) {
+        .fullScreenCover(isPresented: $showArtistHome) {
             ArtistHomeSheet(artistName: album.artistName, artistSource: album.source)
                 .environmentObject(player)
                 .environmentObject(theme)

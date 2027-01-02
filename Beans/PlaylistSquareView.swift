@@ -286,7 +286,7 @@ struct PlaylistSquareView: View {
         VStack(spacing: 18) {
             // 头一张做成横向大卡，整页有个视觉落点，不至于从头到尾一排排小图
             if !usesIPadCatalogueLayout, let hero = visiblePlaylists.first {
-                NavigationLink(destination: trackedDetail(PlaylistView(playlist: hero))) {
+                NavigationLink(destination: trackedDetail(PlaylistView(playlist: hero, presentsPlayerOnTap: false))) {
                     heroPlaylistCard(hero)
                 }
                 .buttonStyle(GlassPressButtonStyle(scale: 0.98))
@@ -297,7 +297,7 @@ struct PlaylistSquareView: View {
                 spacing: usesIPadCatalogueLayout ? 18 : 20
             ) {
                 ForEach(usesIPadCatalogueLayout ? visiblePlaylists : Array(visiblePlaylists.dropFirst())) { playlist in
-                    NavigationLink(destination: trackedDetail(PlaylistView(playlist: playlist))) {
+                    NavigationLink(destination: trackedDetail(PlaylistView(playlist: playlist, presentsPlayerOnTap: false))) {
                         if usesIPadCatalogueLayout {
                             playlistCard(playlist, showsContainer: false)
                         } else {
@@ -499,7 +499,7 @@ struct PlaylistSquareView: View {
                     spacing: usesIPadCatalogueLayout ? 18 : 20
                 ) {
                     ForEach(searchResults) { playlist in
-                        NavigationLink(destination: trackedDetail(PlaylistView(playlist: playlist))) {
+                        NavigationLink(destination: trackedDetail(PlaylistView(playlist: playlist, presentsPlayerOnTap: false))) {
                             if usesIPadCatalogueLayout {
                                 playlistCard(playlist)
                             } else {

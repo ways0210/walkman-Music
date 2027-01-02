@@ -1894,7 +1894,7 @@ struct PlayerView: View {
                 AddToLocalPlaylistSheet(song: song)
             }
         }
-        .sheet(isPresented: $showArtistHome) {
+        .fullScreenCover(isPresented: $showArtistHome) {
             if !pickedArtistName.isEmpty {
                 ArtistHomeSheet(artistName: pickedArtistName, artistSource: song?.source ?? .netease)
                     .environmentObject(player)

@@ -17,6 +17,7 @@ struct MiniPlayerView: View {
     /// 页面再滑也在它上面多一层重绘。现在只在「歌词真的换行」时更新一次。
     private var clock: PlaybackClock { player.clock }
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var showPlayer: Bool
     var presentation: Presentation = .dock
     var transitionNamespace: Namespace.ID?
@@ -77,11 +78,9 @@ struct MiniPlayerView: View {
         if presentation.drawsBackground {
             content
                 .background {
-                    if #available(iOS 26.0, *) {
-                        BeansGlass(shape: Capsule(), forceLiquid: true, cheap: true)
-                    } else {
-                        Capsule().fill(miniPlayerMaterial)
-                    }
+                    // 底栏这块以前是玻璃材质，压在浅色壁纸上几乎看不见，
+                    // 换成实心色：整条还是悬浮胶囊，但内容清清楚楚。
+                    Capsule().fill(dockedFill)
                 }
                 .overlay {
                     Capsule()
@@ -98,8 +97,9 @@ struct MiniPlayerView: View {
         UIDevice.current.userInterfaceIdiom == .pad && verticalSizeClass == .compact
     }
 
-    private var miniPlayerMaterial: Material {
-        isIPadLandscape ? .ultraThinMaterial : .regularMaterial
+    /// 迷你条底色：实心，不跟背景透过去
+    private var dockedFill: Color {
+        colorScheme == .dark ? Color(red: 0.16, green: 0.16, blue: 0.18) : Color.white
     }
 
     private var content: some View {

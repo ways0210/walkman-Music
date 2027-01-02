@@ -73,7 +73,7 @@ struct KugouSingerCategoryView: View {
         .task {
             if loading { await load() }
         }
-        .sheet(item: $selectedSinger) { artist in
+        .fullScreenCover(item: $selectedSinger) { artist in
             ArtistHomeSheet(artist: artist)
                 .environmentObject(theme)
                 .environmentObject(auth)

@@ -149,7 +149,7 @@ struct PlayerInfoChips: View {
                 .buttonStyle(.plain)
             }
         }
-        .sheet(isPresented: $showArtistHome) {
+        .fullScreenCover(isPresented: $showArtistHome) {
             if let name = beansArtistName(for: player.currentSong) {
                 ArtistHomeSheet(artistName: name, artistSource: player.currentSong?.source ?? .netease)
             }

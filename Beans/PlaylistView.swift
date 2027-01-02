@@ -16,6 +16,10 @@ struct PlaylistView: View {
     @ObservedObject private var favorites = FavoritesStore.shared
 
     let playlist: Playlist
+    /// 点歌后要不要直接弹全屏播放页。
+    /// 歌单广场是整页盖在主页上的，从这里弹播放页会先把广场关掉再弹，
+    /// 看着就是「一闪回主页」，所以广场里进来时传 false，只在底部小窗播。
+    var presentsPlayerOnTap = true
     @State private var tracks: [Song] = []
     @State private var loading = true
     @State private var errorMessage: String?
@@ -36,8 +40,9 @@ struct PlaylistView: View {
     /// 下载入口是否显示：统一由远程配置 downloads.playlist 控制
     private var downloadFeatureUnlocked: Bool { DownloadEntranceGate.playlist }
 
-    init(playlist: Playlist) {
+    init(playlist: Playlist, presentsPlayerOnTap: Bool = true) {
         self.playlist = playlist
+        self.presentsPlayerOnTap = presentsPlayerOnTap
         let cached = Self.initialCachedSongs(for: playlist)
         _tracks = State(initialValue: cached?.songs ?? [])
         _loading = State(initialValue: cached?.songs.isEmpty ?? true)
@@ -116,7 +121,11 @@ struct PlaylistView: View {
                                         playbackContext: orderedTracks,
                                         playbackIndex: playbackIndex(for: song)
                                     ) {
-                                        player?.play(songs: orderedTracks, startAt: playbackIndex(for: song))
+                                        player?.play(
+                                            songs: orderedTracks,
+                                            startAt: playbackIndex(for: song),
+                                            presentPlayer: presentsPlayerOnTap
+                                        )
                                     }
                                     .padding(.horizontal, 22)
                                     .id(song.identityKey)
@@ -157,6 +166,8 @@ struct PlaylistView: View {
         }
         // 从歌单广场点进来的这层，左滑要退回歌单广场，而不是把整个广场关掉
         .beansSwipeBack()
+        // 详情页底部保留迷你条，点歌之后能直接在底下小窗里播
+        .beansDetailMiniPlayer()
     }
 
     private var header: some View {
@@ -215,11 +226,15 @@ struct PlaylistView: View {
             }
             HStack(spacing: 10) {
                 GlassButton(title: "播放全部", systemName: "play.fill", prominent: true) {
-                    player?.play(songs: displayedTracks, startAt: 0)
+                    player?.play(songs: displayedTracks, startAt: 0, presentPlayer: presentsPlayerOnTap)
                 }
                 GlassButton(title: "随机播放", systemName: "shuffle", forceLiquid: true) {
                     if !displayedTracks.isEmpty {
-                        player?.play(songs: displayedTracks, startAt: Int.random(in: 0..<displayedTracks.count))
+                        player?.play(
+                            songs: displayedTracks,
+                            startAt: Int.random(in: 0..<displayedTracks.count),
+                            presentPlayer: presentsPlayerOnTap
+                        )
                     }
                 }
             }
