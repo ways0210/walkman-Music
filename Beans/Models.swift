@@ -1075,3 +1075,61 @@ struct SongComment: Identifiable, Hashable {
         self.isHot = isHot
     }
 }
+
+// MARK: - 酷狗歌手（歌手主页资料 / 歌手分类）
+
+/// 歌手资料，来源 mobilecdn singer/info。不需要签名、不需要登录。
+struct KugouSingerDetail {
+    let id: String
+    let name: String
+    let coverURL: URL?
+    /// 干净简介（酷狗「歌手介绍」那段），没有时退回营销文案
+    let intro: String
+    let songCount: Int
+    let albumCount: Int
+    let mvCount: Int
+    let isSettled: Bool
+}
+
+/// 歌手单曲一页，total 用来在 tab 上显示总数
+struct KugouSingerSongPage {
+    let songs: [Song]
+    let total: Int
+}
+
+/// 歌手专辑一页
+struct KugouSingerAlbumPage {
+    let albums: [Album]
+    let total: Int
+}
+
+/// 歌手分类里的一位歌手
+struct KugouSingerItem: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let coverURL: URL?
+    let fansCount: Int
+    let isSettled: Bool
+}
+
+/// 歌手分类里的一个分组（热门 / A / B … #）
+struct KugouSingerCategoryGroup: Identifiable, Hashable {
+    let id: String
+    let title: String
+    let singers: [KugouSingerItem]
+}
+
+/// 语种 / 性别筛选胶囊
+struct KugouSingerFilter: Identifiable, Hashable {
+    let id: Int
+    let label: String
+    let type: Int
+    let musician: Int
+}
+
+/// 一次歌手分类请求的结果：分组列表 + 接口自带的筛选字典
+struct KugouSingerCategoryResult {
+    let groups: [KugouSingerCategoryGroup]
+    let types: [KugouSingerFilter]
+    let sexTypes: [KugouSingerFilter]
+}

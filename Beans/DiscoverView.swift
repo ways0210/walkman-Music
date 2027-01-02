@@ -36,6 +36,7 @@ struct DiscoverView: View {
     @State private var showProfile = false
     @State private var showNetdisk = false
     @State private var showHotChart = false
+    @State private var showSingerCategory = false
     @State private var showSectionSort = false
     /// 主页板块顺序（每日推荐 / 排行榜，可自定义）
     @State private var homeOrder = SectionOrderStore.load(SectionOrderStore.homeKey, defaults: SectionOrderStore.homeDefaults)
@@ -192,10 +193,9 @@ struct DiscoverView: View {
                                             .sectionEntrance(delay: 0.04)
                                     }
                                 case "歌手":
-                                    if source == .kugou || !topArtists.isEmpty {
-                                        artistsSection
-                                            .sectionEntrance(delay: 0.08)
-                                    }
+                                    // 原来这里是首页的横排歌手头像区，已经删掉，
+                                    // 改成推荐区那条「歌手」通栏进歌手分类页。
+                                    EmptyView()
                                 case "排行榜":
                                     if hasRankData { topListsSection.sectionEntrance(delay: 0.12) }
                                 default:
@@ -289,6 +289,11 @@ struct DiscoverView: View {
             }
             .sheet(isPresented: $showHotChart) {
                 HotChartView()
+                    .environmentObject(theme)
+                    .environmentObject(auth)
+            }
+            .sheet(isPresented: $showSingerCategory) {
+                KugouSingerCategoryView()
                     .environmentObject(theme)
                     .environmentObject(auth)
             }
@@ -1126,6 +1131,46 @@ struct DiscoverView: View {
                     }
                 }
             }
+
+            // 歌手分类：单独一条通栏，点开按语种（华语 / 粤语 / 闽南语 / 韩国 / 日本 / 欧美）找歌手。
+            // 数据统一走酷狗那套，不管当前是哪个音源进来都是同一个歌手库。
+            Button {
+                BeansHaptics.tap()
+                showSingerCategory = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "music.mic")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 38, height: 38)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(red: 0.98, green: 0.62, blue: 0.16), Color(red: 0.94, green: 0.35, blue: 0.28)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing
+                            ),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("歌手")
+                            .font(BeansFont.appFont(15, .semibold))
+                            .foregroundStyle(Color.primary)
+                        Text("按语种找歌手 · 粤语 / 闽南语 / 韩国 / 日本")
+                            .font(BeansFont.appFont(12))
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.secondary)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+                .background {
+                    BeansGlass(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+            }
+            .buttonStyle(.plain)
 
             // 热歌榜：单独一条通栏，不占网格格位，保持推荐区 2×2 不变。
             // 原来这条是汽水热歌榜，数据源站点下线后就改成拉 QQ 音乐的热歌榜了。

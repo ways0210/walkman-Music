@@ -754,6 +754,173 @@ final class KugouMusicAPI {
         return result
     }
 
+    // MARK: - 歌手主页资料 / 单曲分页 / 专辑分页 / 歌手分类
+
+    /// 歌手资料（mobilecdn singer/info，无需签名、无需登录）。
+    func singerDetail(singerID: String) async throws -> KugouSingerDetail {
+        var components = URLComponents(string: "http://mobilecdn.kugou.com/api/v3/singer/info")!
+        components.queryItems = [
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "singerid", value: singerID),
+            URLQueryItem(name: "with_res_tag", value: "1"),
+        ]
+        guard let url = components.url else { throw NetEaseError.network }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        let data = json["data"] as? [String: Any] ?? [:]
+        let coverString = Self.normalizeURL(
+            Self.string(data["imgurl"]).replacingOccurrences(of: "{size}", with: "480")
+        )
+        let profile = Self.clean(Self.string(data["profile"]))
+        let intro = profile.isEmpty ? Self.clean(Self.string(data["intro"])) : profile
+        return KugouSingerDetail(
+            id: singerID,
+            name: Self.clean(Self.string(data["singername"])),
+            coverURL: URL(string: coverString),
+            intro: intro,
+            songCount: Self.int(data["songcount"]),
+            albumCount: Self.int(data["albumcount"]),
+            mvCount: Self.int(data["mvcount"]),
+            isSettled: Self.int(data["is_settled_author"]) == 1
+        )
+    }
+
+    /// 歌手单曲分页。total 给 tab 上的数字用，翻页时只拉当前这一页。
+    func singerSongPage(singerID: String, page: Int = 1, limit: Int = 30) async throws -> KugouSingerSongPage {
+        let target = min(max(limit, 1), 100)
+        var components = URLComponents(string: "http://mobilecdn.kugou.com/api/v3/singer/song")!
+        components.queryItems = [
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "singerid", value: singerID),
+            URLQueryItem(name: "page", value: "\(max(page, 1))"),
+            URLQueryItem(name: "pagesize", value: "\(target)"),
+            URLQueryItem(name: "sort", value: "1"),
+            URLQueryItem(name: "sorttype", value: "2"),
+            URLQueryItem(name: "with_res_tag", value: "1"),
+            URLQueryItem(name: "identity", value: "3"),
+            URLQueryItem(name: "plat", value: "0"),
+            URLQueryItem(name: "area_code", value: "1"),
+            URLQueryItem(name: "version", value: "9108"),
+        ]
+        guard let url = components.url else { throw NetEaseError.network }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        let data = json["data"] as? [String: Any] ?? [:]
+        let total = Self.int(data["total"])
+        let rows = Self.deepArrays(json, names: ["info", "songs", "songlist", "list", "data"])
+        var songs: [Song] = []
+        var seen = Set<String>()
+        for song in rows.compactMap(Self.mapCompleteTrack) where seen.insert(song.identityKey).inserted {
+            songs.append(song)
+        }
+        if songs.isEmpty {
+            // 官方接口偶发返回空，退回既有链路，避免页面直接空掉
+            songs = (try? await artistSongs(authorID: singerID, page: page, limit: target)) ?? []
+        }
+        BeansLogger.shared.log("酷狗歌手单曲页：singer=\(singerID) page=\(page) 返回 \(songs.count) 首 / 共 \(total)", level: .debug)
+        return KugouSingerSongPage(songs: songs, total: max(total, songs.count))
+    }
+
+    /// 歌手专辑分页（mobilecdn singer/album）。
+    func singerAlbumPage(singerID: String, page: Int = 1, limit: Int = 20) async throws -> KugouSingerAlbumPage {
+        let target = min(max(limit, 1), 100)
+        var components = URLComponents(string: "http://mobilecdn.kugou.com/api/v3/singer/album")!
+        components.queryItems = [
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "singerid", value: singerID),
+            URLQueryItem(name: "page", value: "\(max(page, 1))"),
+            URLQueryItem(name: "pagesize", value: "\(target)"),
+            URLQueryItem(name: "sort", value: "1"),
+            URLQueryItem(name: "with_res_tag", value: "1"),
+        ]
+        guard let url = components.url else { throw NetEaseError.network }
+        let json = try await getJSON(url, ua: Self.browserUA)
+        let data = json["data"] as? [String: Any] ?? [:]
+        let total = Self.int(data["total"])
+        let rows = data["info"] as? [[String: Any]] ?? []
+        let albums: [Album] = rows.compactMap { item in
+            let albumID = Self.string(item["albumid"] ?? item["album_id"])
+            let name = Self.clean(Self.string(item["albumname"] ?? item["album_name"]))
+            guard !albumID.isEmpty, !name.isEmpty else { return nil }
+            let coverString = Self.normalizeURL(
+                Self.string(item["imgurl"] ?? item["img_url"]).replacingOccurrences(of: "{size}", with: "480")
+            )
+            let published = Self.clean(Self.string(item["publishtime"] ?? item["publish_time"]))
+            let date = published.count >= 10 ? String(published.prefix(10)) : published
+            let trackCount = Self.int(item["songcount"] ?? item["song_count"])
+            return Album(
+                id: albumID,
+                name: name,
+                artistName: Self.clean(Self.string(item["singername"] ?? item["singer_name"])),
+                coverURL: URL(string: coverString),
+                source: .kugou,
+                trackCount: trackCount > 0 ? trackCount : nil,
+                releaseDate: date.isEmpty ? nil : date
+            )
+        }
+        BeansLogger.shared.log("酷狗歌手专辑页：singer=\(singerID) page=\(page) 返回 \(albums.count) 张 / 共 \(total)", level: .debug)
+        return KugouSingerAlbumPage(albums: albums, total: max(total, albums.count))
+    }
+
+    /// 歌手分类（华语 / 粤语 / 闽南语 / 韩国 / 日本 / 欧美 / 其他）。
+    /// 走 gateway 的 ocean/v6/singer/list，用 App 现有签名；一次返回该分类「热门 + A~Z」全量，
+    /// 顺带把语种和性别的筛选字典（enu_list）一起拿回来，界面不用硬编码。
+    func singerCategory(type: Int, sex: Int, musician: Int = 0, hotSize: Int = 200) async throws -> KugouSingerCategoryResult {
+        let response = try await upstreamRequest(
+            "/ocean/v6/singer/list",
+            params: [
+                "type": "\(type)",
+                "sextype": "\(sex)",
+                "musician": "\(musician)",
+                "hotsize": "\(hotSize)",
+                "is_thumb": "1",
+                "showtype": "2",
+                "with_discuss": "0",
+            ]
+        )
+        let data = response.json["data"] as? [String: Any] ?? [:]
+        let enu = data["enu_list"] as? [String: Any] ?? [:]
+
+        let types: [KugouSingerFilter] = ((enu["types"] as? [[String: Any]]) ?? []).enumerated().compactMap { index, item in
+            let label = Self.clean(Self.string(item["value"]))
+            guard !label.isEmpty else { return nil }
+            return KugouSingerFilter(
+                id: index,
+                label: label,
+                type: Self.int(item["key"]),
+                musician: Self.int(item["musician"])
+            )
+        }
+        let sexTypes: [KugouSingerFilter] = ((enu["sextypes"] as? [[String: Any]]) ?? []).enumerated().compactMap { index, item in
+            let label = Self.clean(Self.string(item["value"]))
+            guard !label.isEmpty else { return nil }
+            return KugouSingerFilter(id: index, label: label, type: Self.int(item["key"]), musician: 0)
+        }
+
+        let groups: [KugouSingerCategoryGroup] = ((data["info"] as? [[String: Any]]) ?? []).compactMap { block in
+            let rawTitle = Self.clean(Self.string(block["title"]))
+            let rows = block["singer"] as? [[String: Any]] ?? []
+            let singers: [KugouSingerItem] = rows.compactMap { item in
+                let id = Self.string(item["singerid"] ?? item["singer_id"])
+                let name = Self.clean(Self.string(item["singername"] ?? item["singer_name"]))
+                guard !id.isEmpty, !name.isEmpty else { return nil }
+                let cover = Self.normalizeURL(
+                    Self.string(item["imgurl"] ?? item["img_url"]).replacingOccurrences(of: "{size}", with: "240")
+                )
+                return KugouSingerItem(
+                    id: id,
+                    name: name,
+                    coverURL: URL(string: cover),
+                    fansCount: Self.int(item["fanscount"] ?? item["fans_count"]),
+                    isSettled: Self.int(item["is_settled"]) == 1
+                )
+            }
+            guard !singers.isEmpty else { return nil }
+            let title = rawTitle.isEmpty ? "热门" : rawTitle
+            return KugouSingerCategoryGroup(id: title, title: title, singers: singers)
+        }
+        BeansLogger.shared.log("酷狗歌手分类：type=\(type) sex=\(sex) 分组 \(groups.count) 个", level: .debug)
+        return KugouSingerCategoryResult(groups: groups, types: types, sexTypes: sexTypes)
+    }
+
     /// 酷狗官方歌手歌曲接口。每页最多 100 首，按热度排序。
     func artistSongs(authorID: String, page: Int = 1, limit: Int = 100) async throws -> [Song] {
         let target = min(max(limit, 1), 100)

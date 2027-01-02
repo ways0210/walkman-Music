@@ -58,6 +58,26 @@ struct ArtistHomeSheet: View {
     @State private var downloadTarget: Song?
     @State private var selectedAlbum: Album?
     @State private var loadTask: Task<Void, Never>?
+
+    // 歌手主页改版：单曲 / 专辑 两个 tab 左右排列，歌手简介放在头像下面，
+    // 数据按 tab 和滚动分页懒加载，不再一进页面就把整份歌单拉完。
+    enum ArtistTab: Hashable { case songs, albums }
+
+    @State private var activeTab: ArtistTab = .songs
+    /// 酷狗歌手资料（简介、单曲数、专辑数）；其它平台没有这个接口，保持 nil
+    @State private var singerInfo: KugouSingerDetail?
+    @State private var songTotal = 0
+    @State private var albumTotal = 0
+    @State private var songRenderLimit = 30
+    @State private var albumRenderLimit = 20
+    @State private var loadingMoreSongs = false
+    @State private var loadingMoreAlbums = false
+    @State private var didLoadAlbumPage = false
+    /// 已经拉到的页码，翻页时按它 +1，不靠数组长度反推（去重后长度会漂）
+    @State private var loadedSongPage = 1
+    @State private var loadedAlbumPage = 0
+    @State private var introExpanded = false
+    @State private var didStartLoad = false
     /// 下载入口是否显示：统一由远程配置 downloads.playlist 控制
     private var downloadFeatureUnlocked: Bool { DownloadEntranceGate.playlist }
     @AppStorage("beans.showSongVIPBadge") private var showSongVIPBadge = true
@@ -79,6 +99,10 @@ struct ArtistHomeSheet: View {
             }
         }
         .onAppear {
+            // 只跑一次：从专辑详情、批量下载返回时视图会再次 appear，
+            // 如果每次都 load()，已经翻出来的第 2、3 页会被打回第 1 页。
+            guard !didStartLoad else { return }
+            didStartLoad = true
             loadTask?.cancel()
             loadTask = Task { await load() }
         }
@@ -86,7 +110,7 @@ struct ArtistHomeSheet: View {
             loadTask?.cancel()
         }
         .sheet(isPresented: $showBatchDownload) {
-            BatchDownloadSheet(songs: displayedHotSongs, title: "下载歌手歌曲")
+            BatchDownloadSheet(songs: renderedSongs, title: "下载歌手歌曲")
                 .environmentObject(theme)
         }
         .sheet(item: $downloadTarget) { song in
@@ -118,9 +142,16 @@ struct ArtistHomeSheet: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             artistHeader
-                            artistSearchField
-                            hotSongsSection
-                            albumsSection
+                            if let intro = singerIntroText {
+                                artistIntroBlock(intro)
+                            }
+                            artistTabBar
+                            if activeTab == .albums {
+                                albumsList
+                            } else {
+                                artistSearchField
+                                hotSongsSection
+                            }
                         }
                         .padding(.top, 6)
                         .padding(.bottom, 16)
@@ -166,6 +197,255 @@ struct ArtistHomeSheet: View {
         }
         .padding(.horizontal, 16)
         }
+    }
+
+    // MARK: - 简介 / tab / 专辑列表 / 分页
+
+    /// 歌手简介优先取酷狗 singer/info 的 profile（那段干净介绍），没有就不显示。
+    private var singerIntroText: String? {
+        if let info = singerInfo, !info.intro.isEmpty { return info.intro }
+        return nil
+    }
+
+    private func artistIntroBlock(_ intro: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(intro)
+                .font(BeansFont.appFont(12))
+                .foregroundStyle(Color.beansComment)
+                .lineSpacing(3)
+                .lineLimit(introExpanded ? nil : 3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { introExpanded.toggle() }
+            } label: {
+                Text(introExpanded ? "收起" : "展开")
+                    .font(BeansFont.appFont(12, .medium))
+                    .foregroundStyle(Color.beansAmber)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    /// 单曲 / 专辑 左右排列的 tab，选中的字加粗并在下面压一条短横线。
+    private var artistTabBar: some View {
+        HStack(spacing: 24) {
+            artistTabButton(title: "单曲", count: songCountCaption, tab: .songs) {
+                activeTab = .songs
+            }
+            artistTabButton(title: "专辑", count: albumCountCaption, tab: .albums) {
+                activeTab = .albums
+                Task { await ensureAlbumPageLoaded() }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .overlay(alignment: .bottom) {
+            Rectangle()
+                .fill(Color.beansComment.opacity(0.12))
+                .frame(height: 0.5)
+                .padding(.horizontal, 16)
+        }
+    }
+
+    private func artistTabButton(
+        title: String,
+        count: String,
+        tab: ArtistTab,
+        action: @escaping () -> Void
+    ) -> some View {
+        let selected = activeTab == tab
+        return Button {
+            BeansHaptics.tap()
+            withAnimation(.easeInOut(duration: 0.16)) { action() }
+        } label: {
+            VStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(BeansFont.appFont(selected ? 17 : 16, selected ? .bold : .medium))
+                        .foregroundStyle(selected ? Color.beansLabel : Color.beansComment)
+                    if !count.isEmpty {
+                        Text(count)
+                            .font(BeansFont.appFont(12, .medium, .rounded))
+                            .foregroundStyle(selected ? Color.beansAmber : Color.beansComment.opacity(0.8))
+                            .monospacedDigit()
+                    }
+                }
+                Capsule()
+                    .fill(selected ? Color.beansAmber : Color.clear)
+                    .frame(width: 22, height: 3)
+            }
+            .padding(.top, 6)
+            .padding(.bottom, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var songCountCaption: String {
+        let value = songTotal > 0 ? songTotal : hotSongs.count
+        return value > 0 ? "\(value)" : ""
+    }
+
+    private var albumCountCaption: String {
+        let value = albumTotal > 0 ? albumTotal : albums.count
+        return value > 0 ? "\(value)" : ""
+    }
+
+    /// 单曲先按搜索词过滤，再按当前渲染上限切片（本地已有的先显示，不够再拉下一页）。
+    private var renderedSongs: [Song] {
+        let base = displayedHotSongs
+        let keyword = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !keyword.isEmpty { return base }
+        return Array(base.prefix(max(songRenderLimit, 1)))
+    }
+
+    private var renderedAlbums: [Album] {
+        Array(albums.prefix(max(albumRenderLimit, 1)))
+    }
+
+    /// 酷狗风格专辑列表：封面 + 专辑名 + 发行日期 + 几首。
+    private var albumsList: some View {
+        LazyVStack(spacing: 0) {
+            if albums.isEmpty {
+                if loadingMoreAlbums {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                } else {
+                    Text("暂无专辑")
+                        .font(BeansFont.appFont(13))
+                        .foregroundStyle(Color.beansComment)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 24)
+                }
+            } else {
+                ForEach(Array(renderedAlbums.enumerated()), id: \.element.id) { index, album in
+                    Button {
+                        openAlbum(album)
+                    } label: {
+                        HStack(spacing: 12) {
+                            CoverImage(url: album.coverURL, size: 56, cornerRadius: 10)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(album.name)
+                                    .font(BeansFont.appFont(15, .medium))
+                                    .foregroundStyle(Color.beansLabel)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                Text(albumCaption(album))
+                                    .font(BeansFont.appFont(11))
+                                    .foregroundStyle(Color.beansComment)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 7)
+                        .padding(.horizontal, 16)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onAppear { loadMoreAlbumsIfNeeded(index: index) }
+                }
+                if loadingMoreAlbums {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                }
+            }
+        }
+    }
+
+    private func albumCaption(_ album: Album) -> String {
+        var parts: [String] = []
+        if let date = album.releaseDate, !date.isEmpty { parts.append(date) }
+        if let count = album.trackCount, count > 0 { parts.append("\(count)首") }
+        return parts.isEmpty ? album.releaseCaption : parts.joined(separator: "  ")
+    }
+
+    /// 滚到倒数第 3 行时再拉下一页，不预取。
+    private func loadMoreSongsIfNeeded(index: Int) {
+        guard index >= renderedSongs.count - 3 else { return }
+        if songRenderLimit < displayedHotSongs.count {
+            songRenderLimit += 30
+            return
+        }
+        guard artistSource == .kugou, hotSongs.count < songTotal, !loadingMoreSongs else { return }
+        Task { await loadNextSongPage() }
+    }
+
+    private func loadMoreAlbumsIfNeeded(index: Int) {
+        guard index >= renderedAlbums.count - 3 else { return }
+        if albumRenderLimit < albums.count {
+            albumRenderLimit += 20
+            return
+        }
+        guard artistSource == .kugou, albums.count < albumTotal, !loadingMoreAlbums else { return }
+        Task { await loadNextAlbumPage() }
+    }
+
+    @MainActor
+    private func loadNextSongPage() async {
+        guard artistSource == .kugou, !loadingMoreSongs,
+              let singerID = kugouSingerID else { return }
+        loadingMoreSongs = true
+        let page = loadedSongPage + 1
+        if let result = try? await KugouMusicAPI.shared.singerSongPage(singerID: singerID, page: page, limit: 30) {
+            var seen = Set(hotSongs.map(\.identityKey))
+            var appended = hotSongs
+            for song in result.songs where seen.insert(song.identityKey).inserted {
+                appended.append(song)
+            }
+            hotSongs = appended
+            loadedSongPage = page
+            if result.total > 0 { songTotal = result.total }
+            songRenderLimit = max(songRenderLimit, appended.count)
+        }
+        loadingMoreSongs = false
+    }
+
+    @MainActor
+    private func loadNextAlbumPage() async {
+        guard artistSource == .kugou, !loadingMoreAlbums,
+              let singerID = kugouSingerID else { return }
+        loadingMoreAlbums = true
+        let page = loadedAlbumPage + 1
+        if let result = try? await KugouMusicAPI.shared.singerAlbumPage(singerID: singerID, page: page, limit: 20) {
+            var seen = Set(albums.map(\.id))
+            var appended = albums
+            for album in result.albums where seen.insert(album.id).inserted {
+                appended.append(album)
+            }
+            albums = appended
+            loadedAlbumPage = page
+            if result.total > 0 { albumTotal = result.total }
+            albumRenderLimit = max(albumRenderLimit, appended.count)
+        }
+        loadingMoreAlbums = false
+    }
+
+    /// 切到「专辑」tab 时才拉第一页专辑；没点过就不请求。
+    @MainActor
+    private func ensureAlbumPageLoaded() async {
+        guard !didLoadAlbumPage else { return }
+        didLoadAlbumPage = true
+        guard artistSource == .kugou, let singerID = kugouSingerID else { return }
+        loadingMoreAlbums = true
+        if let result = try? await KugouMusicAPI.shared.singerAlbumPage(singerID: singerID, page: 1, limit: 20),
+           !result.albums.isEmpty {
+            albums = result.albums
+            loadedAlbumPage = 1
+            albumTotal = max(result.total, result.albums.count)
+            albumRenderLimit = max(albumRenderLimit, result.albums.count)
+        }
+        loadingMoreAlbums = false
+    }
+
+    /// 当前页面对应的酷狗歌手 ID（可能来自 Artist.id，也可能带 kugou- 前缀）
+    private var kugouSingerID: String? {
+        guard let raw = artist?.id ?? artistID, !raw.isEmpty else { return nil }
+        if raw.hasPrefix("qq-") || raw.hasPrefix("netease-") { return nil }
+        let trimmed = raw.replacingOccurrences(of: "kugou-", with: "")
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     private var artistLoadingState: some View {
@@ -238,18 +518,14 @@ struct ArtistHomeSheet: View {
 
     private var hotSongsSection: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("热门歌曲")
-                .font(BeansFont.appFont(17, .bold))
-                .foregroundStyle(Color.beansLabel)
-                .padding(.horizontal, 16)
             if !hotSongs.isEmpty {
                 HStack(spacing: 12) {
                     GlassButton(title: "播放全部", systemName: "play.fill", prominent: true, expandsHorizontally: true) {
                         BeansHaptics.tap()
-                        PlayerManager.shared?.play(songs: displayedHotSongs, startAt: 0)
+                        PlayerManager.shared?.play(songs: renderedSongs, startAt: 0)
                     }
                     followButton
-                    if downloadFeatureUnlocked, displayedHotSongs.count > 1 {
+                    if downloadFeatureUnlocked, renderedSongs.count > 1 {
                         GlassIconButton(systemName: "arrow.down.to.line.compact", size: 44, forceLiquid: true) {
                             BeansHaptics.tap()
                             showBatchDownload = true
@@ -268,10 +544,10 @@ struct ArtistHomeSheet: View {
                     .padding(.horizontal, 16)
             } else {
                 LazyVStack(spacing: 0) {
-                    ForEach(Array(displayedHotSongs.enumerated()), id: \.element.identityKey) { index, song in
+                    ForEach(Array(renderedSongs.enumerated()), id: \.element.identityKey) { index, song in
                         Button {
                             BeansHaptics.tap()
-                            PlayerManager.shared?.play(songs: displayedHotSongs, startAt: index)
+                            PlayerManager.shared?.play(songs: renderedSongs, startAt: index)
                         } label: {
                             HStack(spacing: 12) {
                                 Text("\(index + 1)")
@@ -317,7 +593,7 @@ struct ArtistHomeSheet: View {
                                 Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
                             }
                             Button {
-                                PlayerManager.shared?.play(songs: displayedHotSongs, startAt: index)
+                                PlayerManager.shared?.play(songs: renderedSongs, startAt: index)
                             } label: {
                                 Label("立即播放", systemImage: "play.fill")
                             }
@@ -330,6 +606,12 @@ struct ArtistHomeSheet: View {
                                 }
                             }
                         }
+                        .onAppear { loadMoreSongsIfNeeded(index: index) }
+                    }
+                    if loadingMoreSongs {
+                        ProgressView()
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
                     }
                 }
             }
@@ -567,7 +849,6 @@ struct ArtistHomeSheet: View {
     /// 酷狗歌手主页优先走作者歌曲接口，再补 `singer/song` 和综合搜索结果，
     /// 避免部分歌手页只停在首批 19 首。
     private func loadKugouArtist() async {
-        async let albumsTask = searchedAlbumsForCurrentArtist()
         let resolvedArtist: Artist?
         if let artistID,
            !artistID.isEmpty,
@@ -580,79 +861,62 @@ struct ArtistHomeSheet: View {
         if let resolvedArtist {
             artist = resolvedArtist
         }
-        var songs: [Song] = []
-        var primarySongs: [Song] = []
-        if let resolvedArtist,
-           !resolvedArtist.id.isEmpty,
-           !resolvedArtist.id.hasPrefix("qq-") {
-            var seen = Set<String>()
-            let pageSize = 100
-            let maxSongs = 1_000
-            for page in 1...(maxSongs / pageSize) {
-                let batch = (try? await KugouMusicAPI.shared.artistSongs(
-                    authorID: resolvedArtist.id,
-                    page: page,
-                    limit: pageSize
-                )) ?? []
-                if batch.isEmpty { break }
-                let before = songs.count
-                for song in batch where seen.insert(song.identityKey).inserted {
-                    songs.append(song)
-                    primarySongs.append(song)
-                    if songs.count >= maxSongs { break }
-                }
-                if songs.count >= maxSongs || songs.count == before {
-                    break
-                }
+        let identity = (resolvedArtist?.id ?? artist?.id ?? artistID ?? "")
+            .replacingOccurrences(of: "kugou-", with: "")
+        guard !identity.isEmpty, !identity.hasPrefix("qq-"), !identity.hasPrefix("netease-") else {
+            loading = false
+            return
+        }
+
+        // 进页面只发两个请求：歌手资料 + 单曲第 1 页。
+        // 专辑不在这里拉，等切到「专辑」tab 再拉第一页，往下滑再拉下一页。
+        async let detailTask = KugouMusicAPI.shared.singerDetail(singerID: identity)
+        async let songsTask = KugouMusicAPI.shared.singerSongPage(singerID: identity, page: 1, limit: 30)
+        let detail = try? await detailTask
+        let songPage = try? await songsTask
+
+        if let detail {
+            singerInfo = detail
+            if detail.songCount > 0 { songTotal = detail.songCount }
+            if detail.albumCount > 0 { albumTotal = detail.albumCount }
+            if artist?.coverURL == nil, let cover = detail.coverURL {
+                artist = Artist(
+                    id: artist?.id ?? identity,
+                    name: artist?.name ?? detail.name,
+                    coverURL: cover,
+                    source: .kugou
+                )
             }
         }
 
-        // The author endpoint has historically returned only 19 rows for some
-        // accounts/charts. Supplement a short result with paged song search.
-        if songs.count < 100 {
-            async let exact = KugouMusicAPI.shared.searchSongs(keyword: artistName, limit: 300)
-            async let works = KugouMusicAPI.shared.searchSongs(keyword: "\(artistName) 歌曲", limit: 300)
-            let candidates = [
-                (try? await exact) ?? [],
-                (try? await works) ?? [],
-            ]
-            var seen = Set(songs.map(\.identityKey))
-            for song in candidates.flatMap({ $0 }) {
-                guard seen.insert(song.identityKey).inserted else { continue }
-                songs.append(song)
-            }
+        if let songPage, !songPage.songs.isEmpty {
+            hotSongs = songPage.songs
+            if songPage.total > 0 { songTotal = songPage.total }
+            songRenderLimit = max(songRenderLimit, hotSongs.count)
         }
 
-        if songs.isEmpty {
-            async let exact = KugouMusicAPI.shared.searchSongs(keyword: artistName, limit: 300)
-            async let hot = KugouMusicAPI.shared.searchSongs(keyword: "\(artistName) 热门", limit: 200)
-            async let works = KugouMusicAPI.shared.searchSongs(keyword: "\(artistName) 歌曲", limit: 200)
+        // 官方接口没给东西时退回按名字搜索，保证页面不是空的（只在失败时才付这个代价）
+        if hotSongs.isEmpty {
+            async let exact = KugouMusicAPI.shared.searchSongs(keyword: artistName, limit: 60)
+            async let works = KugouMusicAPI.shared.searchSongs(keyword: "\(artistName) 歌曲", limit: 60)
             let batches = [
                 (try? await exact) ?? [],
-                (try? await hot) ?? [],
                 (try? await works) ?? [],
             ]
             var seen = Set<String>()
-            songs = batches.flatMap { $0 }.filter { song in
-                seen.insert(song.identityKey).inserted
+            var songs: [Song] = []
+            for song in batches.flatMap({ $0 }) where seen.insert(song.identityKey).inserted {
+                songs.append(song)
             }
+            hotSongs = songs
+            songRenderLimit = max(songRenderLimit, songs.count)
         }
 
-        if !songs.isEmpty {
-            hotSongs = songs
-        }
-        if songs.isEmpty, !primarySongs.isEmpty {
-            hotSongs = primarySongs
-        }
-        if !hotSongs.isEmpty {
-            hotSongs = Array(hotSongs.prefix(1_000))
-        }
         persistLoadedContent()
-        let fetchedAlbums = await albumsTask
-        if !fetchedAlbums.isEmpty {
-            albums = fetchedAlbums
-        }
-        BeansLogger.shared.log("酷狗歌手主页完成：artist=\(artistName) songs=\(hotSongs.count)", level: .debug)
+        BeansLogger.shared.log(
+            "酷狗歌手主页完成：artist=\(artistName) 首屏歌曲=\(hotSongs.count) 单曲总数=\(songTotal) 专辑总数=\(albumTotal)",
+            level: .debug
+        )
         loading = false
     }
 
